@@ -1,0 +1,142 @@
+import { db } from "./firebase";
+import {
+  doc, getDoc, setDoc, updateDoc, arrayUnion,
+  onSnapshot, Unsubscribe,
+} from "firebase/firestore";
+import { selectInspirationItem, selectRandomInspirationItem, InspirationItem } from "../constants/InspirationContent";
+import { localDateKey, localDayIndex } from "./dailyCycle";
+
+export type InspirationReaction = "❤️" | "🙏" | "😊" | "💬";
+
+export type InspirationRecord = {
+  type:         InspirationItem["type"];
+  content:      string;
+  reference:    string;
+  fullPassage?: string | null;
+  question:     string;
+  readBy:       string[];
+  reactions:    Record<string, InspirationReaction>;
+  savedBy:      string[];
+  sharedAt?:    Record<string, number>; // userId → timestamp when they shared
+  manualRefreshUsed?: boolean; // one manual re-roll allowed per couple per day
+};
+
+const todayStr = localDateKey;
+
+function coupleRef(coupleId: string, date: string) {
+  return doc(db, "couples", coupleId, "dailyInspiration", date);
+}
+
+/**
+ * Ensures today's inspiration record exists in Firestore.
+ * The first caller (either partner) writes the document; subsequent calls
+ * leave it unchanged via { merge: true } guard logic.
+ */
+export async function ensureTodayInspiration(
+  coupleId: string,
+  faithCouple: boolean,
+  priorities: string[] = [],
+): Promise<InspirationRecord> {
+  const date  = todayStr();
+  const ref   = coupleRef(coupleId, date);
+  const snap  = await getDoc(ref);
+
+  if (snap.exists()) return snap.data() as InspirationRecord;
+
+  const item: InspirationItem = selectInspirationItem(localDayIndex(), faithCouple, priorities);
+  const record: InspirationRecord = {
+    type:         item.type,
+    content:      item.content,
+    reference:    item.reference,
+    fullPassage:  item.fullPassage ?? null,
+    question:     item.question,
+    readBy:       [],
+    reactions:    {},
+    savedBy:      [],
+  };
+
+  await setDoc(ref, record);
+  return record;
+}
+
+/**
+ * Manual "refresh" — re-rolls today's category/content once per couple per
+ * day. Returns false without writing anything if today's allowance is
+ * already used; the card should treat that as "not allowed right now."
+ */
+export async function refreshTodayInspiration(
+  coupleId: string,
+  faithCouple: boolean,
+  priorities: string[],
+  currentType: InspirationItem["type"],
+): Promise<boolean> {
+  const ref  = coupleRef(coupleId, todayStr());
+  const snap = await getDoc(ref);
+  const current = snap.exists() ? (snap.data() as InspirationRecord) : null;
+  if (current?.manualRefreshUsed) return false;
+
+  const item = selectRandomInspirationItem(faithCouple, priorities, currentType);
+  await updateDoc(ref, {
+    type:              item.type,
+    content:           item.content,
+    reference:         item.reference,
+    fullPassage:       item.fullPassage ?? null,
+    question:          item.question,
+    manualRefreshUsed: true,
+  });
+  return true;
+}
+
+/** Subscribe to today's inspiration record. Returns an unsubscribe fn. */
+export function listenToTodayInspiration(
+  coupleId: string,
+  onUpdate: (record: InspirationRecord | null) => void,
+): Unsubscribe {
+  const ref = coupleRef(coupleId, todayStr());
+  return onSnapshot(ref, snap => {
+    onUpdate(snap.exists() ? (snap.data() as InspirationRecord) : null);
+  });
+}
+
+export async function markRead(coupleId: string, userId: string): Promise<void> {
+  await updateDoc(coupleRef(coupleId, todayStr()), {
+    readBy: arrayUnion(userId),
+  }).catch(() => {});
+}
+
+export async function saveReaction(
+  coupleId:  string,
+  userId:    string,
+  reaction:  InspirationReaction,
+): Promise<void> {
+  await updateDoc(coupleRef(coupleId, todayStr()), {
+    [`reactions.${userId}`]: reaction,
+  }).catch(() => {});
+}
+
+export async function saveInspiration(coupleId: string, userId: string): Promise<void> {
+  await updateDoc(coupleRef(coupleId, todayStr()), {
+    savedBy: arrayUnion(userId),
+  }).catch(() => {});
+}
+
+export async function markShared(coupleId: string, userId: string): Promise<void> {
+  await updateDoc(coupleRef(coupleId, todayStr()), {
+    [`sharedAt.${userId}`]: Date.now(),
+  }).catch(() => {});
+}
+
+/** Deterministic solo-mode selection (no Firestore, no coupleId needed). */
+export function getSoloInspiration(faithCouple: boolean, priorities: string[] = []): InspirationItem {
+  return selectInspirationItem(localDayIndex(), faithCouple, priorities);
+}
+
+/** Solo-mode manual refresh — no Firestore, the caller is responsible for
+ *  tracking the once-per-day allowance locally (see InspirationContext). */
+export function refreshSoloInspiration(
+  faithCouple: boolean,
+  priorities: string[],
+  currentType: InspirationItem["type"],
+): InspirationItem {
+  return selectRandomInspirationItem(faithCouple, priorities, currentType);
+}

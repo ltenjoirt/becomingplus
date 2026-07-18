@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "Us+",
+    "slug": "usplus",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#FDFCFA"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.usplus.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Us+ uses your location to suggest real date spots nearby."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#FDFCFA"
+      },
+      "package": "com.usplus.app",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-location",
+      "@react-native-community/datetimepicker"
+    ],
+    "scheme": "usplus",
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

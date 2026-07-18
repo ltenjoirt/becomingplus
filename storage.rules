@@ -1,0 +1,55 @@
+rules_version = '2';
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Us+ — HARDENED Firebase Storage Rules  (TARGET STATE)
+// ══════════════════════════════════════════════════════════════════════════════
+//
+//  Replaces the beta rules (`allow read, write: if true`) in FIREBASE_RULES.md,
+//  which let ANY client read/overwrite/delete every couple's profile photos.
+//  See SECURITY_AUDIT.md finding C2.
+//
+//  Prerequisites (same identity migration as firestore.rules):
+//    • Firebase Auth identity is bound to the couple (memberUids on the couple
+//      doc) so `firestore.get(...)` membership checks work here too.
+//    • Enable App Check enforcement for Storage (Console → App Check).
+//
+//  Photo path used by the app: profilePhotos/{coupleId}/{userId}/profile.jpg
+//  (solo: profilePhotos/{userId}/profile.jpg) — see lib/pairingService.ts
+//  uploadProfilePhotoToStorage().
+// ══════════════════════════════════════════════════════════════════════════════
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() { return request.auth != null; }
+
+    function isCoupleMember(coupleId) {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/couples/$(coupleId))
+        && (request.auth.uid in firestore.get(/databases/(default)/documents/couples/$(coupleId)).data.memberUids);
+    }
+
+    // Only JPEG/PNG images, max 5 MB.
+    function validImage() {
+      return request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    // Couple-scoped profile photos — readable/writable by couple members only.
+    match /profilePhotos/{coupleId}/{userId}/{file} {
+      allow read:  if isCoupleMember(coupleId);
+      allow write: if isCoupleMember(coupleId) && validImage();
+    }
+
+    // Solo (pre-pairing) photos — owner only. `userId` here should equal the
+    // owner's auth uid once identity is bound (F1); adjust if you key by code.
+    match /profilePhotos/{userId}/{file} {
+      allow read, write: if signedIn() && request.auth.uid == userId && validImage();
+    }
+
+    // Default deny.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

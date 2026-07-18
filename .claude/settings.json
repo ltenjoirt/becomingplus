@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node -e ' *)",
+      "Bash(tee /tmp/tsc12.txt)",
+      "Bash(grep -n \"colors,\\\\s*S,\\\\|colors={colors}\\\\|colors:\\\\s*ThemeColors;\" \"/Users/andrewmckenzie/Downloads/usplus-v2/app/\\(tabs\\)/index.tsx\")",
+      "Bash(tee /tmp/tsc13.txt)",
+      "Bash(tee /tmp/tsc14.txt)",
+      "Bash(tee /tmp/tsc15.txt)",
+      "Bash(tee /tmp/tsc16.txt)",
+      "Bash(tee /tmp/tsc17.txt)",
+      "Bash(tee /tmp/tsc18.txt)",
+      "Bash(tee /tmp/tsc19.txt)",
+      "Bash(tee /tmp/tsc20.txt)",
+      "Bash(tee /tmp/tsc21.txt)",
+      "Bash(tee /tmp/tsc22.txt)",
+      "Bash(tee /tmp/tsc23.txt)",
+      "Bash(grep -n \"const lift\\\\|const iconScale\\\\|const shadowAnim\\\\|const tintAnim\\\\|function.*Card\\\\|=>.*{$\" app/deep-conversations.tsx)",
+      "Bash(tee /tmp/tsc24.txt)",
+      "Bash(node -e \"require\\('@babel/core'\\).transformFileSync\\('app/_layout.tsx', {presets:['babel-preset-expo']}\\); console.log\\('OK'\\)\")",
+      "Bash(node -e \"require\\('@babel/core'\\).transformFileSync\\('components/InspirationCard.tsx', {presets:['babel-preset-expo']}\\); console.log\\('OK'\\)\")",
+      "Bash(node -e \"require\\('@babel/core'\\).transformFileSync\\('app/deep-conversations.tsx', {presets:['babel-preset-expo']}\\); console.log\\('OK'\\)\")",
+      "Bash(node -e \"require\\('@babel/core'\\).transformFileSync\\('app/deep-conversations.tsx', {presets:['babel-preset-expo']}\\); console.log\\('parses OK'\\)\")",
+      "Bash(npm view *)",
+      "Bash(node -e \"require\\('@babel/core'\\).transformFileSync\\('components/CustomTabBar.tsx', {presets:['babel-preset-expo']}\\); console.log\\('OK'\\)\")",
+      "Bash(python3 -c ' *)",
+      "Bash(node -e \"require\\('@babel/core'\\).transformFileSync\\('components/ConversationCardDeck.tsx', {presets:['babel-preset-expo']}\\); console.log\\('OK'\\)\")",
+      "Bash(node -e \"require\\('@babel/core'\\).transformFileSync\\('components/ConversationCardDeck.tsx', {presets:['babel-preset-expo']}\\); console.log\\('babel OK'\\)\")",
+      "Bash(node -e \"require\\('@babel/core'\\).transformFileSync\\('app/deep-conversations-session.tsx', {presets:['babel-preset-expo']}\\); console.log\\('OK'\\)\")",
+      "Bash(xargs -I{} stat -f \"%m %N\" {})",
+      "Bash(awk '{print $6, $7, $8, $NF}')",
+      "Bash(grep -n \"shadowOffset:      { width: 0, height: 6 }\\\\|shadowOpacity:     0.12\\\\|shadowRadius:      20\\\\|elevation:         12\" /Users/andrewmckenzie/Downloads/usplus-v2/components/CustomTabBar.tsx)",
+      "Bash(node -e \"require\\('@babel/core'\\).transformFileSync\\('app/\\(tabs\\)/index.tsx', {presets:['babel-preset-expo']}\\); console.log\\('OK'\\)\")"
+    ]
+  }
+}

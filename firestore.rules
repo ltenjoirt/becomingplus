@@ -1,0 +1,139 @@
+rules_version = '2';
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Us+ — HARDENED Firestore Security Rules  (TARGET STATE)
+// ══════════════════════════════════════════════════════════════════════════════
+//
+//  ⚠️  DO NOT DEPLOY AS-IS AGAINST THE CURRENT CLIENT. ⚠️
+//
+//  These rules replace the beta rules (`allow read, write: if true`) documented
+//  in FIREBASE_RULES.md, which allow ANY internet client to read, modify, and
+//  delete the ENTIRE database. See SECURITY_AUDIT.md finding C1.
+//
+//  They enforce a corrected identity model that the client does NOT yet
+//  implement. Deploy them ONLY together with the F1 + F4 remediations:
+//
+//    1. Every `users/{code}` doc must carry `ownerUid` == the Firebase Auth uid
+//       that created it (bind identity to auth; codes are no longer authority).
+//    2. Every `couples/{coupleId}` doc must carry `memberUids: [uidA, uidB]`.
+//    3. Pairing / unpairing must move to a Cloud Function (Admin SDK) — a
+//       client can never legitimately write two different users' docs, so
+//       `couples` create/delete is denied to clients here.
+//    4. Cross-device push must move to a Cloud Function; clients must NEVER be
+//       able to read another user's `expoPushToken`. The token lives on the
+//       private `users/{code}` doc (owner-only), NOT in the shared `partners`
+//       subcollection.
+//    5. Enable Firebase App Check enforcement (Console → App Check) so only
+//       genuine, attested app builds can reach Firestore at all — this is the
+//       primary defense against the invite-code enumeration in finding C5.
+//
+//  Test in the Firestore Rules Playground / emulator before shipping.
+// ══════════════════════════════════════════════════════════════════════════════
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isOwnerUid(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    // Membership is read from the authoritative couple document.
+    function coupleMembers(coupleId) {
+      return get(/databases/$(database)/documents/couples/$(coupleId)).data.memberUids;
+    }
+    function isCoupleMember(coupleId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/couples/$(coupleId))
+        && (request.auth.uid in coupleMembers(coupleId));
+    }
+    // The doc's declared couple, whether creating or reading.
+    function docCoupleId() {
+      return request.resource.data.coupleId;
+    }
+    function bounded(s, max) {
+      return s is string && s.size() <= max;
+    }
+
+    // ── users/{code} — PRIVATE per-owner profile ─────────────────────────────
+    // Holds sensitive fields (expoPushToken, priorities, fitnessBaselines).
+    // Readable/writable ONLY by the owner. Partners never read this doc — the
+    // shareable subset (name, photo) is exposed via couples/.../partners.
+    match /users/{code} {
+      allow read: if isOwnerUid(resource.data.ownerUid);
+      // Create: you may only create a doc you own, and you must stamp your uid.
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && bounded(request.resource.data.name, 100);
+      // Update: only the owner, and ownerUid is immutable.
+      allow update: if isOwnerUid(resource.data.ownerUid)
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if isOwnerUid(resource.data.ownerUid);
+    }
+
+    // ── couples/{coupleId} — created/destroyed only by a trusted server ───────
+    // Pairing writes two users' state and must be validated server-side, so the
+    // client cannot create/delete couples. Members may read; limited self-update.
+    match /couples/{coupleId} {
+      allow read:   if isCoupleMember(coupleId);
+      allow create, delete: if false; // Cloud Function (Admin SDK) only
+      allow update: if isCoupleMember(coupleId)
+        && request.resource.data.memberUids == resource.data.memberUids; // membership immutable client-side
+
+      // Shareable partner profiles (name + photo only — NO tokens/PII).
+      match /partners/{partnerId} {
+        allow read:  if isCoupleMember(coupleId);
+        allow write: if isCoupleMember(coupleId)
+          && bounded(request.resource.data.displayName, 100);
+      }
+
+      // All other couple-scoped subcollections (dailyReflections,
+      // intimacyCheckIns, calendarEvents, companion, …): members only.
+      match /{sub}/{docId} {
+        allow read, write: if isCoupleMember(coupleId);
+      }
+    }
+
+    // ── Couple-scoped top-level collections (carry a `coupleId` field) ────────
+    // workloadTasks, challenges, checkIns, connection_entries, devotionals, …
+    // Access requires membership of the couple the document belongs to.
+    function coupleScopedAllowed() {
+      return isCoupleMember(resource.data.coupleId)                 // read/update/delete existing
+          || (request.method == 'create' && isCoupleMember(docCoupleId())); // create new
+    }
+
+    match /workloadTasks/{id}    { allow read, write: if coupleScopedAllowed(); }
+    match /challenges/{id}       { allow read, write: if coupleScopedAllowed(); }
+    match /checkIns/{id}         { allow read, write: if coupleScopedAllowed(); }
+    match /connection_entries/{id} { allow read, write: if coupleScopedAllowed(); }
+    match /devotionals/{id}      { allow read, write: if coupleScopedAllowed(); }
+    match /choreTemplates/{id}   { allow read, write: if coupleScopedAllowed(); }
+
+    // gameSessions + their answers subcollection.
+    match /gameSessions/{id} {
+      allow read, write: if coupleScopedAllowed();
+      match /answers/{answerId} {
+        // Members of the parent session's couple.
+        allow read, write: if isCoupleMember(
+          get(/databases/$(database)/documents/gameSessions/$(id)).data.coupleId
+        );
+      }
+    }
+
+    // ── User-scoped collections (keyed by owner uid, not couple) ──────────────
+    // workout_sessions.userId must equal the caller's uid.
+    match /workout_sessions/{id} {
+      allow read, write: if signedIn() && (
+        (resource != null && isOwnerUid(resource.data.userId)) ||
+        (request.method == 'create' && isOwnerUid(request.resource.data.userId))
+      );
+    }
+
+    // ── Default deny — anything not explicitly matched above is forbidden ─────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

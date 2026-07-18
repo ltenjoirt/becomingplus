@@ -1,0 +1,18 @@
+export const Colors = {
+  background: "#FDFCFA",
+  foreground: "#1B2352",
+  primary: "#F0427A",
+  primaryForeground: "#FFFFFF",
+  secondary: "#1B2352",
+  secondaryForeground: "#FFFFFF",
+  muted: "#F0EBE1",
+  mutedForeground: "#6D759A",
+  accent: "#F4724A",
+  accentForeground: "#FFFFFF",
+  card: "#FFFFFF",
+  border: "#EAE6DF",
+  surface: "#F3F0EC",
+  purple: "#8B5CF6",
+  gold: "#FFD700",
+  green: "#4ADE80",
+} as const;
