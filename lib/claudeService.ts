@@ -1,8 +1,9 @@
-// Claude API service for Goal Planning Assistant
-// In production, proxy these calls through your backend to avoid exposing API keys.
-const API_KEY = process.env.EXPO_PUBLIC_CLAUDE_API_KEY ?? "";
-const MODEL   = "claude-opus-4-8";
-const API_URL = "https://api.anthropic.com/v1/messages";
+// Claude API service for Goal Planning Assistant.
+// Calls go through the `callClaude` Firebase Cloud Function — the Anthropic
+// API key lives only in Firebase Secret Manager, never in this client code.
+import { askClaude, ClaudeContentBlock } from "./anthropicClient";
+
+const MODEL = "claude-opus-4-8";
 
 export type GoalPlan = {
   summary:    string;
@@ -10,29 +11,15 @@ export type GoalPlan = {
   milestones: string[];
 };
 
-type ContentBlock =
-  | { type: "text"; text: string }
-  | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
+type ContentBlock = ClaudeContentBlock;
 
 async function callClaude(systemPrompt: string, userMessage: string | ContentBlock[], maxTokens = 1024): Promise<string> {
-  if (!API_KEY) throw new Error("EXPO_PUBLIC_CLAUDE_API_KEY not set");
-  const res = await fetch(API_URL, {
-    method:  "POST",
-    headers: {
-      "Content-Type":      "application/json",
-      "x-api-key":         API_KEY,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model:      MODEL,
-      max_tokens: maxTokens,
-      system:     systemPrompt,
-      messages:   [{ role: "user", content: userMessage }],
-    }),
+  return askClaude({
+    system: systemPrompt,
+    prompt: userMessage,
+    model: MODEL,
+    maxTokens,
   });
-  if (!res.ok) throw new Error(`Claude API error ${res.status}`);
-  const data = await res.json();
-  return (data.content?.[0]?.text as string) ?? "";
 }
 
 // ── Solo planning ─────────────────────────────────────────────────────────────

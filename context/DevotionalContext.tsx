@@ -6,6 +6,7 @@ import {
   doc, getDoc, setDoc, updateDoc, onSnapshot, type Unsubscribe,
 } from "firebase/firestore";
 import { db } from "../lib/firebase";
+import { askClaude } from "../lib/anthropicClient";
 import { useUser } from "./UserContext";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -178,22 +179,11 @@ export function DevotionalProvider({ children }: { children: React.ReactNode }) 
       const theme = DAILY_PROMPTS[dayOfYear % DAILY_PROMPTS.length];
       const prompt = getPromptForLength(len, theme, trans);
 
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type":       "application/json",
-          "x-api-key":          process.env.EXPO_PUBLIC_ANTHROPIC_API_KEY ?? "",
-          "anthropic-version":  "2023-06-01",
-        },
-        body: JSON.stringify({
-          model:      "claude-haiku-4-5-20251001",
-          max_tokens: 1000,
-          messages:   [{ role: "user", content: prompt }],
-        }),
+      const raw = await askClaude({
+        prompt: prompt,
+        model: "claude-haiku-4-5-20251001",
+        maxTokens: 1000,
       });
-
-      const json = await res.json();
-      const raw  = (json.content?.[0]?.text as string) ?? "{}";
       const cleaned = raw.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
       const content: DevotionalContent = JSON.parse(cleaned);
 

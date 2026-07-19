@@ -1,5 +1,6 @@
 import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
 import { db } from "./firebase";
+import { askClaude } from "./anthropicClient";
 
 // Marriage Journey — a library of guided relationship topics, each a short
 // 7-lesson mini-course. Lesson content is AI-generated on demand (mirrors
@@ -113,22 +114,11 @@ export function normalizeLessonContent(raw: Record<string, unknown> | null | und
 
 async function generateLessonContent(topicLabel: string, day: number, total: number): Promise<MarriageLessonContent | null> {
   try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type":      "application/json",
-        "x-api-key":         process.env.EXPO_PUBLIC_ANTHROPIC_API_KEY ?? "",
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model:      "claude-haiku-4-5-20251001",
-        max_tokens: 1000,
-        messages:   [{ role: "user", content: getLessonPrompt(topicLabel, day, total) }],
-      }),
+    const raw = await askClaude({
+      prompt: getLessonPrompt(topicLabel, day, total),
+      model: "claude-haiku-4-5-20251001",
+      maxTokens: 1000,
     });
-
-    const json = await res.json();
-    const raw  = (json.content?.[0]?.text as string) ?? "{}";
     const cleaned = raw.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
     return normalizeLessonContent(JSON.parse(cleaned));
   } catch {

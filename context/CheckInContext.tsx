@@ -8,6 +8,7 @@ import { useNotifications } from "./NotificationsContext";
 import { useStreak } from "./StreakContext";
 import { writePartnerNote } from "./PartnerNotesContext";
 import { useLocalDateKey } from "../lib/dailyCycle";
+import { askClaude } from "../lib/anthropicClient";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -135,23 +136,12 @@ async function fetchAIInsight(
   ptMood: string, ptConn: string,
 ): Promise<string | null> {
   try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method:  "POST",
-      headers: {
-        "Content-Type":      "application/json",
-        "x-api-key":         process.env.EXPO_PUBLIC_ANTHROPIC_API_KEY ?? "",
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model:      "claude-haiku-4-5-20251001",
-        max_tokens: 80,
-        messages:   [{ role: "user", content:
-          `One partner feels ${myMood} and ${myConn}. The other feels ${ptMood} and ${ptConn}. Write one warm, concise relationship encouragement sentence. No emojis. No names.`
-        }],
-      }),
+    const text = await askClaude({
+      prompt: `One partner feels ${myMood} and ${myConn}. The other feels ${ptMood} and ${ptConn}. Write one warm, concise relationship encouragement sentence. No emojis. No names.`,
+      model: "claude-haiku-4-5-20251001",
+      maxTokens: 80,
     });
-    const json = await res.json();
-    return (json.content?.[0]?.text as string)?.trim() ?? null;
+    return text.trim() || null;
   } catch {
     return null;
   }

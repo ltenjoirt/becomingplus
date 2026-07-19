@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { askClaude } from "./anthropicClient";
 import {
   PlaceResult, PlaceCategory, EventResult,
   estimateDriveMinutes, budgetToMaxPriceLevel, budgetTagsToMaxPriceLevel,
@@ -7,8 +8,7 @@ import {
 export const ITINERARY_KEY    = "usplus_current_itinerary";
 export const PENDING_ANCHOR_KEY = "usplus_pending_anchor";
 
-const API_KEY = process.env.EXPO_PUBLIC_ANTHROPIC_API_KEY ?? "";
-const MODEL   = "claude-sonnet-4-6";
+const MODEL = "claude-sonnet-4-6";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -129,32 +129,16 @@ function sleep(ms: number): Promise<void> {
 // with a short backoff — a single dropped request should never be the reason
 // a couple sees "couldn't generate your plan."
 async function callClaude(prompt: string, maxTokens = 2400, system?: string, attempts = 3): Promise<string> {
-  const body: Record<string, unknown> = {
-    model:      MODEL,
-    max_tokens: maxTokens,
-    messages:   [{ role: "user", content: prompt }],
-  };
-  if (system) body.system = system;
-
   let lastErr: unknown;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
-        method:  "POST",
-        headers: {
-          "Content-Type":      "application/json",
-          "x-api-key":         API_KEY,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(25000),
+      const text = await askClaude({
+        prompt,
+        model: MODEL,
+        maxTokens,
+        system,
+        timeoutMs: 25000,
       });
-      if (!res.ok) {
-        const errBody = await res.text().catch(() => "");
-        throw new Error(`Claude API ${res.status}: ${errBody}`);
-      }
-      const data = await res.json();
-      const text = (data.content?.[0]?.text ?? "") as string;
       if (!text.trim()) throw new Error("Empty Claude response");
       return text;
     } catch (err) {

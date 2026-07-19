@@ -12,6 +12,7 @@ import { useUser } from "../context/UserContext";
 import { useTheme } from "../context/ThemeContext";
 import { useNotifications } from "../context/NotificationsContext";
 import { scheduleGoalSpecificReminder, cancelGoalReminder } from "../lib/notificationService";
+import { askClaude } from "../lib/anthropicClient";
 import { ProgressBar } from "../components/ui";
 import { ThemeColors } from "../constants/Themes";
 
@@ -105,28 +106,16 @@ export default function GoalDetailsScreen() {
     if (!goal || generating) return;
     setGenerating(true);
     try {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": process.env.EXPO_PUBLIC_ANTHROPIC_API_KEY ?? "",
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model: "claude-haiku-4-5-20251001",
-          max_tokens: 500,
-          messages: [{
-            role: "user",
-            content: `Create a brief roadmap for a couple's shared goal: "${goal.title}". Return JSON only with these fields:
+      const raw = await askClaude({
+        model: "claude-haiku-4-5-20251001",
+        maxTokens: 500,
+        prompt: `Create a brief roadmap for a couple's shared goal: "${goal.title}". Return JSON only with these fields:
 - summary: Why this goal matters for a couple (2 sentences, max 70 words)
 - steps: Array of exactly 5 specific action steps (each max 14 words)
 - milestones: Array of exactly 3 milestone checkpoints to celebrate (each max 12 words)
 No markdown. No explanation. Only valid JSON.`,
-          }],
-        }),
       });
-      const json = await res.json();
-      const text: string = json.content?.[0]?.text?.trim() ?? "";
+      const text = raw.trim();
       const match = text.match(/\{[\s\S]*\}/);
       if (match) {
         const parsed = JSON.parse(match[0]);

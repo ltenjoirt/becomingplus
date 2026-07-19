@@ -15,7 +15,7 @@ const firebaseConfig = {
   appId:             "1:265740949089:web:9dd5630f4b452aa9c1fc20",
 };
 
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
+export const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 
 export const storage = getStorage(app);
 
