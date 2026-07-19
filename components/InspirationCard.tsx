@@ -22,25 +22,32 @@ const triggerHaptic = () => {
 // Fixed card height — both sides always occupy exactly this space
 const CARD_HEIGHT = 264;
 
-// The card's surface is now always this one fixed, premium dark charcoal —
-// the same "lifted charcoal surface" used for cards throughout the app
-// (constants/Themes.ts dark.card) — regardless of category or the app's
-// light/dark theme. Category no longer recolors the whole card; it only
-// colors small accents (chip, icon, quote marks, refresh button), so
-// text/controls stay on this one fixed light palette everywhere. Only a
-// very subtle black shadow (styles.side) sits behind the card — no large
-// colored outer glow.
-const CARD_BG         = "#1B1D22";
-const TEXT_PRIMARY    = "#FFFFFF";               // main quote / question
-const TEXT_SECONDARY  = "rgba(255,255,255,0.74)"; // category label, attribution, timer
-const TEXT_MUTED      = "rgba(255,255,255,0.55)"; // lowest-priority hint text
+// The card surface is theme-aware (see the homeCard* tokens in
+// constants/semanticTokens.ts):
+//   • DARK  — the fixed premium charcoal card the app has always used
+//     (#1B1D22 + white / soft-gray text), unchanged.
+//   • LIGHT — a warm pale-neutral elevated surface with charcoal text, a
+//     thin low-contrast border and a soft diffused shadow, so it reads as a
+//     lifted card on the cream page instead of a heavy black block.
+// Either way the category never recolors the whole card — it only colors the
+// small accents (chip, icon, quote marks, refresh button). The primary /
+// secondary / muted text colors are pulled from the theme in the component
+// below via useTheme() so both themes stay accessible.
 const GLASS_SHEEN      = "rgba(255,255,255,0.14)"; // top-edge highlight faking a glass sheen on the chip/button
 
 // Occupies the exact same footprint as the real card (fixed height, same
 // radius/margins) so nothing jumps into place once content is ready — just
 // a soft pulse standing in for the chip/quote/reference lines.
 function InspirationCardSkeleton() {
+  const { colors, darkMode } = useTheme();
   const pulse = useRef(new Animated.Value(0.4)).current;
+
+  // Pulse blocks + border read against whichever surface the real card will
+  // use — white-on-charcoal in dark, charcoal-on-light in light — so the
+  // skeleton never flashes a dark placeholder before a light card loads.
+  const cardBg  = colors.homeCardNeutralBg;
+  const border  = darkMode ? "rgba(255,255,255,0.08)" : colors.homeCardBorderSoft;
+  const block   = (a: number) => darkMode ? `rgba(255,255,255,${a})` : colors.foreground + Math.round(a * 255).toString(16).padStart(2, "0");
 
   useEffect(() => {
     const loop = Animated.loop(
@@ -55,15 +62,15 @@ function InspirationCardSkeleton() {
 
   return (
     <View style={{ marginBottom: 12 }}>
-      <View style={[styles.side, { position: "relative", height: CARD_HEIGHT, backgroundColor: CARD_BG, borderColor: "rgba(255,255,255,0.08)" }]}>
+      <View style={[styles.side, { position: "relative", height: CARD_HEIGHT, backgroundColor: cardBg, borderColor: border }]}>
         <View style={{ flex: 1, padding: 18, justifyContent: "space-between" }}>
           <View>
-            <Animated.View style={{ opacity: pulse, width: 92, height: 20, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.12)", marginBottom: 16 }} />
-            <Animated.View style={{ opacity: pulse, width: "70%", height: 10, borderRadius: 5, backgroundColor: "rgba(255,255,255,0.08)", marginBottom: 12 }} />
-            <Animated.View style={{ opacity: pulse, width: "90%", height: 14, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.1)", marginBottom: 8 }} />
-            <Animated.View style={{ opacity: pulse, width: "60%", height: 14, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.1)" }} />
+            <Animated.View style={{ opacity: pulse, width: 92, height: 20, borderRadius: 20, backgroundColor: block(0.12), marginBottom: 16 }} />
+            <Animated.View style={{ opacity: pulse, width: "70%", height: 10, borderRadius: 5, backgroundColor: block(0.08), marginBottom: 12 }} />
+            <Animated.View style={{ opacity: pulse, width: "90%", height: 14, borderRadius: 6, backgroundColor: block(0.1), marginBottom: 8 }} />
+            <Animated.View style={{ opacity: pulse, width: "60%", height: 14, borderRadius: 6, backgroundColor: block(0.1) }} />
           </View>
-          <Animated.View style={{ opacity: pulse, width: 110, height: 10, borderRadius: 5, backgroundColor: "rgba(255,255,255,0.08)" }} />
+          <Animated.View style={{ opacity: pulse, width: 110, height: 10, borderRadius: 5, backgroundColor: block(0.08) }} />
         </View>
       </View>
     </View>
@@ -71,7 +78,16 @@ function InspirationCardSkeleton() {
 }
 
 export default function InspirationCard() {
-  const { colors } = useTheme();
+  const { colors, darkMode } = useTheme();
+
+  // Theme-aware card palette (see homeCard* tokens in semanticTokens.ts).
+  // Dark reproduces the previous fixed charcoal card exactly; light gives an
+  // elevated pale-neutral surface with charcoal text.
+  const CARD_BG        = colors.homeCardNeutralBg;
+  const TEXT_PRIMARY   = colors.homeCardText;          // main quote / question
+  const TEXT_SECONDARY = colors.homeCardTextSecondary; // category label, attribution, timer
+  const TEXT_MUTED     = colors.homeCardTextMuted;     // lowest-priority hint text
+
   const {
     item, loading,
     save, shareWithPartner, markAsRead,
@@ -254,7 +270,7 @@ export default function InspirationCard() {
             styles.side,
             {
               backgroundColor: CARD_BG,
-              borderColor: config.homeCardBorder,
+              borderColor: darkMode ? config.homeCardBorder : colors.homeCardBorderSoft,
               transform: [{ perspective: 1200 }, { rotateY: frontRotate }],
               backfaceVisibility: "hidden",
             },
@@ -364,7 +380,7 @@ export default function InspirationCard() {
             styles.side,
             {
               backgroundColor: CARD_BG,
-              borderColor: backConfig.homeCardBorder,
+              borderColor: darkMode ? backConfig.homeCardBorder : colors.homeCardBorderSoft,
               transform: [{ perspective: 1200 }, { rotateY: backRotate }],
               backfaceVisibility: "hidden",
             },

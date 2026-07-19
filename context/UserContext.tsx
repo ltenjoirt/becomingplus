@@ -10,6 +10,8 @@ const {
   saveCoupleImprovementAreas, repairStalePairingState, fetchUserProfilePicture,
 } = PairingService;
 import type { Unsubscribe } from "firebase/firestore";
+import { auth, ensureAnonymousAuth } from "../lib/firebase";
+import { seedTestCouple, clearTestCouple, IS_DEV as IS_DEV_BUILD } from "../lib/devTestCouple";
 
 export type FocusArea = "Faith" | "Fitness" | "Finances" | "Relationships" | "Family" | "Projects" | "Health";
 export type RelationshipType = "solo" | "couple" | "friends" | "family" | "dating" | "engaged" | "married" | "other";
@@ -140,6 +142,10 @@ type UserContextType = {
   resetApp:            () => void;
   healPartnerPhoto:    () => Promise<void>;
   repairPairingState:  () => Promise<void>;
+  // Dev-only (no-ops in production/TestFlight): seed a fake "Test Partner"
+  // couple so a solo developer can enter the app, and remove that test data.
+  devEnterAsTestCouple: () => Promise<{ ok: boolean; error?: string }>;
+  devResetTestCouple:   () => Promise<void>;
   pairingStartChoice:    "create" | "enter" | null;
   setPairingStartChoice: (c: "create" | "enter" | null) => void;
   isLoaded: boolean;
@@ -212,6 +218,7 @@ const Ctx = createContext<UserContextType>({
   unpair: async () => {}, clearPartnerUnpairedNotice: () => {}, dismissPairingPrompt: () => {},
   finishOnboarding: () => {}, goBackToOnboarding: () => {}, completePairing: async () => {}, resetApp: () => {},
   healPartnerPhoto: async () => {}, repairPairingState: async () => {},
+  devEnterAsTestCouple: async () => ({ ok: false }), devResetTestCouple: async () => {},
   pairingStartChoice: null, setPairingStartChoice: () => {},
   isLoaded: false,
   onboardingProgress: PROGRESS_DEFAULT, updateOnboardingProgress: () => {},
@@ -717,6 +724,47 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // ── Dev-only Test Couple (no-ops in production/TestFlight) ──────────────────
+  // Seeds a fake "Test Partner" attached to the current authenticated user's
+  // couple, then routes into the app via the SAME completePairing() the real
+  // flow uses — so coupleId/partner/pairingComplete land in the identical
+  // state + AsyncStorage the app reads, and survive a relaunch.
+  const devEnterAsTestCouple = async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!IS_DEV_BUILD) return { ok: false, error: "Development builds only." };
+    const me = userRef.current ?? user;
+    if (!me?.inviteCode) return { ok: false, error: "Finish onboarding first." };
+    // Requirement: confirm a Firebase user is authenticated.
+    await ensureAnonymousAuth().catch(() => {});
+    const uid = auth.currentUser?.uid ?? null;
+    if (!uid) return { ok: false, error: "Not authenticated (anonymous sign-in failed)." };
+    try {
+      const { partner: testPartner } = await seedTestCouple(me.inviteCode, me.name, uid);
+      await completePairing(
+        { name: testPartner.name, inviteCode: testPartner.inviteCode, connectedSince: testPartner.connectedSince },
+        [],
+        "enteredCode",
+      );
+      return { ok: true };
+    } catch (e: any) {
+      return { ok: false, error: e?.message ?? "Failed to seed test couple." };
+    }
+  };
+
+  // Removes only the dev test data and returns to the pairing screen (clears
+  // partner + pairingComplete so AppShell routes back to PairingScreen).
+  const devResetTestCouple = async (): Promise<void> => {
+    if (!IS_DEV_BUILD) return;
+    const me = userRef.current ?? user;
+    if (me?.inviteCode) await clearTestCouple(me.inviteCode).catch(() => {});
+    partnerRef.current = null;
+    setPartner(null);
+    setPairingComplete(false);
+    const reverted: OnboardingProgress = { ...progressRef.current, pairingComplete: false };
+    setOnboardingProgress(reverted);
+    progressRef.current = reverted;
+    save(me ?? null, null, onboardingCompleteRef.current, false);
+  };
+
   const coupleId = user?.inviteCode && partner?.inviteCode
     ? makeCoupleId(user.inviteCode, partner.inviteCode)
     : null;
@@ -733,6 +781,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       clearPartnerUnpairedNotice, dismissPairingPrompt,
       finishOnboarding, goBackToOnboarding, completePairing, resetApp,
       healPartnerPhoto, repairPairingState,
+      devEnterAsTestCouple, devResetTestCouple,
       pairingStartChoice, setPairingStartChoice,
       isLoaded,
       onboardingProgress, updateOnboardingProgress,

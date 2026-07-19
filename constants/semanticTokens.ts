@@ -29,7 +29,40 @@ export type SemanticTokens = {
   filledGradient:  readonly [string, string]; // light: [primary, accent], dark: [card, card]
   // Fully-opaque purple gradient (e.g. Grow Together wizard card background)
   purpleGradient:  readonly [string, string]; // light: [purple, secondary], dark: [card, card]
+
+  // ── Elevated Home "hero" cards (Daily Check-In, Today's Inspiration) ──────
+  // In DARK these deliberately reproduce the fixed premium charcoal card the
+  // Home screen has always used (#1B1D22 + white/soft-gray text) — dark mode
+  // must look exactly as before. In LIGHT they become soft, elevated light
+  // surfaces (a subtle brand-tinted blush for the check-in card, a pale
+  // neutral for the inspiration card) with charcoal text, a low-contrast
+  // hairline border and a soft diffused shadow — so both cards feel like one
+  // design system instead of two heavy black blocks floating on cream.
+  homeCardCheckInBg:      string; // light: subtle brand-tinted blush   / dark: #1B1D22
+  homeCardNeutralBg:      string; // light: warm pale neutral off-white  / dark: #1B1D22
+  homeCardBorderSoft:     string; // light: subtle low-opacity gray hairline / dark: theme border
+  homeCardBorderWidth:    number; // light: 1 (thin border) / dark: 0 (borderless, as before)
+  homeCardShadow:         string; // shadow color — soft, diffused (opacity lives in the style)
+  homeCardText:           string; // primary text — light: near-black charcoal / dark: #FFFFFF
+  homeCardTextSecondary:  string; // secondary text — light: medium gray / dark: rgba(255,255,255,0.74)
+  homeCardTextMuted:      string; // lowest-priority hint — light: lighter gray / dark: rgba(255,255,255,0.55)
+  homeCardSubtitle:       string; // priority-card subtitle — light: medium gray / dark: rgba(255,255,255,0.5)
 };
+
+// Blend two #rrggbb hex colors — t is how far from `base` toward `towards`
+// (0 → base, 1 → towards). Used to derive near-white, theme-aware card tints
+// from each theme's own brand/foreground colors, so the light-mode surfaces
+// stay on-brand across every theme instead of being hardcoded per theme.
+function mix(base: string, towards: string, t: number): string {
+  const parse = (h: string) => {
+    const s = h.replace("#", "");
+    return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+  };
+  const [r1, g1, b1] = parse(base);
+  const [r2, g2, b2] = parse(towards);
+  const to2 = (n: number) => Math.round(n).toString(16).padStart(2, "0");
+  return `#${to2(r1 + (r2 - r1) * t)}${to2(g1 + (g2 - g1) * t)}${to2(b1 + (b2 - b1) * t)}`;
+}
 
 export function deriveSemanticTokens(c: ThemeColors, isDark: boolean): SemanticTokens {
   if (isDark) {
@@ -44,6 +77,17 @@ export function deriveSemanticTokens(c: ThemeColors, isDark: boolean): SemanticT
       cardGradient:   [c.card, c.card],
       filledGradient: [c.card, c.card],
       purpleGradient: [c.card, c.card],
+
+      // Dark: reproduce the existing fixed charcoal hero cards exactly.
+      homeCardCheckInBg:     "#1B1D22",
+      homeCardNeutralBg:     "#1B1D22",
+      homeCardBorderSoft:    c.border,
+      homeCardBorderWidth:   0,
+      homeCardShadow:        "#000000",
+      homeCardText:          "#FFFFFF",
+      homeCardTextSecondary: "rgba(255,255,255,0.74)",
+      homeCardTextMuted:     "rgba(255,255,255,0.55)",
+      homeCardSubtitle:      "rgba(255,255,255,0.5)",
     };
   }
   return {
@@ -57,5 +101,22 @@ export function deriveSemanticTokens(c: ThemeColors, isDark: boolean): SemanticT
     cardGradient:   [c.primary + "18", c.accent + "18"],
     filledGradient: [c.primary, c.accent],
     purpleGradient: [c.purple, c.secondary],
+
+    // Light: soft, elevated light surfaces derived from the theme's own
+    // colors so they stay on-brand across every theme.
+    //   • check-in card — a very subtle brand-tinted blush (white nudged
+    //     ~5.5% toward the brand primary; coral → blush-pink for Us+ Classic).
+    //   • inspiration card — a warm pale neutral (white nudged ~2% toward the
+    //     charcoal foreground), distinct enough from the cream page to read
+    //     as elevated.
+    homeCardCheckInBg:     mix("#FFFFFF", c.primary,    0.055),
+    homeCardNeutralBg:     mix("#FFFFFF", c.foreground, 0.02),
+    homeCardBorderSoft:    c.foreground + "12", // ~7% charcoal — thin, low-contrast gray hairline
+    homeCardBorderWidth:   1,
+    homeCardShadow:        "#000000",           // soft & diffused via low opacity in the style
+    homeCardText:          c.foreground,        // near-black charcoal, never pure black
+    homeCardTextSecondary: c.mutedForeground,   // medium gray
+    homeCardTextMuted:     c.mutedForeground + "A6", // ~65% — lighter hint gray
+    homeCardSubtitle:      c.mutedForeground,   // medium gray
   };
 }

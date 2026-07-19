@@ -2796,7 +2796,7 @@ function SavedMealsSection({ onBack }: { onBack: () => void }) {
   );
 }
 
-const makeStyles = (c: ThemeColors) => StyleSheet.create({
+const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   // ── Home ──
   header: { flexDirection: "row", alignItems: "flex-start", justifyContent: "flex-end", paddingHorizontal: 24, paddingBottom: 6 },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 12 },
@@ -2854,18 +2854,24 @@ const makeStyles = (c: ThemeColors) => StyleSheet.create({
   // ~2.3-per-row still has comfortable internal breathing room.
   // justify-between so the icon anchors the top and the title/subtitle
   // block anchors the bottom, regardless of the fixed card height.
+  // Theme-aware surface: an elevated soft light card in light mode, the
+  // unchanged fixed charcoal card in dark mode — see homeCard* tokens in
+  // constants/semanticTokens.ts. The thin hairline border only appears in
+  // light mode (homeCardBorderWidth = 0 in dark) so the dark card stays
+  // borderless exactly as before.
   priorityCard: {
-    backgroundColor: "#1B1D22", borderRadius: 24, padding: 12,
+    backgroundColor: c.homeCardCheckInBg, borderRadius: 24, padding: 12,
     justifyContent: "space-between",
-    shadowColor: "#000", shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.06, shadowRadius: 10, elevation: 3,
+    borderWidth: c.homeCardBorderWidth, borderColor: c.homeCardBorderSoft,
+    shadowColor: c.homeCardShadow, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.06, shadowRadius: 10, elevation: 3,
   },
   priorityIconTile: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   // Bigger/bolder title vs. a smaller, lighter-weight, dimmer subtitle —
   // more size AND weight AND opacity contrast between the two than before,
   // matching Apple's typographic hierarchy (a clearly primary label over a
   // clearly secondary caption, not two similar-weight lines).
-  priorityTitle:    { fontSize: 16, fontWeight: "800", color: "#FFFFFF", letterSpacing: -0.2 },
-  prioritySubtitle: { fontSize: 10, fontWeight: "400", color: "rgba(255,255,255,0.5)", marginTop: 2, lineHeight: 12.5 },
+  priorityTitle:    { fontSize: 16, fontWeight: "800", color: c.homeCardText, letterSpacing: -0.2 },
+  prioritySubtitle: { fontSize: 10, fontWeight: "400", color: c.homeCardSubtitle, marginTop: 2, lineHeight: 12.5 },
 
   // ── Weekly mini-bars on score card ──
   weeklyRow: { flexDirection: "row", gap: 4, marginTop: 16, height: 32 },

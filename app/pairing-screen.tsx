@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import {
   View, Text, Pressable, TextInput, ScrollView, StyleSheet,
   Share, KeyboardAvoidingView, Platform, ActivityIndicator, Modal,
-  Animated, Image, useWindowDimensions, Easing,
+  Animated, Image, useWindowDimensions, Easing, Alert, Keyboard,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useUser, PartnerProfile } from "../context/UserContext";
 import { useTheme } from "../context/ThemeContext";
+import { useTestPartner } from "../context/TestPartnerContext";
 import { PairingService } from "../lib/pairingService";
 const { updateUserPriorities, uploadProfilePhoto, updateUserPhotoUrl, generateInviteCode, registerUser } = PairingService;
 
@@ -443,109 +444,191 @@ function PairingCelebration({
   );
 }
 
+// ── Individual code boxes (Apple-style OTP) ────────────────────────────────────
+// N visual boxes backed by a single hidden TextInput. Using one real input is
+// what makes every requested behavior "just work" natively: auto-advance,
+// backspace-to-previous, and full-code paste are all the native single-field
+// behaviors — the boxes are only a visual overlay that tracks the value. The
+// caller gets a clean `value` string and an `onComplete` callback.
+function CodeBoxes({
+  length, value, onChange, onComplete, colors, error, editable = true,
+}: {
+  length:      number;
+  value:       string;
+  onChange:    (v: string) => void;
+  onComplete?: (v: string) => void;
+  colors:      any;
+  error?:      boolean;
+  editable?:   boolean;
+}) {
+  const ref = useRef<TextInput>(null);
+  const [focused, setFocused] = useState(false);
+
+  // Auto-focus the first field as soon as the screen settles.
+  useEffect(() => {
+    const t = setTimeout(() => ref.current?.focus(), 350);
+    return () => clearTimeout(t);
+  }, []);
+
+  const handleChange = (text: string) => {
+    const digits = text.replace(/\D/g, "").slice(0, length); // also handles a full-code paste
+    onChange(digits);
+    if (digits.length >= length) {
+      Keyboard.dismiss();          // dismiss the keyboard once all digits are entered
+      onComplete?.(digits);
+    }
+  };
+
+  return (
+    <Pressable onPress={() => ref.current?.focus()} style={{ alignSelf: "stretch" }}>
+      <View style={{ flexDirection: "row", justifyContent: "center", gap: 12 }}>
+        {Array.from({ length }).map((_, i) => {
+          const char     = value[i] ?? "";
+          const isFilled = !!char;
+          // The "active" box is the next empty one (or the last box when full).
+          const isActive = focused && (i === value.length || (value.length >= length && i === length - 1));
+          return (
+            <View
+              key={i}
+              style={[
+                pairStyles.codeBox,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: error
+                    ? "#EF4444"
+                    : isActive
+                    ? colors.primary
+                    : isFilled
+                    ? colors.primary + "55"
+                    : colors.border + "80",
+                  borderWidth: isActive ? 2 : 1.5,
+                },
+              ]}
+            >
+              <Text style={[pairStyles.codeBoxText, { color: colors.foreground }]}>{char}</Text>
+            </View>
+          );
+        })}
+      </View>
+
+      {/* The real (hidden) input — overlays the boxes, receives every keystroke
+          and paste. caretHidden + transparent so only the boxes are visible. */}
+      <TextInput
+        ref={ref}
+        value={value}
+        onChangeText={handleChange}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        keyboardType="number-pad"
+        maxLength={length}
+        editable={editable}
+        caretHidden
+        textContentType="oneTimeCode"
+        autoComplete="one-time-code"
+        style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, opacity: 0 }}
+      />
+    </Pressable>
+  );
+}
+
 export default function PairingScreen() {
   const insets  = useSafeAreaInsets();
   const { colors } = useTheme();
   const router = useRouter();
-  const { user, partner, updateUser, completePairing, goBackToOnboarding, pairingStartChoice, setPairingStartChoice, pairingComplete, pairWithPartner, incomingPartnerCelebration, clearIncomingPartnerCelebration } = useUser();
+  const {
+    user, partner, updateUser, completePairing, goBackToOnboarding,
+    pairingComplete, pairWithPartner, incomingPartnerCelebration, clearIncomingPartnerCelebration,
+    devEnterAsTestCouple, devResetTestCouple,
+  } = useUser();
+  const tp = useTestPartner();
 
+  const [enteredCode,    setEnteredCode]    = useState("");
+  const [pairingLoading, setPairingLoading] = useState(false);
+  const [pairingError,   setPairingError]   = useState("");
+  const [copied,         setCopied]         = useState(false);
+
+  // Celebration hand-off state (unchanged flow — the AirPods-style "connected"
+  // moment is preserved).
   const [choice,          setChoice]          = useState<Choice>("none");
-  const [enteredCode,     setEnteredCode]     = useState("");
-  const [pairingLoading,  setPairingLoading]  = useState(false);
-  const [pairingError,    setPairingError]    = useState("");
-  const [copied,          setCopied]          = useState(false);
-  // Track whether user has opened the Create or Enter Code flow
-  const [hasInteracted,   setHasInteracted]   = useState(false);
-  const [showBackConfirm, setShowBackConfirm] = useState(false);
-  // Celebration state — holds partner data until user taps "Begin Our Journey"
   const [celebPartner,    setCelebPartner]    = useState<PartnerProfile | null>(null);
   const [celebPriorities, setCelebPriorities] = useState<string[]>([]);
   const [celebJoinMethod, setCelebJoinMethod] = useState<"createdCode" | "enteredCode" | "solo">("enteredCode");
-  // Self-healing: covers the case where this screen is reached with a user
-  // profile that has no invite code yet (e.g. an interrupted onboarding).
+
+  // Dev / Test-Partner actions
+  const [devBusy, setDevBusy] = useState<null | "pair" | "reset">(null);
+
+  // Self-healing / auto-generate: as soon as the screen opens for an unpaired
+  // user with no invite code yet, generate one. There is no "Generate Code"
+  // button — the code is always ready (or being prepared) on arrival.
   const [codeHealing, setCodeHealing] = useState(false);
   const codeHealRef = useRef(false);
+
+  // A 4-digit format today; derived from the real code so a future 6-digit
+  // format needs no further changes here (both the display and the entry boxes
+  // follow it).
+  const CODE_LEN = user?.inviteCode && user.inviteCode.length > 0 ? user.inviteCode.length : 4;
 
   useEffect(() => {
     if (!user || user.inviteCode || codeHealRef.current) return;
     codeHealRef.current = true;
     setCodeHealing(true);
-    console.log("[CoupleCode] No invite code on user profile — self-healing: generating one now.");
     generateInviteCode()
       .then(async code => {
         await registerUser(code, user.name);
         updateUser({ inviteCode: code });
-        console.log("[CoupleCode] Self-heal complete — invite code saved:", code);
       })
-      .catch(err => {
-        console.error("[CoupleCode] Self-heal failed to generate/save invite code:", err);
-      })
+      .catch(err => console.error("[CoupleCode] Self-heal failed to generate/save invite code:", err))
       .finally(() => setCodeHealing(false));
   }, [user]);
 
-  // Consume pairingStartChoice from UserContext (set by onboarding step 12)
-  useEffect(() => {
-    if (pairingStartChoice) {
-      setChoice(pairingStartChoice);
-      if (pairingStartChoice === "create") setHasInteracted(true);
-      if (pairingStartChoice === "enter")  setHasInteracted(true);
-      setPairingStartChoice(null);
-    }
-  }, []);
-
-  // Guard against calling completePairing twice during re-renders
+  // Guard against calling completePairing twice during re-renders.
   const completedRef = useRef(false);
 
-  // Upload profile photo to Storage when screen first loads (converts base64 → URL).
-  // Also writes to users/{userId} so PairingService can seed the partner record at pair time.
+  // Upload profile photo (base64 → Storage URL) + publish this user's focus
+  // areas once the code exists, so the partner sees them the instant they join.
   useEffect(() => {
-    if (!user?.inviteCode || !user.profilePicture) return;
-    if (!user.profilePicture.startsWith("data:image/")) return;
-    uploadProfilePhoto(user.inviteCode, null, user.profilePicture)
-      .then(url => {
-        updateUserPhotoUrl(user.inviteCode, url).catch(() => {});
-        updateUser({ profilePicture: url });
-      })
-      .catch(() => {});
+    if (!user?.inviteCode) return;
+    if (user.profilePicture?.startsWith("data:image/")) {
+      uploadProfilePhoto(user.inviteCode, null, user.profilePicture)
+        .then(url => {
+          updateUserPhotoUrl(user.inviteCode!, url).catch(() => {});
+          updateUser({ profilePicture: url });
+        })
+        .catch(() => {});
+    }
+    if ((user.priorities?.length ?? 0) > 0) {
+      updateUserPriorities(user.inviteCode, user.priorities!).catch(() => {});
+    }
   }, [user?.inviteCode]);
 
-  // ── Effect 1: Incoming celebration signal from Firestore ─────────────────────
-  // Fired when the OTHER phone called pairByCodes and wrote to our user doc.
-  // UserContext's listenToUser detects this, fetches the partner photo, and emits
-  // incomingPartnerCelebration. We show "You're Connected!" here on BOTH phones.
+  // Incoming celebration signal — the OTHER phone entered our code. Show the
+  // "You're Connected!" celebration here too.
   useEffect(() => {
     if (!incomingPartnerCelebration || completedRef.current) return;
     completedRef.current = true;
-    console.log("[PairingScreen] incomingPartnerCelebration received — showing celebration", {
-      partnerId:          incomingPartnerCelebration.inviteCode,
-      partnerProfilePhotoUrl: incomingPartnerCelebration.profilePicture ?? null,
-      didNavigateToConnectedSuccess: true,
-    });
     setCelebPartner(incomingPartnerCelebration);
-    // Use this user's own priorities for the celebration screen
     setCelebPriorities(user?.priorities ?? []);
     setCelebJoinMethod(user?.joinMethod ?? "createdCode");
     setChoice("celebration");
   }, [incomingPartnerCelebration]);
 
-  // ── Effect 2: Restore waiting screen on mount for code-creators ──────────────
-  // Only runs when joinMethod changes (initial mount or set by handleCreate).
-  // If there's already an incoming celebration or we're already paired, skip.
+  // Already paired → skip this screen entirely and drop straight into the app.
+  // (When reached during onboarding this screen is only mounted while unpaired,
+  // so this only fires for the "opened while already connected" route case.)
   useEffect(() => {
-    if (!user || completedRef.current || partner || incomingPartnerCelebration) return;
-    if (user.joinMethod === "createdCode" && choice === "none" && !pairingComplete) {
-      setChoice("waiting");
+    if (choice === "celebration" || incomingPartnerCelebration) return;
+    if (partner && pairingComplete) {
+      if ((router as any).canGoBack?.()) router.back();
+      else router.replace("/(tabs)/" as any);
     }
-  }, [user?.joinMethod]);
+  }, [partner, pairingComplete, choice, incomingPartnerCelebration]);
 
   // ── Handlers ─────────────────────────────────────────────────────────────────
-
-  const handleEnterCode = async (code: string) => {
+  const handleConnect = async (code: string) => {
     if (!user || pairingLoading) return;
+    Keyboard.dismiss();
     setPairingLoading(true);
     setPairingError("");
-    // All pairing validation and Firestore writes go through UserContext →
-    // PairingService. This screen never touches Firestore directly for pairing.
     const result = await pairWithPartner(code.trim());
     setPairingLoading(false);
     if (!result.success) {
@@ -558,417 +641,40 @@ export default function PairingScreen() {
     setChoice("celebration");
   };
 
-  // Persist joinMethod and move to waiting. Priorities come from onboarding (step 10).
-  // completePairing is NOT called here — it fires when the partner joins.
-  const handleCreate = () => {
-    const prts = user?.priorities ?? [];
-    if (user?.inviteCode && prts.length > 0) {
-      updateUserPriorities(user.inviteCode, prts).catch(() => {});
-    }
-    updateUser({ joinMethod: "createdCode" });
-    setChoice("waiting");
-  };
-
   const handleShare = () => {
-    if (!user?.inviteCode) {
-      console.warn("[CoupleCode] Share tapped before invite code was ready — ignoring.");
-      return;
-    }
-    console.log("[CoupleCode] Sharing invite code:", user.inviteCode);
+    if (!user?.inviteCode) return;
     Share.share({ message: `Join me on Us+! Use my invite code ${user.inviteCode} to pair with me.` });
   };
 
   const handleCopy = async () => {
-    if (!user?.inviteCode) {
-      console.warn("[CoupleCode] Copy tapped before invite code was ready — ignoring.");
-      return;
-    }
-    console.log("[CoupleCode] Copying invite code:", user.inviteCode);
+    if (!user?.inviteCode) return;
     try {
-      // expo-clipboard is a common Expo package — use require so missing package degrades gracefully
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
       const clipboard = require("expo-clipboard");
       await clipboard.setStringAsync(user.inviteCode);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Package not available — open share sheet so the user can copy manually
       Share.share({ message: user.inviteCode });
     }
   };
 
-  // ENABLE_SOLO_MODE: kept for future re-enabling — not accessible during beta
-  const handleSolo = () => {
-    completePairing(null, [], "solo");
+  const handleBackPress = () => {
+    if (pairingComplete) router.back();
+    else goBackToOnboarding();
   };
 
-  const handleBackPress = () => {
-    if (hasInteracted) {
-      setShowBackConfirm(true);
-    } else if (pairingComplete) {
-      // Post-onboarding re-pair: go back to the previous screen in the Stack
-      router.back();
-    } else {
-      // First-time onboarding: step back through the wizard
-      goBackToOnboarding();
-    }
+  const runDev = async (kind: "pair" | "reset", fn: () => Promise<{ ok: boolean; message?: string; error?: string } | void>) => {
+    if (devBusy) return;
+    setDevBusy(kind);
+    const res = await fn();
+    setDevBusy(null);
+    if (res && res.ok === false) Alert.alert("Test Partner", res.error ?? res.message ?? "Something went wrong.");
   };
 
   const S = makeStyles(colors);
 
-  // ── Confirmation modal ──────────────────────────────────────────────────────
-  const BackConfirmModal = () => (
-    <Modal visible={showBackConfirm} transparent animationType="fade" onRequestClose={() => setShowBackConfirm(false)}>
-      <View style={S.confirmOverlay}>
-        <View style={[S.confirmSheet, { backgroundColor: colors.card }]}>
-          <Text style={[S.confirmTitle, { color: colors.foreground }]}>Go back?</Text>
-          <Text style={[S.confirmBody, { color: colors.mutedForeground }]}>
-            Are you sure you want to go back?{"\n"}Your pairing progress will be saved.
-          </Text>
-          <Pressable
-            style={[S.confirmStay, { backgroundColor: colors.primary }]}
-            onPress={() => setShowBackConfirm(false)}
-          >
-            <Text style={S.confirmStayText}>Stay Here</Text>
-          </Pressable>
-          <Pressable
-            style={[S.confirmGo, { borderColor: colors.border + "60" }]}
-            onPress={() => {
-              setShowBackConfirm(false);
-              if (pairingComplete) router.back();
-              else goBackToOnboarding();
-            }}
-          >
-            <Text style={[S.confirmGoText, { color: colors.mutedForeground }]}>Go Back</Text>
-          </Pressable>
-        </View>
-      </View>
-    </Modal>
-  );
-
-  // ── Choice screen ───────────────────────────────────────────────────────────
-  if (choice === "none") {
-    return (
-      <KeyboardAvoidingView style={[S.flex, { backgroundColor: colors.background }]} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-        <BackConfirmModal />
-        <ScrollView
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 16, paddingBottom: insets.bottom + 40 }}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Back button */}
-          <Pressable
-            style={[S.backBtn, { backgroundColor: colors.card, borderColor: colors.border + "60", marginBottom: 24 }]}
-            onPress={handleBackPress}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Ionicons name="arrow-back" size={18} color={colors.foreground} />
-          </Pressable>
-
-          <View style={{ alignItems: "center", marginBottom: 36 }}>
-            <LinearGradient
-              colors={["#F0427A20", "#8B5CF620"]}
-              style={{ width: 80, height: 80, borderRadius: 24, alignItems: "center", justifyContent: "center", marginBottom: 20 }}
-            >
-              <Text style={{ fontSize: 40 }}>❤️</Text>
-            </LinearGradient>
-            <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>Pair With Your Partner</Text>
-            <Text style={[S.subtitle, { color: colors.mutedForeground, textAlign: "center", marginTop: 8 }]}>
-              Connect to share goals, calendars, date nights, challenges, household balance, and relationship progress.
-            </Text>
-          </View>
-
-          <View style={{ gap: 14 }}>
-            {/* Create Couple Code */}
-            <Pressable
-              onPress={() => { setHasInteracted(true); setChoice("create"); }}
-              style={[S.optionCard, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}
-            >
-              <LinearGradient colors={["#F0427A", "#8B5CF6"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={S.optionIcon}>
-                <Ionicons name="heart" size={22} color="#fff" />
-              </LinearGradient>
-              <View style={{ flex: 1 }}>
-                <Text style={[S.optionTitle, { color: colors.foreground }]}>Create Couple Code</Text>
-                <Text style={[S.optionDesc, { color: colors.mutedForeground }]}>Generate a code and share it with your partner</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.mutedForeground} />
-            </Pressable>
-
-            {/* Enter Partner Code */}
-            <Pressable
-              onPress={() => { setHasInteracted(true); setChoice("enter"); }}
-              style={[S.optionCard, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}
-            >
-              <LinearGradient colors={["#06B6D4", "#3B82F6"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={S.optionIcon}>
-                <Ionicons name="keypad" size={22} color="#fff" />
-              </LinearGradient>
-              <View style={{ flex: 1 }}>
-                <Text style={[S.optionTitle, { color: colors.foreground }]}>Enter Partner Code</Text>
-                <Text style={[S.optionDesc, { color: colors.mutedForeground }]}>Join your partner's couple account with their code</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.mutedForeground} />
-            </Pressable>
-
-            {/* ENABLE_SOLO_MODE: "Continue Solo" card removed for beta.
-                Re-add this block and set ENABLE_SOLO_MODE = true to restore solo access.
-            {ENABLE_SOLO_MODE && (
-              <Pressable onPress={() => setChoice("solo")} style={[S.optionCard, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
-                <View style={[S.optionIcon, { backgroundColor: colors.surface }]}>
-                  <Ionicons name="person-outline" size={22} color={colors.mutedForeground} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[S.optionTitle, { color: colors.foreground }]}>Continue Solo</Text>
-                  <Text style={[S.optionDesc, { color: colors.mutedForeground }]}>Use Us+ on your own — you can pair anytime from Profile</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.mutedForeground} />
-              </Pressable>
-            )} */}
-          </View>
-
-          <View style={{ marginTop: 28, padding: 16, borderRadius: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border + "40", gap: 6 }}>
-            <Text style={{ fontSize: 12, fontWeight: "700", color: colors.mutedForeground, textAlign: "center", textTransform: "uppercase", letterSpacing: 0.5 }}>Us+ Beta</Text>
-            <Text style={{ fontSize: 13, color: colors.mutedForeground, textAlign: "center", lineHeight: 19 }}>
-              Us+ is currently couples only. Both you and your partner must complete setup to access the app.
-            </Text>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    );
-  }
-
-  // ── Screen 1: Your Couple Code ─────────────────────────────────────────────
-  if (choice === "create") {
-    return (
-      <KeyboardAvoidingView style={[S.flex, { backgroundColor: colors.background }]} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-        <ScrollView
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 100 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <Text style={[S.title, { color: colors.foreground, marginBottom: 4 }]}>Your Couple Code</Text>
-          <Text style={[S.subtitle, { color: colors.mutedForeground, marginBottom: 20 }]}>
-            Share this code with your partner so they can join your couple profile.
-          </Text>
-
-          {/* Code display */}
-          <View style={[S.codeCard, { backgroundColor: colors.card, borderColor: colors.primary + "40", shadowColor: colors.primary }]}>
-            <Text style={[S.codeLabel, { color: colors.mutedForeground }]}>Your Invite Code</Text>
-            {user?.inviteCode ? (
-              <Text style={[S.codeValue, { color: colors.primary }]}>{user.inviteCode}</Text>
-            ) : (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 }}>
-                <ActivityIndicator size="small" color={colors.primary} />
-                <Text style={{ fontSize: 14, fontWeight: "600", color: colors.mutedForeground }}>
-                  {codeHealing ? "Creating your code…" : "Preparing your code…"}
-                </Text>
-              </View>
-            )}
-
-            <View style={{ flexDirection: "row", gap: 10, width: "100%" }}>
-              <Pressable
-                style={[S.shareBtn, { flex: 1, justifyContent: "center", backgroundColor: colors.primary + "15", borderColor: colors.primary + "30" }]}
-                onPress={handleShare}
-              >
-                <Ionicons name="share-outline" size={16} color={colors.primary} />
-                <Text style={[S.shareBtnText, { color: colors.primary }]}>Share Code</Text>
-              </Pressable>
-
-              <Pressable
-                style={[S.shareBtn, { flex: 1, justifyContent: "center",
-                  backgroundColor: copied ? "#22C55E15" : colors.card,
-                  borderColor:     copied ? "#22C55E40" : colors.border + "50",
-                }]}
-                onPress={handleCopy}
-              >
-                <Ionicons name={copied ? "checkmark" : "copy-outline"} size={16} color={copied ? "#22C55E" : colors.mutedForeground} />
-                <Text style={[S.shareBtnText, { color: copied ? "#22C55E" : colors.mutedForeground }]}>
-                  {copied ? "Copied!" : "Copy Code"}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </ScrollView>
-
-        {/* Bottom CTA */}
-        <View style={[S.bottomBar, { paddingBottom: insets.bottom + 24, backgroundColor: colors.background }]}>
-          <View style={S.btnRow}>
-            <Pressable style={[S.backBtn, { backgroundColor: colors.card, borderColor: colors.border + "60" }]} onPress={() => setChoice("none")}>
-              <Ionicons name="arrow-back" size={18} color={colors.foreground} />
-            </Pressable>
-            <Pressable style={[S.primaryBtn, { flex: 1 }]} onPress={handleCreate}>
-              <LinearGradient colors={colors.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.primaryBtnGrad}>
-                <Text style={S.primaryBtnText}>Continue</Text>
-                <Ionicons name="arrow-forward" size={16} color="#fff" />
-              </LinearGradient>
-            </Pressable>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    );
-  }
-
-  // ── Enter Partner Code ──────────────────────────────────────────────────────
-  if (choice === "enter") {
-    return (
-      <KeyboardAvoidingView style={[S.flex, { backgroundColor: colors.background }]} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-        <ScrollView
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 40 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <Text style={[S.title, { color: colors.foreground, marginBottom: 4 }]}>Enter Partner Code</Text>
-          <Text style={[S.subtitle, { color: colors.mutedForeground, marginBottom: 24 }]}>
-            Ask your partner for their 4-digit code and enter it below.
-          </Text>
-
-          <TextInput
-            style={[S.codeInput, {
-              backgroundColor: colors.card,
-              color:           pairingLoading ? colors.mutedForeground : colors.foreground,
-              borderColor:     pairingError ? "#EF444460" : colors.border + "60",
-            }]}
-            placeholder="0000"
-            placeholderTextColor={colors.mutedForeground + "60"}
-            value={enteredCode}
-            onChangeText={t => {
-              const digits = t.replace(/\D/g, "").slice(0, 4);
-              setEnteredCode(digits);
-              setPairingError("");
-              if (digits.length === 4) handleEnterCode(digits);
-            }}
-            keyboardType="number-pad"
-            maxLength={4}
-            editable={!pairingLoading}
-            autoFocus
-          />
-
-          {pairingLoading && (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, justifyContent: "center", marginTop: 4 }}>
-              <ActivityIndicator size="small" color={colors.primary} />
-              <Text style={{ fontSize: 14, color: colors.mutedForeground }}>Connecting…</Text>
-            </View>
-          )}
-
-          {!!pairingError && (
-            <View style={{ flexDirection: "row", gap: 6, backgroundColor: "#EF444415", padding: 12, borderRadius: 12, marginTop: 4 }}>
-              <Ionicons name="alert-circle-outline" size={14} color="#EF4444" />
-              <Text style={{ fontSize: 13, color: "#EF4444", flex: 1 }}>{pairingError}</Text>
-            </View>
-          )}
-
-          <View style={[S.btnRow, { marginTop: 24 }]}>
-            <Pressable
-              style={[S.backBtn, { backgroundColor: colors.card, borderColor: colors.border + "60" }]}
-              onPress={() => { setChoice("none"); setEnteredCode(""); setPairingError(""); }}
-            >
-              <Ionicons name="arrow-back" size={18} color={colors.foreground} />
-            </Pressable>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    );
-  }
-
-  // ── Waiting for Partner ─────────────────────────────────────────────────────
-  if (choice === "waiting") {
-    return (
-      <KeyboardAvoidingView style={[S.flex, { backgroundColor: colors.background }]} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-        <BackConfirmModal />
-        <ScrollView
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 16, paddingBottom: insets.bottom + 40, alignItems: "center" }}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Back button */}
-          <View style={{ width: "100%", marginBottom: 16 }}>
-            <Pressable
-              style={[S.backBtn, { backgroundColor: colors.card, borderColor: colors.border + "60" }]}
-              onPress={() => setShowBackConfirm(true)}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Ionicons name="arrow-back" size={18} color={colors.foreground} />
-            </Pressable>
-          </View>
-
-          {/* Waiting indicator */}
-          <View style={{ width: 88, height: 88, borderRadius: 28, backgroundColor: colors.primary + "15", alignItems: "center", justifyContent: "center", marginBottom: 24 }}>
-            <ActivityIndicator size="large" color={colors.primary} />
-          </View>
-
-          <Text style={[S.title, { color: colors.foreground, textAlign: "center", marginBottom: 8 }]}>
-            Waiting for your partner to join
-          </Text>
-          <Text style={[S.subtitle, { color: colors.mutedForeground, textAlign: "center", marginBottom: 32 }]}>
-            Share your couple code below. Once your partner enters it in Us+, you'll both be taken to your shared dashboard automatically.
-          </Text>
-
-          {/* Code display */}
-          <View style={[S.codeCard, { backgroundColor: colors.card, borderColor: colors.primary + "40", shadowColor: colors.primary, width: "100%" }]}>
-            <Text style={[S.codeLabel, { color: colors.mutedForeground }]}>Your Couple Code</Text>
-            {user?.inviteCode ? (
-              <Text style={[S.codeValue, { color: colors.primary }]}>{user.inviteCode}</Text>
-            ) : (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 }}>
-                <ActivityIndicator size="small" color={colors.primary} />
-                <Text style={{ fontSize: 14, fontWeight: "600", color: colors.mutedForeground }}>
-                  {codeHealing ? "Creating your code…" : "Preparing your code…"}
-                </Text>
-              </View>
-            )}
-
-            {/* Share + Copy buttons */}
-            <View style={{ flexDirection: "row", gap: 10, width: "100%" }}>
-              <Pressable
-                style={[S.shareBtn, { flex: 1, justifyContent: "center", backgroundColor: colors.primary + "15", borderColor: colors.primary + "30" }]}
-                onPress={handleShare}
-              >
-                <Ionicons name="share-outline" size={16} color={colors.primary} />
-                <Text style={[S.shareBtnText, { color: colors.primary }]}>Share Code</Text>
-              </Pressable>
-
-              <Pressable
-                style={[S.shareBtn, { flex: 1, justifyContent: "center",
-                  backgroundColor: copied ? "#22C55E15" : colors.card,
-                  borderColor:     copied ? "#22C55E40" : colors.border + "50",
-                }]}
-                onPress={handleCopy}
-              >
-                <Ionicons name={copied ? "checkmark" : "copy-outline"} size={16} color={copied ? "#22C55E" : colors.mutedForeground} />
-                <Text style={[S.shareBtnText, { color: copied ? "#22C55E" : colors.mutedForeground }]}>
-                  {copied ? "Copied!" : "Copy Code"}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-
-          {/* Priority summary (collected during onboarding) */}
-          {(user?.priorities?.length ?? 0) > 0 && (
-            <View style={{ width: "100%", marginTop: 24, gap: 10 }}>
-              <Text style={{ fontSize: 12, fontWeight: "700", color: colors.mutedForeground, textTransform: "uppercase", letterSpacing: 0.5 }}>
-                Your Focus Areas
-              </Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                {(user?.priorities ?? []).map(p => (
-                  <View key={p} style={[S.badge, { backgroundColor: colors.primary + "15", borderColor: colors.primary + "40" }]}>
-                    <Text style={{ fontSize: 12, fontWeight: "700", color: colors.primary }}>{p}</Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-          )}
-
-          {/* Info note */}
-          <View style={{ width: "100%", marginTop: 24, flexDirection: "row", gap: 10, backgroundColor: colors.card, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: colors.border + "40" }}>
-            <Ionicons name="information-circle-outline" size={18} color={colors.mutedForeground} style={{ marginTop: 1 }} />
-            <Text style={{ flex: 1, fontSize: 13, color: colors.mutedForeground, lineHeight: 19 }}>
-              This screen will update automatically when your partner joins. You can keep the app open or come back later.
-            </Text>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    );
-  }
-
-  // ── Celebration screen ──────────────────────────────────────────────────────
+  // ── Celebration screen (unchanged) ───────────────────────────────────────────
   if (choice === "celebration" && celebPartner) {
-    // Always use the freshly fetched photo from the celebration partner data,
-    // never a cached/local previous image.
     const celebPhoto = celebPartner.profilePicture ?? undefined;
     return (
       <PairingCelebration
@@ -978,118 +684,197 @@ export default function PairingScreen() {
         myPhoto={user?.profilePicture}
         onStartInit={() => completePairing(celebPartner, celebPriorities, celebJoinMethod)}
         onFinish={() => {
-          // Clear the incoming-celebration signal so AppShell stops gating on it.
-          // For the INCOMING phone (Drew), AppShell will then switch from
-          // PairingScreen → Stack (Home) automatically.
           clearIncomingPartnerCelebration();
           if (pairingComplete && !incomingPartnerCelebration) {
-            // Re-pair as INITIATOR (Aly): AppShell is still showing Stack, so
-            // we navigate explicitly to home within the stack.
             setTimeout(() => router.replace("/(tabs)/" as any), 80);
           }
-          // For INCOMING phone (Drew) or first-time pairing:
-          // AppShell handles routing — no explicit navigation needed.
         }}
       />
     );
   }
 
-  // ENABLE_SOLO_MODE: Solo screen — kept for future use, unreachable during beta.
-  // To restore: set ENABLE_SOLO_MODE = true and add the "solo" choice option back.
-  if (ENABLE_SOLO_MODE) {
+  // ── Developer / Test-Partner Mode ─────────────────────────────────────────────
+  // When Test Partner Mode is on (dev builds only), the whole pairing flow is
+  // replaced with two one-tap actions so developers never enter codes by hand.
+  if (tp.available && tp.enabled) {
     return (
-      <KeyboardAvoidingView style={[S.flex, { backgroundColor: colors.background }]} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-        <ScrollView
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 140 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <Text style={[S.title, { color: colors.foreground, marginBottom: 4 }]}>Continue Solo</Text>
-          <Text style={[S.subtitle, { color: colors.mutedForeground, marginBottom: 24 }]}>
-            You can use Us+ on your own and connect with a partner whenever you're ready.
-          </Text>
+      <View style={[S.flex, { backgroundColor: colors.background, paddingHorizontal: 28, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 20 }]}>
+        <Pressable style={[S.backBtn, { backgroundColor: colors.card, borderColor: colors.border + "60" }]} onPress={handleBackPress} hitSlop={8}>
+          <Ionicons name="arrow-back" size={20} color={colors.foreground} />
+        </Pressable>
 
-          <View style={{ gap: 14 }}>
-            {[
-              { icon: "flag-outline"     as const, color: "#22C55E", title: "Track Your Own Goals",  desc: "Set personal goals and track your daily progress."        },
-              { icon: "trophy-outline"   as const, color: "#F59E0B", title: "Solo Challenges",        desc: "Challenge yourself and build winning habits."             },
-              { icon: "calendar-outline" as const, color: "#06B6D4", title: "Plan Your Schedule",     desc: "Manage events, tasks and reminders in one place."         },
-              { icon: "people-outline"   as const, color: "#F0427A", title: "Pair Anytime",           desc: "Add your partner from Profile whenever you're both ready." },
-            ].map(f => (
-              <View key={f.title} style={[S.featureRow, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
-                <View style={[S.featureIcon, { backgroundColor: f.color + "15" }]}>
-                  <Ionicons name={f.icon} size={20} color={f.color} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[S.featureTitle, { color: colors.foreground }]}>{f.title}</Text>
-                  <Text style={[S.featureDesc, { color: colors.mutedForeground }]}>{f.desc}</Text>
-                </View>
-              </View>
-            ))}
+        <View style={{ flex: 1, justifyContent: "center", gap: 14 }}>
+          <View style={{ alignItems: "center", marginBottom: 8 }}>
+            <View style={{ width: 72, height: 72, borderRadius: 22, backgroundColor: "#22C55E18", alignItems: "center", justifyContent: "center", marginBottom: 20 }}>
+              <Ionicons name="flask" size={34} color="#22C55E" />
+            </View>
+            <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>Developer Mode</Text>
+            <Text style={[S.subtitle, { color: colors.mutedForeground, textAlign: "center", marginTop: 8 }]}>
+              Test Partner Mode is on — pair a simulated partner to jump straight into the app.
+            </Text>
           </View>
-        </ScrollView>
 
-        <View style={[S.bottomBar, { paddingBottom: insets.bottom + 24, backgroundColor: colors.background }]}>
-          <View style={S.btnRow}>
-            <Pressable style={[S.backBtn, { backgroundColor: colors.card, borderColor: colors.border + "60" }]} onPress={() => setChoice("none")}>
-              <Ionicons name="arrow-back" size={18} color={colors.foreground} />
-            </Pressable>
-            <Pressable style={[S.primaryBtn, { flex: 1 }]} onPress={handleSolo}>
+          <Pressable
+            style={[S.primaryBtn, { marginTop: 8, opacity: devBusy ? 0.6 : 1 }]}
+            disabled={!!devBusy}
+            onPress={() => runDev("pair", devEnterAsTestCouple)}
+          >
+            <LinearGradient colors={colors.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.primaryBtnGrad}>
+              {devBusy === "pair"
+                ? <ActivityIndicator size="small" color="#fff" />
+                : <Ionicons name="people" size={18} color="#fff" />}
+              <Text style={S.primaryBtnText}>Pair Test Partner</Text>
+            </LinearGradient>
+          </Pressable>
+
+          <Pressable
+            style={[S.secondaryBtn, { borderColor: "#EF444455", opacity: devBusy ? 0.6 : 1 }]}
+            disabled={!!devBusy}
+            onPress={() => runDev("reset", devResetTestCouple)}
+          >
+            {devBusy === "reset"
+              ? <ActivityIndicator size="small" color="#EF4444" />
+              : <Ionicons name="refresh" size={17} color="#EF4444" />}
+            <Text style={[S.secondaryBtnText, { color: "#EF4444" }]}>Reset Test Partner</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  // ── Connect with Your Partner (single, no-scroll page) ────────────────────────
+  const codeReady = !!user?.inviteCode;
+  const complete  = enteredCode.length === CODE_LEN;
+
+  return (
+    <KeyboardAvoidingView style={[S.flex, { backgroundColor: colors.background }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <Pressable
+        style={{ flex: 1, paddingHorizontal: 28, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 14 }}
+        onPress={() => Keyboard.dismiss()}
+        accessible={false}
+      >
+        {/* Back */}
+        <Pressable style={[S.backBtn, { backgroundColor: colors.card, borderColor: colors.border + "60" }]} onPress={handleBackPress} hitSlop={8}>
+          <Ionicons name="arrow-back" size={20} color={colors.foreground} />
+        </Pressable>
+
+        {/* Header */}
+        <View style={{ marginTop: 22 }}>
+          <Text style={[S.title, { color: colors.foreground }]}>Connect with Your Partner</Text>
+          <Text style={[S.subtitle, { color: colors.mutedForeground, marginTop: 8 }]}>
+            Generate your code or enter your partner's code.
+          </Text>
+        </View>
+
+        {/* Body — vertically centered, generous whitespace, no scroll */}
+        <View style={{ flex: 1, justifyContent: "center", gap: 30 }}>
+
+          {/* YOUR CODE */}
+          <View style={{ alignItems: "center", gap: 18 }}>
+            <Text style={[S.sectionLabel, { color: colors.mutedForeground }]}>YOUR CODE</Text>
+            {codeReady ? (
+              <Text style={[S.bigCode, { color: colors.foreground }]}>{user!.inviteCode}</Text>
+            ) : (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 12, height: 58 }}>
+                <ActivityIndicator size="small" color={colors.primary} />
+                <Text style={{ fontSize: 15, fontWeight: "600", color: colors.mutedForeground }}>
+                  {codeHealing ? "Creating your code…" : "Preparing your code…"}
+                </Text>
+              </View>
+            )}
+
+            <View style={{ flexDirection: "row", gap: 12, alignSelf: "stretch" }}>
+              <Pressable
+                style={[S.secondaryBtn, { flex: 1, borderColor: copied ? "#22C55E" : colors.border + "90", opacity: codeReady ? 1 : 0.5 }]}
+                onPress={handleCopy}
+                disabled={!codeReady}
+              >
+                <Ionicons name={copied ? "checkmark" : "copy-outline"} size={17} color={copied ? "#22C55E" : colors.foreground} />
+                <Text style={[S.secondaryBtnText, { color: copied ? "#22C55E" : colors.foreground }]}>
+                  {copied ? "Copied" : "Copy Code"}
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[S.secondaryBtn, { flex: 1, borderColor: colors.border + "90", opacity: codeReady ? 1 : 0.5 }]}
+                onPress={handleShare}
+                disabled={!codeReady}
+              >
+                <Ionicons name="share-outline" size={17} color={colors.foreground} />
+                <Text style={[S.secondaryBtnText, { color: colors.foreground }]}>Share Code</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {/* OR divider */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+            <View style={{ flex: 1, height: 1, backgroundColor: colors.border + "90" }} />
+            <Text style={{ fontSize: 13, fontWeight: "700", color: colors.mutedForeground, letterSpacing: 1 }}>OR</Text>
+            <View style={{ flex: 1, height: 1, backgroundColor: colors.border + "90" }} />
+          </View>
+
+          {/* ENTER PARTNER CODE */}
+          <View style={{ gap: 18 }}>
+            <Text style={[S.sectionLabel, { color: colors.mutedForeground, textAlign: "center" }]}>ENTER PARTNER CODE</Text>
+
+            <CodeBoxes
+              length={CODE_LEN}
+              value={enteredCode}
+              onChange={t => { setEnteredCode(t); if (pairingError) setPairingError(""); }}
+              colors={colors}
+              error={!!pairingError}
+              editable={!pairingLoading}
+            />
+
+            {!!pairingError && (
+              <Text style={{ fontSize: 13, fontWeight: "600", color: "#EF4444", textAlign: "center" }}>
+                {pairingError}
+              </Text>
+            )}
+
+            <Pressable
+              style={[S.primaryBtn, { opacity: complete && !pairingLoading ? 1 : 0.4 }]}
+              disabled={!complete || pairingLoading}
+              onPress={() => handleConnect(enteredCode)}
+            >
               <LinearGradient colors={colors.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.primaryBtnGrad}>
-                <Text style={S.primaryBtnText}>Start Solo</Text>
-                <Ionicons name="arrow-forward" size={16} color="#fff" />
+                {pairingLoading
+                  ? <ActivityIndicator size="small" color="#fff" />
+                  : <Text style={S.primaryBtnText}>Connect</Text>}
               </LinearGradient>
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
-    );
-  }
 
-  return null;
+        {/* Bottom reassurance line */}
+        <Text style={[S.footer, { color: colors.mutedForeground }]}>
+          Once connected, your goals, tasks, memories, and progress stay perfectly in sync.
+        </Text>
+      </Pressable>
+    </KeyboardAvoidingView>
+  );
 }
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const makeStyles = (c: any) => StyleSheet.create({
   flex:           { flex: 1 },
-  title:          { fontSize: 26, fontWeight: "800", letterSpacing: -0.5 },
-  subtitle:       { fontSize: 15, fontWeight: "500", lineHeight: 22 },
-  sectionTitle:   { fontSize: 18, fontWeight: "800", letterSpacing: -0.3 },
-  sectionSub:     { fontSize: 13, fontWeight: "500", lineHeight: 19, marginTop: 2, marginBottom: 14 },
-  optionCard:     { flexDirection: "row", alignItems: "center", gap: 14, borderRadius: 20, padding: 18, borderWidth: 1 },
-  optionIcon:     { width: 50, height: 50, borderRadius: 15, alignItems: "center", justifyContent: "center" },
-  optionTitle:    { fontSize: 16, fontWeight: "700", marginBottom: 2 },
-  optionDesc:     { fontSize: 12, lineHeight: 17 },
-  codeCard:       { borderRadius: 22, padding: 28, alignItems: "center", gap: 12, borderWidth: 1.5, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 16, elevation: 4 },
-  codeLabel:      { fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5 },
-  codeValue:      { fontSize: 38, fontWeight: "900", letterSpacing: 8 },
-  shareBtn:       { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 99, borderWidth: 1 },
-  shareBtnText:   { fontSize: 13, fontWeight: "700" },
-  chipGrid:       { flexDirection: "row", flexWrap: "wrap", gap: 9, marginBottom: 8 },
-  chip:           { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, borderWidth: 1.5 },
-  chipText:       { fontSize: 13 },
-  badge:          { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 99, borderWidth: 1 },
-  codeInput:      { borderRadius: 16, borderWidth: 1.5, paddingVertical: 18, fontSize: 32, fontWeight: "900", letterSpacing: 12, textAlign: "center" },
-  successCard:    { backgroundColor: "#22C55E10", borderRadius: 20, padding: 28, alignItems: "center", gap: 10, borderWidth: 1 },
-  successTitle:   { fontSize: 18, fontWeight: "800", color: "#22C55E", textAlign: "center" },
-  successSub:     { fontSize: 13, textAlign: "center" },
-  featureRow:     { flexDirection: "row", alignItems: "center", gap: 14, borderRadius: 16, padding: 14, borderWidth: 1 },
-  featureIcon:    { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  featureTitle:   { fontSize: 14, fontWeight: "700", marginBottom: 2 },
-  featureDesc:    { fontSize: 12, lineHeight: 17 },
-  btnRow:         { flexDirection: "row", gap: 12 },
-  backBtn:        { width: 52, height: 52, borderRadius: 16, alignItems: "center", justifyContent: "center", borderWidth: 1 },
-  bottomBar:      { position: "absolute", bottom: 0, left: 0, right: 0, paddingHorizontal: 24, paddingTop: 16 },
-  primaryBtn:     { borderRadius: 16, overflow: "hidden" },
-  primaryBtnGrad: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 16, paddingHorizontal: 24 },
-  primaryBtnText: { fontSize: 16, fontWeight: "700", color: "#fff" },
+  title:          { fontSize: 30, fontWeight: "800", letterSpacing: -0.6, lineHeight: 36 },
+  subtitle:       { fontSize: 16, fontWeight: "500", lineHeight: 23 },
+  sectionLabel:   { fontSize: 12, fontWeight: "800", letterSpacing: 1.4, textTransform: "uppercase" },
+  bigCode:        { fontSize: 56, fontWeight: "900", letterSpacing: 12, lineHeight: 62 },
 
-  // Back confirmation dialog
-  confirmOverlay:  { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" },
-  confirmSheet:    { borderRadius: 24, padding: 28, marginHorizontal: 32, gap: 0, alignItems: "center", width: "88%" as any },
-  confirmTitle:    { fontSize: 20, fontWeight: "800", textAlign: "center", marginBottom: 10 },
-  confirmBody:     { fontSize: 14, textAlign: "center", lineHeight: 21, marginBottom: 24 },
-  confirmStay:     { borderRadius: 14, paddingVertical: 14, paddingHorizontal: 40, width: "100%", alignItems: "center", marginBottom: 10 },
-  confirmStayText: { color: "#fff", fontSize: 15, fontWeight: "700" },
-  confirmGo:       { borderRadius: 14, paddingVertical: 14, paddingHorizontal: 40, width: "100%", alignItems: "center", borderWidth: 1 },
-  confirmGoText:   { fontSize: 15, fontWeight: "600" },
+  // Primary (gradient) + secondary (outlined) buttons — Apple-style rounded.
+  primaryBtn:     { borderRadius: 18, overflow: "hidden" },
+  primaryBtnGrad: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 56 },
+  primaryBtnText: { fontSize: 17, fontWeight: "700", color: "#fff" },
+  secondaryBtn:   { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, height: 50, borderRadius: 16, borderWidth: 1.5 },
+  secondaryBtnText:{ fontSize: 15, fontWeight: "700" },
+
+  backBtn:        { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center", borderWidth: 1 },
+  footer:         { fontSize: 13, fontWeight: "500", lineHeight: 19, textAlign: "center", paddingHorizontal: 8 },
+});
+
+// Shared StyleSheet used by CodeBoxes (defined above PairingScreen).
+const pairStyles = StyleSheet.create({
+  codeBox:     { width: 62, height: 70, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  codeBoxText: { fontSize: 30, fontWeight: "800" },
 });

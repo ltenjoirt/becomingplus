@@ -257,7 +257,7 @@ export default function DevMenuScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { user, partner, mode, resetApp, resetOnboardingOnly } = useUser();
+  const { user, partner, mode, resetApp, resetOnboardingOnly, devResetTestCouple } = useUser();
   const { tasks } = useWorkload();
 
   const [cacheSize, setCacheSize] = useState<string>("…");
@@ -330,6 +330,22 @@ export default function DevMenuScreen() {
     });
   };
 
+  // Dev-only: removes ONLY the seeded "Test Partner" couple (isTestData docs)
+  // and returns to the pairing screen. Never touches real user data.
+  const doResetTestCouple = () => {
+    confirmDestruct(
+      "Reset Test Couple",
+      "Delete the seeded Test Partner couple (development data only) and return to the pairing screen?",
+      async () => {
+        setBusy(true);
+        await devResetTestCouple();
+        setBusy(false);
+        // No imperative navigation: clearing pairingComplete makes AppShell
+        // swap to the PairingScreen on its own (same as Reset Pairing).
+      },
+    );
+  };
+
   const doClearAICache = async () => {
     setBusy(true);
     const keys = await AsyncStorage.getAllKeys().catch(() => [] as string[]);
@@ -400,6 +416,7 @@ export default function DevMenuScreen() {
         { id: "sign-out",          label: "Sign Out",               sub: "Return to onboarding",              icon: "log-out-outline",      destructive: true,  onPress: doSignOut         },
         { id: "reset-onboarding",  label: "Reset Onboarding Only",  sub: "Keep account, replay flow",         icon: "refresh-outline",      color: "#F59E0B",   onPress: doResetOnboarding },
         { id: "reset-pairing",     label: "Reset Pairing",          sub: "Disconnect both partners",          icon: "link-outline",         destructive: true,  onPress: doResetPairing    },
+        { id: "reset-test-couple", label: "Reset Test Couple",      sub: "Remove seeded Test Partner (dev data only)", icon: "flask-outline",  color: "#16A34A",   onPress: doResetTestCouple },
         { id: "toggle-mode",       label: "Toggle Solo / Couple",   sub: `Currently: ${mode ?? "unknown"}`,   icon: "swap-horizontal-outline", color: "#8B5CF6", onPress: () => toast("Use Reset Pairing to go Solo, or re-pair to switch to Couple mode.") },
         { id: "sim-partner",       label: "Simulate Partner",       sub: "Use the Test Partner panel at the top",   icon: "people-outline",       color: "#06B6D4",   onPress: () => toast("Scroll to the Test Partner panel at the top to pair and control a simulated partner.") },
       ],
