@@ -71,10 +71,10 @@ function ScoreBars({ p1Name, p2Name, p1Score, p2Score }: {
   return (
     <View style={sb.wrap}>
       {([
-        { name: p1Name, score: p1Score, anim: p1W, color: "#6C63FF" },
-        { name: p2Name, score: p2Score, anim: p2W, color: "#EC4899" },
-      ] as const).map(({ name, score, anim, color }) => (
-        <View key={name} style={sb.row}>
+        { id: "p1", name: p1Name, score: p1Score, anim: p1W, color: "#6C63FF" },
+        { id: "p2", name: p2Name, score: p2Score, anim: p2W, color: "#EC4899" },
+      ] as const).map(({ id, name, score, anim, color }) => (
+        <View key={id} style={sb.row}>
           <Text style={sb.name}>{name}</Text>
           <View style={sb.track}>
             <Animated.View

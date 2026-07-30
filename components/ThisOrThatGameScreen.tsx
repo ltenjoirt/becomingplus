@@ -22,10 +22,17 @@ export function ThisOrThatGameScreen({ session, ...rest }: Props) {
       session={session}
       title="This or That"
       emoji="⚡️"
-      accentColor="#F97316"
-      accentColor2="#FACC15"
+      accentColor="#FF4FA3"
+      accentColor2="#FF7AC0"
       rounds={THIS_OR_THAT}
-      unitLabel="Round"
+      unitLabel="Prompt"
+      autoAdvance
+      resultsVariant="match"
+      conversationStarters={[
+        "For the ones you picked differently — which surprised you most?",
+        "Pick a difference and take turns defending your choice.",
+        "Any match make you smile? Tell each other why.",
+      ]}
     />
   );
 }

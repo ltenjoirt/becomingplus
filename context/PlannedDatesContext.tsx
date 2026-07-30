@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import {
   collection, query, where, onSnapshot,
   doc, setDoc, updateDoc, deleteDoc,
-} from "firebase/firestore";
+} from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 import { useCalendar } from "./CalendarContext";

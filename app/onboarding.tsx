@@ -2,8 +2,10 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   View, Text, Pressable, TextInput, StyleSheet, ScrollView,
   KeyboardAvoidingView, Platform, Image, ActivityIndicator, Alert,
-  Animated, Dimensions, ActionSheetIOS, Easing,
+  Animated, Dimensions, ActionSheetIOS, Easing, Linking,
 } from "react-native";
+import { LEGAL_URLS } from "../constants/legal";
+import { ONBOARDING_ACTIVITY_IDS, ACTIVITY_BY_ID, MAX_ACTIVITIES } from "../constants/dateActivities";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,10 +13,9 @@ import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import DateTimePicker, { DateTimePickerAndroid, DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { useUser, RelationshipType, OnboardingProgress } from "../context/UserContext";
-import { useTheme } from "../context/ThemeContext";
 import { useCompanion } from "../context/CompanionContext";
-import type { ThemeId } from "../constants/Themes";
 import { generateUniqueInviteCode } from "../lib/pairingService";
+import { auth, ensureAnonymousAuth } from "../lib/firebase";
 import { ONBOARDING_BRAND } from "../components/onboarding/onboardingTheme";
 import { OnboardingPageOne } from "../components/onboarding/OnboardingPageOne";
 import { OnboardingPageTwo } from "../components/onboarding/OnboardingPageTwo";
@@ -24,13 +25,14 @@ import { OnboardingPageFive } from "../components/onboarding/OnboardingPageFive"
 import { OnboardingPageSix } from "../components/onboarding/OnboardingPageSix";
 import { OnboardingPageSeven } from "../components/onboarding/OnboardingPageSeven";
 import { OnboardingPageEight } from "../components/onboarding/OnboardingPageEight";
+import CreateAccountScreen from "./create-account";
+import SignInScreen from "./sign-in";
+import * as AppleAuthentication from "expo-apple-authentication";
+import { signInWithApple } from "../lib/appleAuth";
 
 const { width: screenWidth } = Dimensions.get("window");
 
 // ─── Data ────────────────────────────────────────────────────────────────────
-
-// Pair screen (15) — "why connect" checklist, replaces the old illustration.
-const CONNECT_CHECKLIST = ["Shared Goals", "Memories", "Daily Devotions", "Challenges", "Date Nights"];
 
 // Shared card sizing for both selection screens (Focus Areas, step 14, and
 // Relationship Status, step 12) — same clean typography-only style.
@@ -104,7 +106,10 @@ const NAME_INPUT_RADIUS = 20;
 // journey (steps 2-15 — step 1 is the Welcome screen and shows no nav bar
 // at all, matching its existing FINAL/approved behavior), rather than the
 // old split of "dots for 1-8, a separate bar for 9+".
-const TOTAL_STEPS = 15;
+const TOTAL_STEPS = 17;
+// Step order after Growth Areas (14): Favorite Activities (15) → Save your
+// progress (16) → Connect with your Partner (17 = TOTAL_STEPS).
+const SAVE_PROGRESS_STEP = 16;
 
 // ─── Couple illustration (SVG, transparent — replaces the phone-screenshot PNG) ──
 // ─── Continuous-line couple illustration ─────────────────────────────────────
@@ -387,9 +392,8 @@ export default function Onboarding() {
   const {
     user, finishOnboarding, setPairingStartChoice, updateOnboardingProgress,
     pairingComplete, partner, replayOnboardingFromStart, setReplayOnboardingFromStart,
-    markOnboardingComplete,
+    markOnboardingComplete, completePairing, hasRealAccount,
   } = useUser();
-  const { setThemeId } = useTheme();
   const { setMode: setCompanionMode } = useCompanion();
 
   // Page transition
@@ -397,11 +401,72 @@ export default function Onboarding() {
   const pageTx = useRef(new Animated.Value(0)).current;
 
   // Normally, if `user` already exists we resume near the pairing step
-  // (e.g. after tapping back from PairingScreen). The dev-menu's "Reset
-  // Onboarding Only" sets replayOnboardingFromStart to override that and
-  // force a full replay from step 1 even though the account still exists.
+  // (e.g. after tapping back from PairingScreen). When replayOnboardingFromStart
+  // is set (via resetOnboardingOnly) it overrides that and forces a full replay
+  // from step 1 even though the account still exists.
   const [step,      setStep]      = useState(() => replayOnboardingFromStart ? 1 : (user ? TOTAL_STEPS : 1));
   const [fastTrack, setFastTrack] = useState(false);
+
+  // "Save Your Progress" (step 15) embeds the existing Create Account / Sign
+  // In screens directly rather than navigating to them — this file is
+  // rendered outside Expo Router's own Stack (see AppShell in
+  // app/_layout.tsx), so there's no real navigator to push onto yet. Reusing
+  // the screens as plain components (same established pattern as Onboarding
+  // itself being embedded by AppShell) avoids that entirely.
+  const [authScreen, setAuthScreen] = useState<"create-account" | "sign-in" | null>(null);
+
+  // Guards the "Save Your Progress" step's own buttons against rapid double
+  // taps — resets whenever the step changes so it never lingers stale. Also
+  // resets on authScreen changes: without this, tapping ANY guarded button
+  // (e.g. "Continue with email") latches the lock for the rest of this step,
+  // and it never clears on its own when the user backs out of the embedded
+  // Create Account/Sign In screen (authScreen -> null) back to this same
+  // step — permanently disabling every button here, including "Sign in",
+  // until the wizard step itself changes.
+  const authStepPressLockRef = useRef(false);
+  useEffect(() => { authStepPressLockRef.current = false; }, [step, authScreen]);
+  const guardedAuthPress = (fn: () => void) => () => {
+    if (authStepPressLockRef.current) return;
+    authStepPressLockRef.current = true;
+    fn();
+  };
+
+  // The ONE "Already have an account? Sign In" navigation handler for the
+  // whole onboarding flow — every screen with that link (Step 8's welcome
+  // screen, Step 15's "Save Your Progress") calls this same function rather
+  // than each wiring up its own. Always resolves to the real Sign In screen,
+  // never account creation, and reuses the same double-tap guard as the
+  // rest of this step's auth buttons.
+  const goToSignIn = guardedAuthPress(() => setAuthScreen("sign-in"));
+
+  // Sign in with Apple — iOS/native-Apple-ecosystem only, and only where the
+  // OS actually supports it (isAvailableAsync also covers e.g. iOS
+  // Simulator quirks). appleLoading drives the button's own inline spinner;
+  // the actual account-linking logic lives in lib/appleAuth.ts.
+  const [appleAvailable, setAppleAvailable] = useState(false);
+  const [appleLoading,   setAppleLoading]   = useState(false);
+  // Final-step (step 16) button guard — prevents double taps and is ALWAYS
+  // cleared in finally, so neither button can get stuck disabled.
+  const [finishing,      setFinishing]      = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => setAppleAvailable(false));
+  }, []);
+
+  const handleAppleSignIn = async () => {
+    if (appleLoading) return;                 // prevents repeated taps while active
+    setAppleLoading(true);
+    try {
+      const result = await signInWithApple();
+      if (!result.success && !result.cancelled) {
+        Alert.alert("Couldn't Sign In", result.error);   // the ONE user-facing alert
+      }
+      // On success, the hasRealAccount effect below advances automatically.
+      // On cancellation, do nothing — cancelling isn't an error.
+    } finally {
+      setAppleLoading(false);                 // always clear the loading state
+    }
+  };
 
   // One-shot — consume the replay signal immediately so any later, truly
   // normal "back from pairing" resume isn't accidentally forced to step 1.
@@ -435,6 +500,20 @@ export default function Onboarding() {
     transitionStep(Math.max(step - 1, 1), "back");
   };
 
+  // Skip "Save Your Progress" (step 15) automatically once a real account
+  // exists — either because the user already had one on arrival (e.g.
+  // replaying onboarding), or because they just created/signed into one via
+  // the embedded screen below. hasRealAccount is the reactive value from
+  // UserContext (Phase 2.2) — never read auth.currentUser directly here.
+  useEffect(() => {
+    if (step === SAVE_PROGRESS_STEP && hasRealAccount) {
+      if (__DEV__) console.log("[AppleAuth] onboarding continuation triggered");
+      setAuthScreen(null);
+      goNext();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, hasRealAccount]);
+
   // State
   // Onboarding always uses the official Us+ brand palette. Theme customization
   // is available in Settings → Appearance after the user completes onboarding.
@@ -454,23 +533,42 @@ export default function Onboarding() {
   const [inviteCode,    setInviteCode]    = useState<string | null>(() => user?.inviteCode ?? null);
   const [codeGenerating, setCodeGenerating] = useState(false);
 
+  // Guards against duplicate generation from re-renders and React Strict Mode's
+  // mount→cleanup→mount (the ref persists across it). Reset to false on failure
+  // so a later trigger can retry, but the effect only re-runs when `inviteCode`
+  // changes — so a failure never spins Firestore in a loop.
+  const codeGenStartedRef = useRef(false);
+
   // Generate a unique invite code (checked against Firestore) as soon as onboarding
   // starts for a brand-new profile, so it's ready well before step 16 (Create/Enter
   // Code). Skipped entirely if we already have one (returning/in-progress user).
   useEffect(() => {
-    if (inviteCode) return;
-    setCodeGenerating(true);
-    console.log("[Onboarding] No invite code yet — generating a unique one...");
-    generateUniqueInviteCode()
-      .then(code => {
-        console.log("[Onboarding] Unique invite code ready:", code);
+    if (inviteCode || codeGenStartedRef.current) return;
+    codeGenStartedRef.current = true;
+    (async () => {
+      setCodeGenerating(true);
+      try {
+        // Wait for a valid (possibly just-replaced, post-account-deletion)
+        // anonymous session BEFORE touching Firestore. Awaiting here silently
+        // covers "auth still loading" and guarantees request.auth != null, so
+        // the invite-code read can't be denied. Never call Firestore first.
+        await ensureAnonymousAuth();
+        if (!auth.currentUser) throw new Error("auth-not-ready");
+        console.log("[Onboarding] invite-code generation started");
+        const code = await generateUniqueInviteCode();
+        console.log("[Onboarding] fresh invite code ready:", code);
         setInviteCode(code);
-      })
-      .catch(err => {
-        console.error("[Onboarding] Invite code generation failed:", err);
-      })
-      .finally(() => setCodeGenerating(false));
-  }, []);
+      } catch (err: any) {
+        // Not fatal and NOT retried in a loop: the pairing screen (step 16)
+        // self-heals a missing code, and finish() ignores taps until one is
+        // ready. Reset the guard so a genuine later trigger can retry once.
+        codeGenStartedRef.current = false;
+        if (__DEV__) console.log("[Onboarding] invite-code generation deferred — will retry later:", err?.code ?? err?.message ?? "unknown");
+      } finally {
+        setCodeGenerating(false);
+      }
+    })();
+  }, [inviteCode]);
   const [profilePhoto,  setProfilePhoto]  = useState<string | null>(() => user?.profilePicture ?? null);
   const [photoLoading,  setPhotoLoading]  = useState(false);
 
@@ -517,10 +615,12 @@ export default function Onboarding() {
     return y && m && d ? new Date(y, m - 1, d) : null;
   });
   const [focusAreas, setFocusAreas] = useState<string[]>(() => user?.priorities ?? []);
+  // Step 15 — favorite date activities (no minimum required; capped at
+  // MAX_ACTIVITIES). Seeds the shared couple Date Preferences after onboarding.
+  const [favoriteActivities, setFavoriteActivities] = useState<string[]>(() => user?.favoriteActivities ?? []);
+  const toggleActivity = (id: string) => setFavoriteActivities(p =>
+    p.includes(id) ? p.filter(x => x !== id) : (p.length >= MAX_ACTIVITIES ? p : [...p, id]));
 
-  useEffect(() => {
-    if (user?.appearanceTheme) setThemeId(user.appearanceTheme as ThemeId);
-  }, []);
 
 
   // Photo
@@ -598,17 +698,24 @@ export default function Onboarding() {
     });
   };
 
-  const finish = (startChoice?: "create" | "enter") => {
-    if (!inviteCode) {
-      console.warn("[Onboarding] finish() called before invite code was ready — ignoring tap.");
-      return;
+  // Persists the finished profile. REQUIRES a real invite code — it must never
+  // save inviteCode: "" (an empty code later reads as "no account"). Returns
+  // false if no code is available so the caller can surface a recoverable error.
+  // Awaits finishOnboarding, which writes onboardingComplete: true to the
+  // authenticated account's Firestore doc and only resolves ok once that server
+  // write lands. On failure it returns false WITHOUT completing locally, and the
+  // caller stays on the final onboarding screen — we never route while the
+  // server value could still be false/missing.
+  const finish = async (startChoice: "create" | "enter" | undefined, code: string): Promise<boolean> => {
+    if (!code) {
+      if (__DEV__) console.warn("[OnboardingFinal] finish() aborted — no invite code (never persist empty)");
+      return false;
     }
     setCompanionMode("companion");
     if (startChoice) setPairingStartChoice(startChoice);
-    console.log("[Onboarding] finishOnboarding() called with invite code:", inviteCode);
-    finishOnboarding({
+    const res = await finishOnboarding({
       name:                    name.trim() || "You",
-      inviteCode,
+      inviteCode:              code,
       focusAreas:              [],
       relationshipType:        relType,
       faithPreference,
@@ -620,13 +727,83 @@ export default function Onboarding() {
       priorities:              focusAreas,
       relationshipStartDate:   startDateISO,
       dailyTimeCommitmentMinutes: dailyMinutes ?? undefined,
+      favoriteActivities:      favoriteActivities.length > 0 ? favoriteActivities : undefined,
     });
+    if (!res.ok) {
+      Alert.alert("Almost there", res.error ?? "We couldn't finish setting up your account. Please check your connection and try again.");
+      return false;
+    }
+    return true;
+  };
+
+  // Returns a usable invite code, generating one on demand (with one retry) if
+  // the background effect hasn't produced it yet. ensureAnonymousAuth() returns
+  // the EXISTING session (Apple-authenticated or anonymous) — it never recreates
+  // a new anonymous user or erases the Apple account. Returns null (never an
+  // empty string) if generation genuinely fails, so the caller can retry/error.
+  const ensureInviteCode = async (): Promise<string | null> => {
+    if (inviteCode) return inviteCode;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await ensureAnonymousAuth();
+        if (!auth.currentUser) continue;
+        const code = await generateUniqueInviteCode();
+        setInviteCode(code);
+        return code;
+      } catch (e: any) {
+        if (__DEV__) console.log("[OnboardingFinal] invite-code attempt failed:", e?.code ?? e?.message ?? "unknown");
+      }
+    }
+    return null;
+  };
+
+  // Shown when the invite code can't be generated — recoverable, does NOT
+  // complete onboarding with invalid (empty) data.
+  const showCodeError = () =>
+    Alert.alert("Almost there", "We couldn't finish setting up your account. Please check your connection and try again.");
+
+  // "Connect with Partner" — persist onboarding, then let AppShell mount the
+  // pairing screen (onboardingComplete=true, pairingComplete=false). Never marks
+  // pairing complete here.
+  const handleConnect = async () => {
+    if (finishing) return;
+    if (__DEV__) console.log("[OnboardingFinal] connect pressed");
+    setFinishing(true);
+    try {
+      const code = await ensureInviteCode();
+      if (!code) { showCodeError(); return; }   // never finish with an empty code
+      if (!(await finish("create", code))) return;   // finish() alerts on a failed server write; stay put
+      if (__DEV__) console.log("[OnboardingFinal] opening pairing");
+    } finally {
+      setFinishing(false);
+    }
+  };
+
+  // "Go to Home" — completes onboarding solo. Reuses the app's existing solo
+  // join (completePairing(null, …, "solo")): onboardingComplete=true +
+  // pairingComplete=true, which AppShell reacts to by mounting the tab
+  // navigator. No router.back(), no anonymous recreation, no account erase.
+  const handleGoHome = async () => {
+    if (finishing) return;
+    if (__DEV__) console.log("[OnboardingFinal] go home pressed");
+    setFinishing(true);
+    try {
+      const code = await ensureInviteCode();
+      if (!code) { showCodeError(); return; }   // never finish with an empty code
+      if (__DEV__) console.log("[OnboardingFinal] marking onboarding complete");
+      if (!(await finish(undefined, code))) return;   // finish() alerts on a failed server write; stay put
+      if (__DEV__) console.log("[OnboardingFinal] onboarding state saved");
+      completePairing(null, undefined, "solo");
+      if (__DEV__) console.log("[OnboardingFinal] routing to home");
+    } finally {
+      setFinishing(false);
+    }
   };
 
   // Derived
   const progressPct   = step / TOTAL_STEPS;
   const showNav       = step > 1;
-  const showBottomBar = step >= 9 && step !== 15;
+  const showBottomBar = step >= 9 && step !== SAVE_PROGRESS_STEP && step !== TOTAL_STEPS;
 
   // Bottom button config
   const bottomLabel = (): string => "Continue";
@@ -637,6 +814,22 @@ export default function Onboarding() {
     if (step === 14) return focusAreas.length === 0;
     return false;
   };
+
+  // ─── Embedded auth screens (from "Save your progress") ─────────────────────
+  // Rendered as plain components, same reasoning as the authScreen state
+  // declaration above. onBack returns to the "Save your progress" choice
+  // screen instead of these screens' own default router.back() (which would
+  // be a no-op here — there's no real navigator mounted to pop). onNavigate
+  // switches between Create Account/Sign In in place, for the same reason —
+  // without it, their internal "Sign In"/"Create Account" cross-links would
+  // fall back to router.push, which no-ops here. Success is handled by the
+  // hasRealAccount effect above, not by these screens directly.
+  if (authScreen === "create-account") {
+    return <CreateAccountScreen onBack={() => setAuthScreen(null)} onNavigate={setAuthScreen} />;
+  }
+  if (authScreen === "sign-in") {
+    return <SignInScreen onBack={() => setAuthScreen(null)} onNavigate={setAuthScreen} />;
+  }
 
   // ─── Render ────────────────────────────────────────────────────────────────
   return (
@@ -688,7 +881,7 @@ export default function Onboarding() {
             {step === 5 && <OnboardingPageFive insets={insets} onNext={goNext} />}
             {step === 6 && <OnboardingPageSix insets={insets} onNext={goNext} />}
             {step === 7 && <OnboardingPageSeven insets={insets} onNext={goNext} />}
-            {step === 8 && <OnboardingPageEight insets={insets} onNext={goNext} onSignIn={goNext} />}
+            {step === 8 && <OnboardingPageEight insets={insets} onNext={goNext} onSignIn={goToSignIn} />}
 
             {/* ══════════════════════════════════════════════════════════════
                 STEP 9 — Daily commitment
@@ -963,14 +1156,158 @@ export default function Onboarding() {
             )}
 
             {/* ══════════════════════════════════════════════════════════════
-                STEP 15 — Pair with partner
+                STEP 15 — Favorite Activities (frictionless: 5+ recommended,
+                never required, always skippable). Seeds the shared couple Date
+                Preferences so personalized date ideas work right after onboarding.
             ══════════════════════════════════════════════════════════════ */}
             {step === 15 && (
               <View style={O.stepWrap}>
                 <View style={O.stepHeader}>
+                  <Text style={[O.title, { color: colors.foreground }]}>What do you both enjoy doing?</Text>
+                  <Text style={[O.subtitle, { color: colors.mutedForeground }]}>
+                    Pick a few activities you enjoy. We'll use these to personalize your date ideas.
+                  </Text>
+                </View>
+
+                <Text style={[O.actProgressText, { color: favoriteActivities.length >= 5 ? colors.primary : colors.mutedForeground }]}>
+                  {favoriteActivities.length >= 5
+                    ? `${favoriteActivities.length} selected — nicely personal`
+                    : `${favoriteActivities.length} of 5 recommended`}
+                </Text>
+
+                <View style={O.actGrid}>
+                  {ONBOARDING_ACTIVITY_IDS.map(id => {
+                    const a = ACTIVITY_BY_ID[id];
+                    if (!a) return null;
+                    const on = favoriteActivities.includes(id);
+                    return (
+                      <Pressable
+                        key={id}
+                        onPress={() => toggleActivity(id)}
+                        style={({ pressed }) => [
+                          O.actChip,
+                          {
+                            backgroundColor: on ? colors.primary + "14" : colors.card,
+                            borderColor:     on ? colors.primary : colors.border + "60",
+                          },
+                          pressed && { transform: [{ scale: 0.97 }] },
+                        ]}
+                      >
+                        {on && <Ionicons name="checkmark-circle" size={16} color={colors.primary} style={{ marginRight: 6 }} />}
+                        <Text style={[O.actChipText, { color: on ? colors.primary : colors.foreground }]} numberOfLines={1}>
+                          {a.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Pressable onPress={goNext} hitSlop={8} style={O.actSkip}>
+                  <Text style={[O.actSkipText, { color: colors.mutedForeground }]}>Skip for now</Text>
+                </Pressable>
+              </View>
+            )}
+
+            {/* ══════════════════════════════════════════════════════════════
+                STEP 16 — Save Your Progress
+            ══════════════════════════════════════════════════════════════ */}
+            {step === SAVE_PROGRESS_STEP && !hasRealAccount && (
+              <View style={O.stepWrap}>
+                <View style={O.stepHeader}>
+                  <Text style={[O.title, { color: colors.foreground }]}>Save your progress</Text>
+                  <Text style={[O.subtitle, { color: colors.mutedForeground }]}>
+                    Create an account to securely save your progress and access Us+ on any device.
+                  </Text>
+                </View>
+
+                <View style={{ gap: 12 }}>
+                  {/* Email is the only method actually wired to real
+                      authentication today, so it's the one styled with the
+                      Us+ gradient — the others are real, clean rounded
+                      buttons but neutral until their providers exist. */}
+                  <Pressable
+                    style={O.primaryBtn}
+                    onPress={guardedAuthPress(() => setAuthScreen("create-account"))}
+                    accessibilityRole="button"
+                    accessibilityLabel="Continue with email"
+                  >
+                    <LinearGradient colors={colors.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={O.primaryBtnGrad}>
+                      <Ionicons name="mail-outline" size={18} color="#fff" />
+                      <Text style={O.primaryBtnText}>Continue with email</Text>
+                    </LinearGradient>
+                  </Pressable>
+
+                  {/* iOS/native-Apple-ecosystem only — hidden entirely on
+                      Android and on any device isAvailableAsync reports as
+                      unsupported (see the appleAvailable check above). Real
+                      Sign in with Apple + Firebase linking, not a
+                      placeholder — see lib/appleAuth.ts. */}
+                  {appleAvailable && (
+                    <Pressable
+                      style={[O.authOptionBtn, { backgroundColor: colors.card, borderColor: colors.border }, appleLoading && { opacity: 0.7 }]}
+                      onPress={handleAppleSignIn}
+                      disabled={appleLoading}
+                      accessibilityRole="button"
+                      accessibilityLabel="Continue with Apple"
+                    >
+                      {appleLoading ? (
+                        <ActivityIndicator size="small" color={colors.foreground} />
+                      ) : (
+                        <>
+                          <Ionicons name="logo-apple" size={19} color={colors.foreground} />
+                          <Text style={[O.authOptionBtnText, { color: colors.foreground }]}>Continue with Apple</Text>
+                        </>
+                      )}
+                    </Pressable>
+                  )}
+
+                </View>
+
+                <Pressable
+                  style={{ alignItems: "center", paddingVertical: 6, minHeight: 44, justifyContent: "center" }}
+                  onPress={goToSignIn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Already have an account? Sign in"
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "600", color: colors.mutedForeground }}>
+                    Already have an account?{" "}
+                    <Text style={{ color: colors.primary, fontWeight: "700" }}>Sign in</Text>
+                  </Text>
+                </Pressable>
+
+                <Text style={{ fontSize: 11.5, lineHeight: 17, textAlign: "center", color: colors.mutedForeground }}>
+                  By continuing, you agree to our{" "}
+                  <Text
+                    style={{ color: colors.primary, fontWeight: "600" }}
+                    onPress={() => Linking.openURL(LEGAL_URLS.terms).catch(() => {})}
+                    accessibilityRole="button"
+                    accessibilityLabel="Terms of Service"
+                  >
+                    Terms of Service
+                  </Text>
+                  {" "}and{" "}
+                  <Text
+                    style={{ color: colors.primary, fontWeight: "600" }}
+                    onPress={() => Linking.openURL(LEGAL_URLS.privacy).catch(() => {})}
+                    accessibilityRole="button"
+                    accessibilityLabel="Privacy Policy"
+                  >
+                    Privacy Policy
+                  </Text>
+                  .
+                </Text>
+              </View>
+            )}
+
+            {/* ══════════════════════════════════════════════════════════════
+                STEP 16 — Pair with partner
+            ══════════════════════════════════════════════════════════════ */}
+            {step === TOTAL_STEPS && (
+              <View style={O.stepWrap}>
+                <View style={O.stepHeader}>
                   <Text style={[O.title, { color: colors.foreground }]}>Connect with your Partner</Text>
                   <Text style={[O.subtitle, { color: colors.mutedForeground }]}>
-                    Everything works better together once you're connected.
+                    Pairing is optional — you can always connect with your partner later.
                   </Text>
                 </View>
 
@@ -1002,56 +1339,28 @@ export default function Onboarding() {
                   </>
                 ) : (
                   <>
-                    <View style={{ gap: 10 }}>
-                      {CONNECT_CHECKLIST.map(item => (
-                        <View key={item} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                          <Ionicons name="checkmark-circle" size={16} color={colors.primary} />
-                          <Text style={{ fontSize: 14.5, fontWeight: "500", color: colors.foreground }}>{item}</Text>
-                        </View>
-                      ))}
-                    </View>
+                    <Pressable style={O.primaryBtn} onPress={handleConnect} disabled={finishing}>
+                      <LinearGradient colors={colors.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={O.primaryBtnGrad}>
+                        {finishing ? (
+                          <ActivityIndicator size="small" color="#fff" />
+                        ) : (
+                          <>
+                            <Text style={O.primaryBtnText}>Connect with Partner</Text>
+                            <Ionicons name="arrow-forward" size={16} color="#fff" />
+                          </>
+                        )}
+                      </LinearGradient>
+                    </Pressable>
 
-                    <Text style={{ fontSize: 12.5, fontWeight: "600", color: colors.primary }}>
-                      Takes less than 30 seconds.
-                    </Text>
-
-                    <View style={{ gap: 14 }}>
-                      <PairOptionCard
-                        variant="primary"
-                        icon="qr-code-outline"
-                        title="Create Couple Code"
-                        subtitle="Generate a code and invite your partner to join your relationship."
-                        buttonLabel="Generate Code"
-                        onPress={() => finish("create")}
-                        disabled={codeGenerating}
-                        loading={codeGenerating}
-                        gradient={colors.gradient}
-                        primary={colors.primary}
-                        card={colors.card}
-                        foreground={colors.foreground}
-                        mutedForeground={colors.mutedForeground}
-                        border={colors.border + "60"}
-                      />
-                      <PairOptionCard
-                        variant="secondary"
-                        icon="enter-outline"
-                        title="Enter Partner Code"
-                        subtitle="Already have a code? Join your partner instantly."
-                        buttonLabel="Enter Code"
-                        onPress={() => finish("enter")}
-                        disabled={codeGenerating}
-                        gradient={colors.gradient}
-                        primary={colors.primary}
-                        card={colors.card}
-                        foreground={colors.foreground}
-                        mutedForeground={colors.mutedForeground}
-                        border={colors.border + "60"}
-                      />
-                    </View>
-
-                    <Text style={{ fontSize: 12.5, color: colors.mutedForeground, textAlign: "center" }}>
-                      Your goals, memories, and progress stay instantly synced across both devices.
-                    </Text>
+                    <Pressable
+                      style={{ alignItems: "center", paddingVertical: 10 }}
+                      onPress={handleGoHome}
+                      disabled={finishing}
+                    >
+                      <Text style={{ fontSize: 14, fontWeight: "600", color: colors.mutedForeground }}>
+                        Go to Home
+                      </Text>
+                    </Pressable>
                   </>
                 )}
               </View>
@@ -1115,6 +1424,14 @@ const O = StyleSheet.create({
   scroll:        { paddingHorizontal: 24, flexGrow: 1 },
   stepWrap:      { gap: 20 },
   stepHeader:    { gap: 8 },
+
+  // Step 15 — Favorite Activities grid (large, tappable, two-per-row cards)
+  actProgressText: { fontSize: 13, fontWeight: "700", marginTop: -6 },
+  actGrid:       { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  actChip:       { flexDirection: "row", alignItems: "center", justifyContent: "center", minWidth: "47%", flexGrow: 1, paddingVertical: 16, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1.5 },
+  actChipText:   { fontSize: 15, fontWeight: "700" },
+  actSkip:       { alignSelf: "center", paddingVertical: 6, paddingHorizontal: 16 },
+  actSkipText:   { fontSize: 14, fontWeight: "600" },
   bottomBar:     { paddingHorizontal: 24, paddingTop: 12, backgroundColor: "transparent" },
 
   // Typography
@@ -1205,6 +1522,15 @@ const O = StyleSheet.create({
   primaryBtn:    { borderRadius: 14, overflow: "hidden" },
   primaryBtnGrad:{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 17 },
   primaryBtnText:{ fontSize: 16, fontWeight: "700", color: "#fff" },
+
+  // Save Your Progress — clean rounded auth-method buttons (Apple),
+  // same shape/weight as primaryBtn but neutral/bordered instead of
+  // gradient-filled, and >=44px tall for touch target.
+  authOptionBtn: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+    borderRadius: 14, borderWidth: 1.5, paddingVertical: 15, minHeight: 50,
+  },
+  authOptionBtnText: { fontSize: 16, fontWeight: "700" },
 
   // Pair screen cards — shadow split from the card body for the same reason
   // as every other card here (a view can't clip/tint AND cast a visible iOS

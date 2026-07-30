@@ -5,10 +5,14 @@
 *.pem
 *.p8
 *.p12
+*.key
 *.keystore
 google-services.json
 GoogleService-Info.plist
 firebase-adminsdk*.json
+serviceAccount*.json
+secrets/
+credentials/
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 node_modules/

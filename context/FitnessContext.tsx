@@ -5,7 +5,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   doc, setDoc, onSnapshot, getDoc, collection, query, where,
   orderBy, limit, getDocs, type Unsubscribe,
-} from "firebase/firestore";
+} from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 

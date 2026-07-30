@@ -7,6 +7,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useTheme } from "../context/ThemeContext";
+import { LEGAL_URLS } from "../constants/legal";
 
 const FAQ_ITEMS = [
   { q: "How do I connect with my partner?", a: "Go to your Profile tab and share your 4-digit invite code. Your partner enters it to pair." },
@@ -47,8 +48,9 @@ export default function SupportScreen() {
           {[
             { icon: "mail-outline",         label: "Contact Support",  action: () => Linking.openURL("mailto:support@usplus.app")   },
             { icon: "logo-github",           label: "Report a Bug",     action: () => router.push("/request-feature" as any)         },
-            { icon: "document-text-outline", label: "Terms of Service", action: () => {}                                              },
-            { icon: "lock-closed-outline",   label: "Privacy Policy",   action: () => {}                                              },
+            { icon: "document-text-outline", label: "Terms of Service", action: () => Linking.openURL(LEGAL_URLS.terms).catch(() => {})         },
+            { icon: "lock-closed-outline",   label: "Privacy Policy",   action: () => Linking.openURL(LEGAL_URLS.privacy).catch(() => {})       },
+            { icon: "trash-outline",         label: "Delete Account",   action: () => Linking.openURL(LEGAL_URLS.deleteAccount).catch(() => {}) },
           ].map(item => (
             <Pressable
               key={item.label}

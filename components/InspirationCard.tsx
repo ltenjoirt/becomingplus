@@ -11,6 +11,8 @@ import { useSavedInspirations } from "../context/SavedInspirationsContext";
 import { DailyRefreshCountdown } from "./DailyRefreshCountdown";
 import { InspirationItem } from "../constants/InspirationContent";
 import { getCategoryTheme, CATEGORY_CONFIG } from "../constants/inspirationCategories";
+import { InspirationBackdrop } from "./InspirationBackdrop";
+import { useReducedMotion } from "../lib/useReducedMotion";
 
 const triggerHaptic = () => {
   try {
@@ -19,8 +21,10 @@ const triggerHaptic = () => {
   } catch {}
 };
 
-// Fixed card height — both sides always occupy exactly this space
-const CARD_HEIGHT = 264;
+// Fixed card height — both sides always occupy exactly this space. Taller than
+// before for the redesigned, more spacious "featured" layout (bigger text +
+// generous padding). Both flip faces share this height.
+const CARD_HEIGHT = 292;
 
 // The card surface is theme-aware (see the homeCard* tokens in
 // constants/semanticTokens.ts):
@@ -62,6 +66,9 @@ function InspirationCardSkeleton() {
 
   return (
     <View style={{ marginBottom: 12 }}>
+      <Text style={[styles.homeSectionHeading, { color: colors.mutedForeground }]} accessibilityRole="header">
+        TODAY'S INSPIRATION
+      </Text>
       <View style={[styles.side, { position: "relative", height: CARD_HEIGHT, backgroundColor: cardBg, borderColor: border }]}>
         <View style={{ flex: 1, padding: 18, justifyContent: "space-between" }}>
           <View>
@@ -79,6 +86,11 @@ function InspirationCardSkeleton() {
 
 export default function InspirationCard() {
   const { colors, darkMode } = useTheme();
+  const reducedMotion = useReducedMotion();
+
+  // Fixed Us+ brand accent for the front-face accents (quote mark, refresh) — the
+  // card no longer takes a per-category color, so accents stay on-brand pink.
+  const BRAND_ACCENT = colors.accent;
 
   // Theme-aware card palette (see homeCard* tokens in semanticTokens.ts).
   // Dark reproduces the previous fixed charcoal card exactly; light gives an
@@ -183,6 +195,7 @@ export default function InspirationCard() {
   const refreshSpin = useRef(new Animated.Value(0)).current;
 
   const handleRefresh = async () => {
+    if (refreshing) return;                 // ignore repeated taps while a refresh is in flight
     triggerHaptic();
     if (!canManualRefresh) {
       showToast("refresh_used");
@@ -255,6 +268,11 @@ export default function InspirationCard() {
 
   return (
     <View style={{ marginBottom: 12 }}>
+      {/* Section heading — now OUTSIDE the card, styled/aligned like every other
+          Home section (the in-card duplicate label was removed). */}
+      <Text style={[styles.homeSectionHeading, { color: colors.mutedForeground }]} accessibilityRole="header">
+        TODAY'S INSPIRATION
+      </Text>
       {/*
        * Fixed-height container: both sides are absolutely positioned within it.
        * This prevents the feed from jumping as content length varies.
@@ -276,68 +294,70 @@ export default function InspirationCard() {
             },
           ]}
         >
+          {/* Abstract, editorial brand backdrop (no illustrations) — oversized
+              blurred pink/purple/magenta glows, a thin gradient arc, and a glass
+              blob at 3–8% opacity, with very subtle ambient motion. Clipped to the
+              rounded card by styles.side's overflow: hidden. The text stays the
+              hero; this only adds soft depth and personality. */}
+          <InspirationBackdrop darkMode={darkMode} reducedMotion={reducedMotion} />
+
           <Animated.View style={{ flex: 1, opacity: contentFade, transform: [{ translateY: contentSlide }] }}>
             <Pressable
               onPress={toggleFlip}
               onLongPress={openSheet}
               delayLongPress={400}
               style={styles.cardContent}
+              accessibilityRole="button"
+              accessibilityLabel={`${config.label}. ${item_.content}${isQuoteLike && item_.reference ? `. ${item_.reference}` : ""}`}
+              accessibilityHint="Shows a question to talk about together"
             >
-              {/* Top group: header + label + quote + reference */}
+              {/* Top group: header + message + reference */}
               <View>
-                <View style={styles.header}>
-                  {/* Category chip — a glass-tinted accent chip (fill + hairline
-                      border + a faint top-edge sheen), elevated with a soft
-                      colored shadow, so the category still reads instantly
-                      even though the card itself no longer changes color. */}
-                  <View
-                    style={[
-                      styles.categoryBadge,
-                      {
-                        backgroundColor: config.homeChipFill,
-                        borderColor: config.homeChipBorder,
-                        borderTopColor: GLASS_SHEEN,
-                        shadowColor: config.homeAccent,
-                      },
-                    ]}
-                  >
-                    <Text style={styles.categoryEmoji}>{config.icon}</Text>
-                    <Text style={[styles.categoryText, { color: config.homeAccent }]}>
-                      {config.label.toUpperCase()}
+                <View style={styles.headerRow}>
+                  {/* Just the quote glyph, top-left — a subtle brand accent. The
+                      per-category label was removed: the card already sits under
+                      the "TODAY'S INSPIRATION" section header, so an in-card
+                      label was redundant noise. The inspiration text is now the
+                      focus and rises to fill the space. */}
+                  <View style={styles.motif}>
+                    <Text style={[styles.quoteGlyph, { color: BRAND_ACCENT }]} accessibilityElementsHidden importantForAccessibility="no">
+                      {"“"}
                     </Text>
                   </View>
+                  {/* Floating circular refresh — same behavior, cleaner styling. */}
                   <Pressable
                     onPress={handleRefresh}
                     hitSlop={8}
+                    disabled={refreshing}
                     style={[
-                      styles.flipIconBtn,
-                      { backgroundColor: config.homeChipFill, borderColor: config.homeChipBorder, opacity: canManualRefresh ? 1 : 0.45 },
+                      styles.refreshFloatBtn,
+                      {
+                        backgroundColor: darkMode ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.05)",
+                        borderColor:     darkMode ? "rgba(255,255,255,0.14)" : colors.homeCardBorderSoft,
+                        opacity: canManualRefresh ? 1 : 0.45,
+                      },
                     ]}
+                    accessibilityRole="button"
                     accessibilityLabel="Refresh today's inspiration"
+                    accessibilityState={{ busy: refreshing, disabled: !canManualRefresh }}
                   >
                     <Animated.View style={{ transform: [{ rotate: refreshRotate }] }}>
-                      <Ionicons name="refresh-outline" size={14} color={config.homeAccent} />
+                      <Ionicons name="refresh-outline" size={15} color={BRAND_ACCENT} />
                     </Animated.View>
                   </Pressable>
                 </View>
 
-                <Text style={[styles.sectionLabel, { color: TEXT_SECONDARY }]}>
-                  TODAY'S INSPIRATION
-                </Text>
-
-                {/* Main content. Quote-like categories keep the italic +
-                    accent-quote-mark treatment; everything else renders as a
-                    clean bold statement/prompt. Capped lines; ellipsis signals
-                    long-press for more. */}
+                {/* Main content — the strongest element. Quote-like categories keep
+                    the italic + accent-quote-mark treatment; everything else renders
+                    as a clean bold statement/prompt. Capped lines (a touch higher now
+                    the in-card label is gone); ellipsis signals long-press for more. */}
                 {isQuoteLike ? (
                   <Text
                     style={[styles.contentText, { color: TEXT_PRIMARY }]}
-                    numberOfLines={4}
+                    numberOfLines={5}
                     ellipsizeMode="tail"
                   >
-                    <Text style={{ color: config.homeAccent }}>"</Text>
                     {item_.content}
-                    <Text style={{ color: config.homeAccent }}>"</Text>
                   </Text>
                 ) : (
                   <Text
@@ -411,11 +431,14 @@ export default function InspirationCard() {
               <Pressable
                 onPress={handleRefresh}
                 hitSlop={8}
+                disabled={refreshing}
                 style={[
                   styles.flipIconBtn,
                   { backgroundColor: backConfig.homeChipFill, borderColor: backConfig.homeChipBorder, opacity: canManualRefresh ? 1 : 0.45 },
                 ]}
+                accessibilityRole="button"
                 accessibilityLabel="Refresh today's inspiration"
+                accessibilityState={{ busy: refreshing, disabled: !canManualRefresh }}
               >
                 <Animated.View style={{ transform: [{ rotate: refreshRotate }] }}>
                   <Ionicons name="refresh-outline" size={14} color={backConfig.homeAccent} />
@@ -605,6 +628,16 @@ export default function InspirationCard() {
 }
 
 const styles = StyleSheet.create({
+  // Section heading — matches the other Home sections (e.g. "TODAY'S PRIORITIES"):
+  // page-aligned, uppercase, muted, above the card. Color applied inline from the
+  // page theme (colors.mutedForeground) so it reads on the Home background.
+  homeSectionHeading: {
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+    marginBottom: 10,
+  },
   // Fixed-height container so both card sides always occupy the same vertical space
   perspectiveContainer: {
     height: CARD_HEIGHT,
@@ -614,20 +647,20 @@ const styles = StyleSheet.create({
   side: {
     position: "absolute",
     top: 0, left: 0, right: 0, bottom: 0,
-    borderRadius: 26,
+    borderRadius: 30,
     borderWidth: 1,
     overflow: "hidden",
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.07,
-    shadowRadius: 14,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    elevation: 5,
   },
   // Front content: space-between pushes the bottom group to the bottom regardless of quote length
   cardContent: {
     flex: 1,
-    padding: 18,
-    paddingBottom: 18,
+    padding: 22,
+    paddingBottom: 20,
     justifyContent: "space-between",
   },
   // Back content: header at top, centered body, hint at bottom
@@ -650,12 +683,42 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 12,
   },
+  // Redesigned front header: quote-motif + category label on the left, floating
+  // circular refresh on the right.
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    marginBottom: 14,
+  },
+  motif: {
+    flexShrink: 1,
+    paddingRight: 12,
+  },
+  quoteGlyph: {
+    fontSize: 46,
+    fontWeight: "800",
+    lineHeight: 40,
+    height: 32,          // clip the glyph's empty descender space so the content sits high and tight
+  },
+  refreshFloatBtn: {
+    width: 36, height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 3,
+  },
   categoryBadge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 4,
     borderRadius: 20,
     borderWidth: 1,
     // Elevated glass-chip feel — a soft, category-tinted shadow (shadowColor
@@ -665,14 +728,10 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 3,
   },
-  categoryEmoji: {
-    fontSize: 11,
-    lineHeight: 13,
-  },
   categoryText: {
     fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 0.8,
+    fontWeight: "600",
+    letterSpacing: 0.6,
   },
   flipIconBtn: {
     width: 28, height: 28,
@@ -687,23 +746,29 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     marginBottom: 10,
   },
+  // Primary focus — larger, generously spaced. paddingRight keeps every line
+  // clear of the right-side artwork so text never overlaps it.
   contentText: {
-    fontSize: 15,
+    fontSize: 19,
     fontWeight: "600",
-    lineHeight: 23,
+    lineHeight: 28,
     fontStyle: "italic",
-    marginBottom: 8,
+    letterSpacing: -0.2,
+    paddingRight: 6,
+    marginBottom: 10,
   },
   // Non-quote categories: a clean, upright statement/prompt (no quote marks,
   // no italic) so a challenge or conversation starter reads as itself.
   statementText: {
-    fontSize: 17,
+    fontSize: 20,
     fontWeight: "700",
-    lineHeight: 25,
-    marginBottom: 8,
+    lineHeight: 29,
+    letterSpacing: -0.3,
+    paddingRight: 6,
+    marginBottom: 10,
   },
   referenceText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: "600",
   },
   questionText: {

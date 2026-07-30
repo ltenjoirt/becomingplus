@@ -3,8 +3,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   doc, setDoc, updateDoc, onSnapshot, getDoc,
   increment, serverTimestamp, arrayUnion,
-} from "firebase/firestore";
-import type { Unsubscribe } from "firebase/firestore";
+} from "../lib/trackedListeners";
+import type { Unsubscribe } from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 
@@ -338,9 +338,6 @@ type CompanionContextType = {
   previewUnlocked:         boolean;
   activateBetaPreview:     () => void;
   resetBetaPreview:        () => void;
-  // Beta dev tools
-  devSetXP:                (xp: number) => void;
-  devResetCompanion:       () => void;
   // Setup tracking
   speciesConfirmedBy:      string[];
   confirmSpecies:          () => void;
@@ -404,8 +401,6 @@ const Ctx = createContext<CompanionContextType>({
   previewUnlocked:        false,
   activateBetaPreview:    () => {},
   resetBetaPreview:       () => {},
-  devSetXP:               () => {},
-  devResetCompanion:      () => {},
   speciesConfirmedBy:     [],
   confirmSpecies:         () => {},
   setupCompleted:         false,
@@ -456,7 +451,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
     let unsub: Unsubscribe | undefined;
 
     const companionDocPath = `couples/${coupleId}`;
-    console.log("[Companion] currentUserId:", user?.inviteCode ?? "none");
+    if (__DEV__) console.log("[Companion] currentUserId:", user?.inviteCode ?? "none");
     console.log("[Companion] coupleId:", coupleId);
     console.log("[Companion] companionDocPath:", companionDocPath);
 
@@ -738,7 +733,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
   const confirmNaming = useCallback(() => {
     if (!isPaired || !coupleId || !user?.inviteCode) return;
     const curr = storedRef.current;
-    console.log("[Companion] confirmNaming — userId:", user.inviteCode, "pendingName:", curr.pendingName);
+    if (__DEV__) console.log("[Companion] confirmNaming — userId:", user.inviteCode, "pendingName:", curr.pendingName);
     updateDoc(doc(db, "couples", coupleId), {
       "companion.hatchConfirmedBy": arrayUnion(user.inviteCode),
       "companion.pendingName":      curr.pendingName ?? "Us",
@@ -770,7 +765,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
   const confirmColor = useCallback(() => {
     if (!isPaired || !coupleId || !user?.inviteCode) return;
     const curr = storedRef.current;
-    console.log("[Companion] confirmColor — userId:", user.inviteCode, "pendingColor:", curr.pendingColor);
+    if (__DEV__) console.log("[Companion] confirmColor — userId:", user.inviteCode, "pendingColor:", curr.pendingColor);
     updateDoc(doc(db, "couples", coupleId), {
       "companion.colorConfirmedBy": arrayUnion(user.inviteCode),
       "companion.pendingColor":     curr.pendingColor ?? null,
@@ -791,7 +786,7 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
   const confirmPersonality = useCallback(() => {
     if (!isPaired || !coupleId || !user?.inviteCode) return;
     const curr = storedRef.current;
-    console.log("[Companion] confirmPersonality — userId:", user.inviteCode, "pendingPersonality:", curr.pendingPersonality);
+    if (__DEV__) console.log("[Companion] confirmPersonality — userId:", user.inviteCode, "pendingPersonality:", curr.pendingPersonality);
     updateDoc(doc(db, "couples", coupleId), {
       "companion.personalityConfirmedBy": arrayUnion(user.inviteCode),
       "companion.pendingPersonality":     curr.pendingPersonality ?? "playful",
@@ -931,34 +926,6 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isPaired, coupleId, save]);
 
-  const devSetXP = useCallback((xp: number) => {
-    console.log("[BetaTools] devSetXP:", xp);
-    if (isPaired && coupleId) {
-      updateDoc(doc(db, "couples", coupleId), { "companion.xp": xp } as any).catch(() => {});
-    } else {
-      save({ ...storedRef.current, xp });
-    }
-  }, [isPaired, coupleId, save]);
-
-  const devResetCompanion = useCallback(() => {
-    console.log("[BetaTools] devResetCompanion");
-    const reset: Partial<StoredCompanion> = {
-      xp: 0, hatched: false, ceremonyPhase: null, journeyStarted: false,
-      species: null, companionColor: null, companionPersonality: null,
-      companionName: "Us", companionPreviewUnlocked: false,
-      speciesConfirmedBy: [], setupCompleted: false,
-      hatchConfirmedBy: [], colorConfirmedBy: [], personalityConfirmedBy: [],
-      pendingName: null, pendingPronouns: null, pendingColor: null, pendingPersonality: null,
-    };
-    if (isPaired && coupleId) {
-      const firestoreReset: Record<string, any> = {};
-      for (const [k, v] of Object.entries(reset)) firestoreReset[`companion.${k}`] = v;
-      updateDoc(doc(db, "couples", coupleId), firestoreReset as any).catch(() => {});
-    } else {
-      save({ ...storedRef.current, ...reset });
-    }
-  }, [isPaired, coupleId, save]);
-
   const levelInfo    = getLevelForXP(stored.xp);
   const isHatched    = stored.hatched ?? false;
   const myId         = user?.inviteCode ?? null;
@@ -1024,8 +991,6 @@ export function CompanionProvider({ children }: { children: React.ReactNode }) {
       previewUnlocked:        stored.companionPreviewUnlocked ?? false,
       activateBetaPreview,
       resetBetaPreview,
-      devSetXP,
-      devResetCompanion,
       speciesConfirmedBy:     stored.speciesConfirmedBy ?? [],
       confirmSpecies,
       setupCompleted:         stored.setupCompleted ?? false,

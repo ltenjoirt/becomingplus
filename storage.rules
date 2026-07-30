@@ -47,6 +47,18 @@ service firebase.storage {
       allow read, write: if signedIn() && request.auth.uid == userId && validImage();
     }
 
+    // Play Together creative submissions (Draw Together now; Photo Prompt
+    // later). Path:
+    //   creative-games/couples/{coupleId}/draw-together/{sessionId}/{userId}.png
+    // Readable and writable ONLY by members of that couple, images only.
+    // Narrowly scoped; completed sessions' drawings are never deleted (no delete
+    // rule granted). {gameType} and {file} wildcards keep it reusable for future
+    // creative games (Photo Prompt) without widening access.
+    match /creative-games/couples/{coupleId}/{gameType}/{sessionId}/{file} {
+      allow read:  if isCoupleMember(coupleId);
+      allow write: if isCoupleMember(coupleId) && validImage();
+    }
+
     // Default deny.
     match /{allPaths=**} {
       allow read, write: if false;

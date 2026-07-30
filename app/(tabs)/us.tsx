@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, ScrollView, Pressable, StyleSheet, Modal, Alert, Animated, ActivityIndicator, Linking, Share } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { NAV_CLEARANCE } from "../../constants/navigation";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -9,6 +10,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import { useUser } from "../../context/UserContext";
 import { useTheme } from "../../context/ThemeContext";
+import { LEGAL_URLS } from "../../constants/legal";
 import { useStreak } from "../../context/StreakContext";
 import { useGoals } from "../../context/GoalsContext";
 import { useChallenges } from "../../context/ChallengesContext";
@@ -108,7 +110,7 @@ export default function UsScreen() {
   const insets     = useSafeAreaInsets();
   const router     = useRouter();
   const { colors } = useTheme();
-  const { user, partner, mode, updateUser, unpair } = useUser();
+  const { user, partner, mode, updateUser, unpair, hasRealAccount, signOutOfAccount } = useUser();
   const { streak } = useStreak();
   const { goals }  = useGoals();
   const { completedChallenges, activeChallenges } = useChallenges();
@@ -340,6 +342,65 @@ export default function UsScreen() {
 
   // ── Settings rows ─────────────────────────────────────────────────────────
 
+  // Sign-out ends the Firebase session and returns this device to the Welcome
+  // screen. Nothing is deleted on the server (the account and all data remain) —
+  // but this device is signed out and its local session is cleared, so the app
+  // reopens on Welcome. See UserContext.signOutOfAccount.
+  const handleSignOut = () => {
+    Alert.alert(
+      "Sign Out",
+      "You'll be signed out on this device and returned to the start. Your account and data aren't deleted — you can sign back in anytime.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Sign Out", style: "destructive",
+          onPress: async () => {
+            const result = await signOutOfAccount();
+            if (!result.ok) Alert.alert("Couldn't Sign Out", result.error ?? "Please try again.");
+          },
+        },
+      ],
+    );
+  };
+
+  // Account creation/sign-in is entirely optional — the app never requires
+  // either to reach Home. These just open the real Firebase email/password
+  // screens (app/create-account.tsx, app/sign-in.tsx) so progress can
+  // optionally be backed by a real account later. Once signed in, this
+  // section swaps to a single Sign Out row instead.
+  // Delete Account is available regardless of whether a real account exists —
+  // anonymous/test sessions can be deleted too. Pushes to the dedicated screen.
+  const deleteAccountRow: SettingsRow = {
+    icon: "trash-outline", color: "#EF4444",
+    label: "Delete Account",
+    sub: "Permanently delete your account and data",
+    onPress: () => (router as any).push("/delete-account"),
+  };
+
+  const accountSettingsRows: SettingsRow[] = hasRealAccount ? [
+    {
+      icon: "log-out-outline", color: "#EF4444",
+      label: "Sign Out",
+      sub: "End your signed-in session",
+      onPress: handleSignOut,
+    },
+    deleteAccountRow,
+  ] : [
+    {
+      icon: "person-circle-outline", color: "#6366F1",
+      label: "Create an account",
+      sub: "Save your progress with an email and password",
+      onPress: () => (router as any).push("/create-account"),
+    },
+    {
+      icon: "log-in-outline", color: "#6366F1",
+      label: "Sign in",
+      sub: "Already have an account?",
+      onPress: () => (router as any).push("/sign-in"),
+    },
+    deleteAccountRow,
+  ];
+
   const coupleSettingsRows: SettingsRow[] = [
     {
       icon: "person-outline", color: colors.primary,
@@ -349,8 +410,8 @@ export default function UsScreen() {
     },
     {
       icon: "link-outline", color: "#06B6D4",
-      label: mode === "paired" ? "Manage Pairing" : "Invite Partner",
-      sub: mode === "paired" ? "View or change your partner connection" : "Share your invite code to pair up",
+      label: mode === "paired" ? "Manage Pairing" : "Connect with your partner",
+      sub: mode === "paired" ? "View or change your partner connection" : "Generate a code or enter your partner's",
       onPress: () => (router as any).push("/pairing-screen"),
     },
     {
@@ -361,7 +422,7 @@ export default function UsScreen() {
     },
     {
       icon: "person-add-outline", color: "#22C55E",
-      label: "Invite Code",
+      label: "View pairing code",
       sub: user?.inviteCode ?? undefined,
       onPress: shareInviteCode,
     },
@@ -389,7 +450,7 @@ export default function UsScreen() {
     {
       icon: "lock-closed-outline", color: colors.mutedForeground,
       label: "Privacy & Security",
-      onPress: () => Alert.alert("Privacy & Security", "Coming soon in a future update."),
+      onPress: () => Linking.openURL(LEGAL_URLS.privacy).catch(() => {}),
     },
     {
       icon: "help-circle-outline", color: "#3B82F6",
@@ -409,7 +470,7 @@ export default function UsScreen() {
     <>
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ paddingBottom: insets.bottom + 104 }}
+      contentContainerStyle={{ paddingBottom: insets.bottom + NAV_CLEARANCE }}
       showsVerticalScrollIndicator={false}
     >
       {/* ── Header ─────────────────────────────────────────────────────────── */}
@@ -577,6 +638,17 @@ export default function UsScreen() {
           <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
         </Pressable>
 
+        <Pressable style={S.linkCard} onPress={() => router.push("/date-preferences")}>
+          <View style={[S.linkIcon, { backgroundColor: colors.primary + "18" }]}>
+            <Ionicons name="heart-circle-outline" size={20} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={S.linkTitle}>Date Preferences</Text>
+            <Text style={S.linkSub}>Favorites, budget & mood we tailor date ideas to</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+        </Pressable>
+
         <Pressable style={S.linkCard} onPress={() => setShowAchievementsModal(true)}>
           <View style={[S.linkIcon, { backgroundColor: "#F59E0B18" }]}>
             <Ionicons name="trophy-outline" size={20} color="#F59E0B" />
@@ -591,6 +663,29 @@ export default function UsScreen() {
           </View>
           <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
         </Pressable>
+
+        {/* ── 👤 Account ───────────────────────────────────────────────────── */}
+        <Text style={[S.groupLabel, { marginTop: 4 }]}>👤  Account</Text>
+
+        <View style={S.settingsCard}>
+          {accountSettingsRows.map((row, i) => (
+            <React.Fragment key={row.label}>
+              <Pressable style={S.settingsRow} onPress={row.onPress}>
+                <View style={[S.settingsIcon, { backgroundColor: row.color + "18" }]}>
+                  <Ionicons name={row.icon} size={17} color={row.color} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={S.settingsLabel}>{row.label}</Text>
+                  {row.sub && <Text style={S.settingsSub}>{row.sub}</Text>}
+                </View>
+                <Ionicons name="chevron-forward" size={14} color={colors.mutedForeground + "80"} />
+              </Pressable>
+              {i < accountSettingsRows.length - 1 && (
+                <View style={[S.settingsDivider, { backgroundColor: colors.border + "40" }]} />
+              )}
+            </React.Fragment>
+          ))}
+        </View>
 
         {/* ── ⚙️ Couple Settings ────────────────────────────────────────────── */}
         <Text style={[S.groupLabel, { marginTop: 4 }]}>⚙️  Couple Settings</Text>
@@ -637,32 +732,6 @@ export default function UsScreen() {
             </React.Fragment>
           ))}
         </View>
-
-        {/* Developer Options — dev/beta builds only */}
-        {__DEV__ && (
-          <>
-            <Text style={[S.groupLabel, { marginTop: 4, color: "#6366F1" }]}>Developer Options</Text>
-            <Pressable
-              onPress={() => (router as any).push("/dev-menu")}
-              style={({ pressed }) => [S.settingsCard, {
-                flexDirection: "row", alignItems: "center", gap: 14, padding: 16,
-                opacity: pressed ? 0.75 : 1,
-              }]}
-            >
-              <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: "#6366F118", alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="code-slash-outline" size={17} color="#6366F1" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[S.settingsLabel, { color: "#6366F1" }]}>{"Developer Menu"}</Text>
-                <Text style={S.settingsSub}>{"Reset, seed data, debug info"}</Text>
-              </View>
-              <View style={{ backgroundColor: "#6366F118", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>
-                <Text style={{ fontSize: 9, fontWeight: "800", color: "#6366F1" }}>{"DEV"}</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={14} color={"#6366F180"} />
-            </Pressable>
-          </>
-        )}
 
         {/* Brand tagline */}
         <Text style={S.tagline}>Not Me. Not You. Us.</Text>

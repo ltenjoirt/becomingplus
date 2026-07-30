@@ -30,6 +30,16 @@
 
 import { InspirationItemType } from "./InspirationContent";
 
+// The 10 decorative-artwork "kinds" rendered by components/InspirationArtwork.tsx
+// in the bottom-right corner of the Today's Inspiration card (see that file
+// for the actual shapes). Deliberately fewer than the 19 content types —
+// several thematically-close types intentionally share one kind (e.g.
+// love_tip/love_language/quote all get "hearts"), same philosophy as the 8
+// `homeAccent` families above.
+export type ArtworkKind =
+  | "hearts" | "faith" | "quote" | "humor" | "psychology"
+  | "growth" | "prayer" | "communication" | "celebration" | "date_night";
+
 export type CategoryTheme = {
   id:             InspirationItemType;
   label:          string;
@@ -50,6 +60,7 @@ export type CategoryTheme = {
                            // outer outline (e.g. Humor/amber reads as "gold") — kept deliberately
                            // ~25% less bright/saturated than the chip border so the frame around
                            // the whole card reads as elegant, not glowing.
+  artworkKind:   ArtworkKind; // which decorative artwork components/InspirationArtwork.tsx draws
 };
 
 // Alpha recipe — the only place these percentages live. Changing one of
@@ -76,7 +87,7 @@ const MOTIVATION = { icon: "rocket-outline",              color: "#6366F1" }; //
 
 function theme(
   id: InspirationItemType, label: string, icon: string, accentColor: string,
-  family: { icon: string; color: string },
+  family: { icon: string; color: string }, artworkKind: ArtworkKind,
 ): CategoryTheme {
   return {
     id, label, icon, accentColor,
@@ -90,6 +101,7 @@ function theme(
     homeChipFill:   family.color + HOME_CHIP_FILL_ALPHA,
     homeChipBorder: family.color + HOME_CHIP_BORDER_ALPHA,
     homeCardBorder: family.color + HOME_CARD_BORDER_ALPHA,
+    artworkKind,
   };
 }
 
@@ -99,32 +111,32 @@ function theme(
 // different exact shade, so they still read as a "family" without ever
 // being visually identical — this is what Saved Inspirations renders.
 export const CATEGORY_CONFIG: Record<InspirationItemType, CategoryTheme> = {
-  verse:         theme("verse",         "Bible Verse",             "🙏", "#8B5CF6", FAITH),
-  quote:         theme("quote",         "Relationship Advice",     "❤️", "#F0427A", ADVICE),
-  fact:          theme("fact",          "Relationship Fun Fact",   "💡", "#F59E0B", FUN_FACT),
-  growth:        theme("growth",        "Personal Growth",         "🌱", "#22C55E", MOTIVATION),
-  humor:         theme("humor",         "Couple Humor",            "😂", "#FB923C", HUMOR),
-  psychology:    theme("psychology",    "Relationship Psychology", "🧠", "#6366F1", ADVICE),
-  love_tip:      theme("love_tip",      "Love Tip",                "💕", "#EC4899", LOVE),
-  kindness:      theme("kindness",      "Act of Kindness",         "🎲", "#14B8A6", GRATITUDE),
-  date_night:    theme("date_night",    "Date Night Idea",         "🥰", "#EF4444", LOVE),
-  wisdom:        theme("wisdom",        "Marriage Tip",            "💍", "#A16207", ADVICE),
-  love_language: theme("love_language", "Love Languages",          "❤️", "#F43F5E", LOVE),
-  win:           theme("win",           "Relationship Win",        "🏆", "#D97706", MOTIVATION),
-  this_or_that:  theme("this_or_that",  "Conversation Starter",    "💬", "#D946EF", FUN_FACT),
-  communication: theme("communication", "Comm. Tip",               "🤝", "#0891B2", COMMS),
-  mission:       theme("mission",       "Daily Challenge",         "🎯", "#DC2626", MOTIVATION),
-  prayer:        theme("prayer",        "Prayer Prompt",        "🙏", "#A78BFA", FAITH),
-  gratitude:     theme("gratitude",     "Gratitude Prompt",     "🌟", "#FCD34D", GRATITUDE),
-  conflict:      theme("conflict",      "Conflict Resolution",  "🕊️", "#64748B", COMMS),
-  seasonal:      theme("seasonal",      "Seasonal Inspiration", "🎄", "#16A34A", FAITH),
+  verse:         theme("verse",         "Bible Verse",             "🙏", "#8B5CF6", FAITH,      "faith"),
+  quote:         theme("quote",         "Relationship Advice",     "❤️", "#F0427A", ADVICE,     "hearts"),
+  fact:          theme("fact",          "Relationship Fun Fact",   "💡", "#F59E0B", FUN_FACT,   "psychology"),
+  growth:        theme("growth",        "Personal Growth",         "🌱", "#22C55E", MOTIVATION, "growth"),
+  humor:         theme("humor",         "Couple Humor",            "😂", "#FB923C", HUMOR,      "humor"),
+  psychology:    theme("psychology",    "Relationship Psychology", "🧠", "#6366F1", ADVICE,     "psychology"),
+  love_tip:      theme("love_tip",      "Love Tip",                "💕", "#EC4899", LOVE,       "hearts"),
+  kindness:      theme("kindness",      "Act of Kindness",         "🎲", "#14B8A6", GRATITUDE,  "growth"),
+  date_night:    theme("date_night",    "Date Night Idea",         "🥰", "#EF4444", LOVE,       "date_night"),
+  wisdom:        theme("wisdom",        "Marriage Tip",            "💍", "#A16207", ADVICE,     "quote"),
+  love_language: theme("love_language", "Love Languages",          "❤️", "#F43F5E", LOVE,       "hearts"),
+  win:           theme("win",           "Relationship Win",        "🏆", "#D97706", MOTIVATION, "celebration"),
+  this_or_that:  theme("this_or_that",  "Conversation Starter",    "💬", "#D946EF", FUN_FACT,   "communication"),
+  communication: theme("communication", "Comm. Tip",               "🤝", "#0891B2", COMMS,      "communication"),
+  mission:       theme("mission",       "Daily Challenge",         "🎯", "#DC2626", MOTIVATION, "growth"),
+  prayer:        theme("prayer",        "Prayer Prompt",        "🙏", "#A78BFA", FAITH,         "prayer"),
+  gratitude:     theme("gratitude",     "Gratitude Prompt",     "🌟", "#FCD34D", GRATITUDE,     "celebration"),
+  conflict:      theme("conflict",      "Conflict Resolution",  "🕊️", "#64748B", COMMS,        "communication"),
+  seasonal:      theme("seasonal",      "Seasonal Inspiration", "🎄", "#16A34A", FAITH,         "faith"),
 };
 
 // Defensive fallback only — every real InspirationItemType is covered above,
 // this exists purely so an unrecognized/legacy `type` string never crashes
 // a render or silently mislabels itself as some unrelated real category.
 export const DEFAULT_CATEGORY_THEME: CategoryTheme = theme(
-  "quote", "Today's Inspiration", "✨", "#8B5CF6", ADVICE,
+  "quote", "Today's Inspiration", "✨", "#8B5CF6", ADVICE, "quote",
 );
 
 export function getCategoryTheme(id: string | undefined | null): CategoryTheme {

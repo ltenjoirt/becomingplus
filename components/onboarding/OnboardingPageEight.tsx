@@ -11,9 +11,9 @@ const LOGO_SIZE = 108;
 interface Props {
   insets: EdgeInsets;
   onNext: () => void;
-  /** No dedicated sign-in screen exists yet in this app (invite-code pairing,
-   *  not accounts) — wired to the same forward action for now; swap in a real
-   *  destination once one exists. */
+  /** Navigates to the real Sign In screen — see onboarding.tsx's shared
+   *  `goToSignIn` handler, the single navigation path every "Already have an
+   *  account? Sign In" link in onboarding uses. */
   onSignIn: () => void;
 }
 
@@ -74,7 +74,13 @@ export function OnboardingPageEight({ insets, onNext, onSignIn }: Props) {
 
       <Animated.View style={{ opacity: btnOp, transform: [{ translateY: btnTy }], position: "absolute", bottom: insets.bottom + 8, left: 32, right: 32, gap: 16 }}>
         <StoryCTAButton label="Let's Get Started" onPress={onNext} />
-        <Pressable onPress={onSignIn} style={{ alignItems: "center" }}>
+        <Pressable
+          onPress={onSignIn}
+          style={{ alignItems: "center" }}
+          hitSlop={{ top: 14, bottom: 14, left: 24, right: 24 }}
+          accessibilityRole="button"
+          accessibilityLabel="Already have an account? Sign In"
+        >
           <Text style={s.signInText}>
             Already have an account? <Text style={{ color: colors.primary, fontWeight: "700" }}>Sign In</Text>
           </Text>

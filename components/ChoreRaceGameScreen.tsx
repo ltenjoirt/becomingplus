@@ -95,7 +95,7 @@ function AssignedChoreContent({
           <Ionicons name="close" size={24} color={colors.foreground} />
         </Pressable>
         <Text style={[S.navTitle, { color: colors.foreground }]} numberOfLines={1}>
-          {challenge.title || "Chore Challenge"}
+          {challenge.title || "Chore Blitz"}
         </Text>
         <View style={{ width: 40 }} />
       </View>
@@ -141,7 +141,7 @@ function AssignedChoreContent({
             borderColor: (isTie ? colors.primary : iWon ? "#22C55E" : "#EF4444") + "35",
           }]}>
             <Text style={[S.resultBannerTxt, { color: isTie ? colors.primary : iWon ? "#22C55E" : "#EF4444" }]}>
-              {isTie ? "It's a tie — you both finished!" : iWon ? "You cleared your chores first!" : `${partnerName} finished first`}
+              {isTie ? "Great teamwork — you both finished!" : iWon ? "You completed your Chore Blitz first!" : `${partnerName} finished first — great teamwork!`}
             </Text>
           </View>
         )}

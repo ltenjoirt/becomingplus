@@ -11,13 +11,19 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Animated, KeyboardAvoidingView, Modal, Platform, Pressable,
+  Animated, Image, KeyboardAvoidingView, Modal, Platform, Pressable,
   ScrollView, Share, StyleSheet, Text, TextInput, Vibration, View, Dimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { ScriptureBackdrop } from "../components/ScriptureBackdrop";
+import { ReflectionBackdrop } from "../components/ReflectionBackdrop";
+import { PrayerBackdrop } from "../components/PrayerBackdrop";
+import { MissionArtwork } from "../components/MissionArtwork";
+import { ClosingPrayerBackdrop } from "../components/ClosingPrayerBackdrop";
+import { useReducedMotion } from "../lib/useReducedMotion";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useTheme } from "../context/ThemeContext";
 import { useUser } from "../context/UserContext";
 import { useDevotional, DevotionalLength, SectionKey } from "../context/DevotionalContext";
@@ -80,6 +86,76 @@ function getCompletionMessages(theme: string | undefined): { title: string; subt
                                        return { title: "You grew together spiritually today.", subtitle: "Every seed of faithfulness planted today will bear fruit." };
   const themeName = theme ?? "faith";
   return { title: `You grew closer through ${themeName} today.`, subtitle: "Keep building your marriage one faithful day at a time." };
+}
+
+// One concise, memorable takeaway per devotional theme — the "Today's Takeaway"
+// card summarizes the day into a single sentence couples can carry with them.
+// Derived from the devotional's own `theme` (substring-matched like the
+// completion copy) so it adapts to each day without any new Firestore data.
+function getReflectionTakeaway(theme: string | undefined): string {
+  const t = (theme ?? "").toLowerCase();
+  if (t.includes("gratitude") || t.includes("thanksgiv")) return "Gratitude turns what you have into enough — thank God together for one thing today.";
+  if (t.includes("trust") || t.includes("faith"))         return "Trust grows when you choose God's wisdom over your own understanding.";
+  if (t.includes("patience") || t.includes("patient"))    return "Love is patient — choose one small, gentle act toward each other today.";
+  if (t.includes("forgiv") || t.includes("grace"))        return "Grace given freely today heals what pride would keep broken.";
+  if (t.includes("strength") || t.includes("hardship"))   return "The trials you carry together today are quietly making your bond unbreakable.";
+  if (t.includes("faithfulness") || t.includes("faithful")) return "God has been faithful before — rest together in the truth that He still is.";
+  if (t.includes("unity"))                                return "Two hearts moving as one honor the God who joined them — choose unity today.";
+  if (t.includes("growing") || t.includes("spiritual"))   return "Every small step of faith today plants roots that will hold you for a lifetime.";
+  if (t.includes("love"))                                 return "Love practiced in the small moments today becomes the foundation of your marriage.";
+  return "Carry today's truth into one small, faithful choice before the day ends.";
+}
+
+// Shown once both partners have prayed — a quiet, day-stable encouragement.
+const PRAYER_ENCOURAGEMENTS = [
+  "Prayer changes hearts before it changes circumstances.",
+  "You just spent time with God together.",
+  "Faith grows one prayer at a time.",
+  "The couple that prays together grows together.",
+];
+function getPrayerEncouragement(): string {
+  const dayOfYear = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000);
+  return PRAYER_ENCOURAGEMENTS[dayOfYear % PRAYER_ENCOURAGEMENTS.length];
+}
+
+// Shown once both partners have shared their reflection — rotates daily.
+const CONVERSATION_ENCOURAGEMENTS = [
+  "Great conversations build stronger marriages.",
+  "Understanding begins with listening.",
+  "The more you share, the closer you grow.",
+  "Every honest word is a step toward each other.",
+];
+function getConversationEncouragement(): string {
+  const dayOfYear = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000);
+  return CONVERSATION_ENCOURAGEMENTS[dayOfYear % CONVERSATION_ENCOURAGEMENTS.length];
+}
+
+// "Why this matters" for the Couple Challenge — one short line tying the day's
+// theme to action. Derived from the devotional's own `theme` (no new data).
+function getChallengeWhy(theme: string | undefined): string {
+  const t = (theme ?? "").toLowerCase();
+  if (t.includes("gratitude") || t.includes("thanksgiv")) return "Gratitude becomes real the moment you put it into action.";
+  if (t.includes("trust") || t.includes("faith"))         return "Small acts of obedience build lasting habits of faith.";
+  if (t.includes("patience") || t.includes("patient"))    return "Patience is practiced, not just felt — today you live it out.";
+  if (t.includes("forgiv") || t.includes("grace"))        return "Grace grows stronger the moment you choose to extend it.";
+  if (t.includes("strength") || t.includes("hardship"))   return "Strength is built in the small things you do together today.";
+  if (t.includes("faithfulness") || t.includes("faithful")) return "Faithfulness is proven in the ordinary actions of an ordinary day.";
+  if (t.includes("unity"))                                return "Unity is forged by moving toward each other, one action at a time.";
+  if (t.includes("growing") || t.includes("spiritual"))   return "Today's challenge turns today's lesson into lasting growth.";
+  if (t.includes("love"))                                 return "Love is a verb — today's mission is where it takes shape.";
+  return "Today's challenge turns today's lesson into action.";
+}
+
+// Shown once both partners finish the Closing Prayer — rotates daily.
+const CLOSING_ENCOURAGEMENTS = [
+  "May God's peace go with both of you today.",
+  "Every day spent seeking God together strengthens your marriage.",
+  "The strongest marriages are built one faithful day at a time.",
+  "Rest in this: you sought God together today.",
+];
+function getClosingEncouragement(): string {
+  const dayOfYear = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000);
+  return CLOSING_ENCOURAGEMENTS[dayOfYear % CLOSING_ENCOURAGEMENTS.length];
 }
 
 const ENCOURAGEMENTS = [
@@ -248,6 +324,268 @@ function PartnerSyncPill({ partnerName, partnerDone, colors }: {
   );
 }
 
+// ── Scripture (immersive) partner presence ─────────────────────────────────────
+// Meaningful partner status with their real avatar, over the dawn artwork. State
+// is conveyed by icon + text (never color alone) and never reveals private data.
+
+function ScripturePartnerPresence({ name, photo, done, onArt, onArtSoft, glassBg, glassBorder }: {
+  name: string; photo?: string; done: boolean;
+  onArt: string; onArtSoft: string; glassBg: string; glassBorder: string;
+}) {
+  return (
+    <View
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={done ? `${name} completed Scripture` : `${name} hasn't read this yet`}
+      style={{
+        flexDirection: "row", alignItems: "center", alignSelf: "center", gap: 9,
+        paddingLeft: 6, paddingRight: 14, paddingVertical: 6, borderRadius: 22,
+        backgroundColor: glassBg, borderWidth: 1, borderColor: glassBorder,
+      }}
+    >
+      <View style={{ width: 26, height: 26, borderRadius: 13, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.22)" }}>
+        {photo
+          ? <Image source={{ uri: photo }} style={{ width: 26, height: 26 }} />
+          : <Text style={{ fontSize: 12, fontWeight: "800", color: onArt }}>{name.charAt(0).toUpperCase()}</Text>}
+      </View>
+      <Text style={{ fontSize: 12.5, fontWeight: "700", color: onArtSoft }}>
+        {done ? `${name} completed Scripture` : `${name} hasn’t read this yet`}
+      </Text>
+      {done && <Ionicons name="checkmark-circle" size={15} color="#6EE7A6" />}
+    </View>
+  );
+}
+
+// ── Scripture (immersive) primary action ────────────────────────────────────────
+// "Mark Scripture Read" → "Scripture Read". The checkmark scales in once on the
+// false→true transition (respecting Reduce Motion). Duplicate writes are
+// prevented upstream by handleMark's `if (!myProgress.verse)` guard, and once
+// done the control is static text (no onPress).
+
+function ScriptureCTA({ done, onMark, reducedMotion }: { done: boolean; onMark: () => void; reducedMotion: boolean }) {
+  const scale = useRef(new Animated.Value(done ? 1 : 0.6)).current;
+  const op    = useRef(new Animated.Value(done ? 1 : 0)).current;
+  const prev  = useRef(done);
+
+  useEffect(() => {
+    if (done && !prev.current && !reducedMotion) {
+      scale.setValue(0.6); op.setValue(0);
+      Animated.parallel([
+        Animated.spring(scale, { toValue: 1, speed: 18, bounciness: 10, useNativeDriver: true }),
+        Animated.timing(op, { toValue: 1, duration: 220, useNativeDriver: true }),
+      ]).start();
+    } else if (done) {
+      scale.setValue(1); op.setValue(1);
+    }
+    prev.current = done;
+  }, [done, reducedMotion]);
+
+  if (done) {
+    return (
+      <View
+        accessible accessibilityRole="text" accessibilityLabel="Scripture read"
+        style={{ borderRadius: 26, overflow: "hidden", backgroundColor: "rgba(255,255,255,0.16)", borderWidth: 1, borderColor: "rgba(255,255,255,0.34)" }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingVertical: 17 }}>
+          <Animated.View style={{ opacity: op, transform: [{ scale }] }}>
+            <Ionicons name="checkmark-circle" size={22} color="#FFFFFF" />
+          </Animated.View>
+          <Text style={{ fontSize: 17, fontWeight: "800", color: "#FFFFFF" }}>Scripture Read</Text>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <Pressable onPress={onMark} accessibilityRole="button" accessibilityLabel="Mark Scripture read" style={{ borderRadius: 26, overflow: "hidden" }}>
+      <View style={{ backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingVertical: 17 }}>
+        <Ionicons name="checkmark-circle-outline" size={20} color="#1E1B33" />
+        <Text style={{ fontSize: 17, fontWeight: "800", color: "#1E1B33" }}>Mark Scripture Read</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+// ── Immersive partner status (generic) ──────────────────────────────────────────
+// Reusable presence chip over immersive artwork: partner avatar + a caller-chosen
+// label, with a checkmark when `complete`. State is icon + text (never color
+// alone) and reveals no private content. Used by the Reflection page.
+
+function ImmersivePartnerStatus({ name, photo, label, complete, onArt, onArtSoft, glassBg, glassBorder }: {
+  name: string; photo?: string; label: string; complete: boolean;
+  onArt: string; onArtSoft: string; glassBg: string; glassBorder: string;
+}) {
+  return (
+    <View
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={label}
+      style={{
+        flexDirection: "row", alignItems: "center", alignSelf: "center", gap: 9,
+        paddingLeft: 6, paddingRight: 14, paddingVertical: 6, borderRadius: 22,
+        backgroundColor: glassBg, borderWidth: 1, borderColor: glassBorder,
+      }}
+    >
+      <View style={{ width: 26, height: 26, borderRadius: 13, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.22)" }}>
+        {photo
+          ? <Image source={{ uri: photo }} style={{ width: 26, height: 26 }} />
+          : <Text style={{ fontSize: 12, fontWeight: "800", color: onArt }}>{name.charAt(0).toUpperCase()}</Text>}
+      </View>
+      <Text style={{ fontSize: 12.5, fontWeight: "700", color: onArtSoft }}>{label}</Text>
+      {complete && <Ionicons name="checkmark-circle" size={15} color="#6EE7A6" />}
+    </View>
+  );
+}
+
+// ── Soft fade-in wrapper ─────────────────────────────────────────────────────────
+// Fades its children in the first time `show` becomes true (e.g. the Prayer
+// completion encouragement, once both partners have prayed). Respects Reduce
+// Motion by appearing instantly. Renders nothing until shown.
+
+function SoftFadeIn({ show, reducedMotion, style, children }: {
+  show: boolean; reducedMotion: boolean; style?: any; children: React.ReactNode;
+}) {
+  const op = useRef(new Animated.Value(show && reducedMotion ? 1 : 0)).current;
+  useEffect(() => {
+    if (!show) return;
+    if (reducedMotion) { op.setValue(1); return; }
+    Animated.timing(op, { toValue: 1, duration: 700, useNativeDriver: true }).start();
+  }, [show, reducedMotion]);
+  if (!show) return null;
+  return <Animated.View style={[{ opacity: op }, style]}>{children}</Animated.View>;
+}
+
+// ── Animated status pill ─────────────────────────────────────────────────────────
+// A small partner-status chip that gently fades in whenever its status changes
+// (remount it by keying on the status). Icon + text convey state, never color
+// alone. Respects Reduce Motion.
+
+function StatusPill({ label, color, complete, reducedMotion }: {
+  label: string; color: string; complete: boolean; reducedMotion: boolean;
+}) {
+  const op = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
+  useEffect(() => {
+    if (reducedMotion) { op.setValue(1); return; }
+    op.setValue(0);
+    Animated.timing(op, { toValue: 1, duration: 420, useNativeDriver: true }).start();
+  }, []);
+  return (
+    <Animated.View style={{
+      opacity: op, flexDirection: "row", alignItems: "center", gap: 6,
+      paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12,
+      backgroundColor: color + "18", borderWidth: 1, borderColor: color + "3A",
+    }}>
+      {complete
+        ? <Ionicons name="checkmark-circle" size={13} color={color} />
+        : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />}
+      <Text style={{ fontSize: 11, fontWeight: "800", color }}>{label}</Text>
+    </Animated.View>
+  );
+}
+
+// ── Mission complete button (themed gold) ────────────────────────────────────────
+// Warm gradient action → animated completed state. Duplicate writes are prevented
+// upstream (handleMark's guard) and, once done, this is static (no onPress).
+
+function MissionCompleteButton({ done, bothDone, onMark, doneLabel, waitingLabel, grad, colors, reducedMotion }: {
+  done: boolean; bothDone: boolean; onMark: () => void; doneLabel: string; waitingLabel: string;
+  grad: [string, string]; colors: ThemeColors; reducedMotion: boolean;
+}) {
+  const scale = useRef(new Animated.Value(done ? 1 : 0.6)).current;
+  const op    = useRef(new Animated.Value(done ? 1 : 0)).current;
+  const prev  = useRef(done);
+
+  useEffect(() => {
+    if (done && !prev.current && !reducedMotion) {
+      scale.setValue(0.6); op.setValue(0);
+      Animated.parallel([
+        Animated.spring(scale, { toValue: 1, speed: 18, bounciness: 10, useNativeDriver: true }),
+        Animated.timing(op, { toValue: 1, duration: 220, useNativeDriver: true }),
+      ]).start();
+    } else if (done) {
+      scale.setValue(1); op.setValue(1);
+    }
+    prev.current = done;
+  }, [done, reducedMotion]);
+
+  if (done) {
+    const label = bothDone ? doneLabel : waitingLabel;
+    return (
+      <View
+        accessible accessibilityRole="text" accessibilityLabel={label}
+        style={{ borderRadius: 18, overflow: "hidden", backgroundColor: grad[0] + "1E", borderWidth: 1, borderColor: grad[0] + "45" }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingVertical: 17 }}>
+          <Animated.View style={{ opacity: op, transform: [{ scale }] }}>
+            <Ionicons name="checkmark-circle" size={22} color={grad[0]} />
+          </Animated.View>
+          <Text style={{ fontSize: 16.5, fontWeight: "800", color: grad[0] }}>{label}</Text>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <Pressable onPress={onMark} accessibilityRole="button" accessibilityLabel="Complete mission" style={{ borderRadius: 18, overflow: "hidden" }}>
+      <LinearGradient colors={grad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingVertical: 17 }}>
+        <Ionicons name="flag-outline" size={19} color="#fff" />
+        <Text style={{ fontSize: 16.5, fontWeight: "800", color: "#fff" }}>Complete Mission</Text>
+      </LinearGradient>
+    </Pressable>
+  );
+}
+
+// ── Immersive primary action (generic) ──────────────────────────────────────────
+// Same visual language as the Scripture CTA, with caller-supplied labels. The
+// checkmark scales in once on false→true (respecting Reduce Motion). Duplicate
+// writes are prevented upstream (handleMark's guard); once done it is static.
+
+function ImmersiveActionButton({ done, onMark, markLabel, doneLabel, reducedMotion }: {
+  done: boolean; onMark: () => void; markLabel: string; doneLabel: string; reducedMotion: boolean;
+}) {
+  const scale = useRef(new Animated.Value(done ? 1 : 0.6)).current;
+  const op    = useRef(new Animated.Value(done ? 1 : 0)).current;
+  const prev  = useRef(done);
+
+  useEffect(() => {
+    if (done && !prev.current && !reducedMotion) {
+      scale.setValue(0.6); op.setValue(0);
+      Animated.parallel([
+        Animated.spring(scale, { toValue: 1, speed: 18, bounciness: 10, useNativeDriver: true }),
+        Animated.timing(op, { toValue: 1, duration: 220, useNativeDriver: true }),
+      ]).start();
+    } else if (done) {
+      scale.setValue(1); op.setValue(1);
+    }
+    prev.current = done;
+  }, [done, reducedMotion]);
+
+  if (done) {
+    return (
+      <View
+        accessible accessibilityRole="text" accessibilityLabel={doneLabel}
+        style={{ borderRadius: 26, overflow: "hidden", backgroundColor: "rgba(255,255,255,0.16)", borderWidth: 1, borderColor: "rgba(255,255,255,0.34)" }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingVertical: 17 }}>
+          <Animated.View style={{ opacity: op, transform: [{ scale }] }}>
+            <Ionicons name="checkmark-circle" size={22} color="#FFFFFF" />
+          </Animated.View>
+          <Text style={{ fontSize: 17, fontWeight: "800", color: "#FFFFFF" }}>{doneLabel}</Text>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <Pressable onPress={onMark} accessibilityRole="button" accessibilityLabel={markLabel} style={{ borderRadius: 26, overflow: "hidden" }}>
+      <View style={{ backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingVertical: 17 }}>
+        <Ionicons name="checkmark-circle-outline" size={20} color="#1E1B33" />
+        <Text style={{ fontSize: 17, fontWeight: "800", color: "#1E1B33" }}>{markLabel}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
 // ── Page CTA ──────────────────────────────────────────────────────────────────
 
 function PageCTA({ done, onMark, onContinue, markLabel, colors, accentColor, isLast = false }: {
@@ -358,13 +696,178 @@ function LengthModal({ visible, current, colors, onSelect, onClose }: {
   );
 }
 
+// ── Devotional completion modal ─────────────────────────────────────────────────
+// Premium centered modal that replaces the old standalone completion PAGE. Shows
+// both partners' photos, the completion message, two reward stat cards, a daily
+// encouragement, and a single "Return Home" button. Purely presentational — the
+// reward awarding (streak + XP) still happens on the both-complete transition in
+// the screen; this only celebrates and returns Home. No emojis, no confetti.
+// Motion: soft fade + scale in, reward cards stagger, button fades in last — all
+// disabled under Reduce Motion.
+
+function CompletionAvatar({ photo, name, size = 64, colors }: { photo?: string; name: string; size?: number; colors: ThemeColors }) {
+  return (
+    <View style={{
+      width: size, height: size, borderRadius: size / 2, overflow: "hidden",
+      alignItems: "center", justifyContent: "center",
+      backgroundColor: colors.purple, borderWidth: 3, borderColor: colors.card,
+    }}>
+      {photo
+        ? <Image source={{ uri: photo }} style={{ width: size, height: size }} />
+        : <Text style={{ fontSize: size * 0.4, fontWeight: "800", color: "#fff" }}>{name.charAt(0).toUpperCase()}</Text>}
+    </View>
+  );
+}
+
+function DevotionalCompletionModal({
+  visible, colors, darkMode, reducedMotion, myPhoto, partnerPhoto, myName, partnerName,
+  isPaired, encouragement, buttonLabel, buttonDisabled, errorText, onReturnHome,
+}: {
+  visible: boolean; colors: ThemeColors; darkMode: boolean; reducedMotion: boolean;
+  myPhoto?: string; partnerPhoto?: string; myName: string; partnerName: string;
+  isPaired: boolean; encouragement: string;
+  buttonLabel: string; buttonDisabled: boolean; errorText?: string;
+  onReturnHome: () => void;
+}) {
+  const cardOp    = useRef(new Animated.Value(0)).current;
+  const cardScale = useRef(new Animated.Value(0.92)).current;
+  const r1        = useRef(new Animated.Value(0)).current;
+  const r2        = useRef(new Animated.Value(0)).current;
+  const encOp     = useRef(new Animated.Value(0)).current;
+  const btnOp     = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!visible) return;
+    if (reducedMotion) {
+      cardOp.setValue(1); cardScale.setValue(1); r1.setValue(1); r2.setValue(1); encOp.setValue(1); btnOp.setValue(1);
+      return;
+    }
+    cardOp.setValue(0); cardScale.setValue(0.92); r1.setValue(0); r2.setValue(0); encOp.setValue(0); btnOp.setValue(0);
+    Animated.sequence([
+      Animated.parallel([
+        Animated.timing(cardOp, { toValue: 1, duration: 320, useNativeDriver: true }),
+        Animated.spring(cardScale, { toValue: 1, speed: 16, bounciness: 6, useNativeDriver: true }),
+      ]),
+      Animated.stagger(150, [
+        Animated.timing(r1,    { toValue: 1, duration: 380, useNativeDriver: true }),
+        Animated.timing(r2,    { toValue: 1, duration: 380, useNativeDriver: true }),
+        Animated.timing(encOp, { toValue: 1, duration: 380, useNativeDriver: true }),
+        Animated.timing(btnOp, { toValue: 1, duration: 380, useNativeDriver: true }),
+      ]),
+    ]).start();
+  }, [visible, reducedMotion]);
+
+  const rise = (v: Animated.Value) => v.interpolate({ inputRange: [0, 1], outputRange: [10, 0] });
+
+  const RewardCard = ({ anim, icon, tint, label, value }: { anim: Animated.Value; icon: any; tint: string; label: string; value: string }) => (
+    <Animated.View style={{ flex: 1, opacity: anim, transform: [{ translateY: rise(anim) }] }}>
+      <View style={{ alignItems: "center", gap: 7, paddingVertical: 18, paddingHorizontal: 10, borderRadius: 18, backgroundColor: darkMode ? colors.background : colors.card, borderWidth: 1, borderColor: tint + "33" }}>
+        <View style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: tint + "1E" }}>
+          <Ionicons name={icon} size={21} color={tint} />
+        </View>
+        <Text style={{ fontSize: 18, fontWeight: "900", color: colors.foreground }} maxFontSizeMultiplier={1.5}>{value}</Text>
+        <Text style={{ fontSize: 11, fontWeight: "700", color: colors.mutedForeground, textAlign: "center" }}>{label}</Text>
+      </View>
+    </Animated.View>
+  );
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onReturnHome} accessibilityViewIsModal>
+      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center", paddingHorizontal: 24 }}>
+        <Animated.View style={{
+          width: "100%", maxWidth: 420, borderRadius: 30, padding: 26, paddingTop: 30, gap: 16, alignItems: "center",
+          backgroundColor: colors.card, opacity: cardOp, transform: [{ scale: cardScale }],
+          shadowColor: colors.purple, shadowOffset: { width: 0, height: 14 }, shadowOpacity: 0.28, shadowRadius: 34, elevation: 22,
+        }}>
+          {/* Photos + soft glow — reinforces "completed together" */}
+          <View style={{ alignItems: "center", justifyContent: "center", height: 84 }}>
+            <LinearGradient
+              colors={[colors.purple + (darkMode ? "3A" : "2E"), "transparent"] as [string, string]}
+              style={{ position: "absolute", width: 150, height: 150, borderRadius: 75, top: -34 }}
+            />
+            <View
+              accessible
+              accessibilityRole="image"
+              accessibilityLabel={isPaired ? `${myName} and ${partnerName}` : myName}
+              style={{ flexDirection: "row", alignItems: "center" }}
+            >
+              <CompletionAvatar photo={myPhoto} name={myName} colors={colors} />
+              {isPaired && (
+                <View style={{ marginLeft: -18 }}>
+                  <CompletionAvatar photo={partnerPhoto} name={partnerName} colors={colors} />
+                </View>
+              )}
+            </View>
+          </View>
+
+          <Text style={{ fontSize: 12, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1.6, color: colors.purple, textAlign: "center" }}>
+            Today's Devotional Complete
+          </Text>
+          <Text style={{ fontSize: 22, fontWeight: "900", textAlign: "center", letterSpacing: -0.4, lineHeight: 29, color: colors.foreground }} maxFontSizeMultiplier={1.5}>
+            You chose to grow closer to God together today.
+          </Text>
+          <Text style={{ fontSize: 14.5, textAlign: "center", lineHeight: 22, fontStyle: "italic", color: colors.mutedForeground }} maxFontSizeMultiplier={1.6}>
+            Small moments of faith build stronger marriages.
+          </Text>
+
+          {/* Reward stat cards — animate in one after another */}
+          <View style={{ flexDirection: "row", gap: 12, width: "100%", marginTop: 2 }}>
+            <RewardCard anim={r1} icon="heart-outline"  tint={colors.purple} label="Relationship XP" value="+10 XP" />
+            <RewardCard anim={r2} icon="flame-outline"  tint="#E0A24A"       label="Faith Streak"    value="1 Day" />
+          </View>
+
+          {/* Final encouragement */}
+          <Animated.Text
+            style={{ opacity: encOp, fontSize: 13.5, textAlign: "center", lineHeight: 20, fontStyle: "italic", color: colors.mutedForeground, marginTop: 2 }}
+            maxFontSizeMultiplier={1.6}
+          >
+            {encouragement}
+          </Animated.Text>
+
+          {!!errorText && (
+            <Text style={{ fontSize: 13, fontWeight: "600", color: "#EF4444", textAlign: "center" }}>{errorText}</Text>
+          )}
+
+          {/* Return Home */}
+          <Animated.View style={{ width: "100%", opacity: btnOp }}>
+            <Pressable
+              onPress={onReturnHome}
+              disabled={buttonDisabled}
+              accessibilityRole="button"
+              accessibilityLabel={buttonLabel}
+              accessibilityState={{ disabled: buttonDisabled }}
+              style={{ width: "100%", borderRadius: 18, overflow: "hidden", opacity: buttonDisabled ? 0.7 : 1 }}
+            >
+              <LinearGradient
+                colors={[colors.primary, colors.accent] as [string, string]}
+                start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                style={{ paddingVertical: 17, alignItems: "center" }}
+              >
+                <Text style={{ fontSize: 17, fontWeight: "800", color: "#fff" }}>{buttonLabel}</Text>
+              </LinearGradient>
+            </Pressable>
+          </Animated.View>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
 // ── Main screen ───────────────────────────────────────────────────────────────
 
 export default function DevotionalScreen() {
   const insets      = useSafeAreaInsets();
   const router      = useRouter();
-  const { colors }  = useTheme();
-  const { user, partner } = useUser();
+  const { colors, darkMode } = useTheme();
+  const reducedMotion = useReducedMotion();
+  const { user, partner, markFirstJourneyComplete } = useUser();
+  // First Journey mode is passed ONLY via this explicit route param (from
+  // gratitude's "Continue to Today's Journey"). Never inferred from state.
+  const { firstJourney } = useLocalSearchParams<{ firstJourney?: string }>();
+  const isFirstJourney = firstJourney === "true";
+  const [finishing,   setFinishing]   = useState(false);
+  const [finishError, setFinishError] = useState(false);
+  useEffect(() => { if (__DEV__ && isFirstJourney) console.log("[FirstJourney] devotional mode detected"); }, [isFirstJourney]);
   const { recordActivity } = useStreak();
   const { addXP } = useCompanion();
   const { trackActivity } = useGoals();
@@ -401,11 +904,10 @@ export default function DevotionalScreen() {
     ? ["verse", "reflection", "prayer", "conversation"]
     : ["verse", "reflection", "prayer", "conversation", "challenge", "closing_prayer"];
 
-  // Completion is the last page in the carousel
-  type PageKey = SectionKey | "complete";
-  const ALL_PAGES: PageKey[] = [...SECTION_PAGES, "complete"];
+  // The devotional now ends after the last section — completion is a premium
+  // modal, not a standalone page in the carousel.
+  const ALL_PAGES: SectionKey[] = [...SECTION_PAGES];
   const TOTAL_PAGES = ALL_PAGES.length;
-  const COMPLETION_IDX = TOTAL_PAGES - 1;
 
   // ── Pager state ───────────────────────────────────────────────────────────
   const scrollRef      = useRef<ScrollView>(null);
@@ -431,7 +933,9 @@ export default function DevotionalScreen() {
     if (!devotional || hasAutoJumped.current || pageHeight === 0) return;
     hasAutoJumped.current = true;
     const firstIncomplete = SECTION_PAGES.findIndex(s => !myProgress[s]);
-    const target = firstIncomplete === -1 ? COMPLETION_IDX : firstIncomplete;
+    // All sections already done → land on the last section (completion is a
+    // modal now, not a page; never auto-open the modal on reopen).
+    const target = firstIncomplete === -1 ? SECTION_PAGES.length - 1 : firstIncomplete;
     if (target > 0) {
       setTimeout(() => {
         scrollRef.current?.scrollTo({ x: target * SW, animated: false });
@@ -454,13 +958,16 @@ export default function DevotionalScreen() {
   const [showLengthModal, setShowLengthModal] = useState(false);
   const [responseText,    setResponseText]    = useState("");
   const [showPartnerResp, setShowPartnerResp] = useState(false);
+  const [convInputH,      setConvInputH]      = useState(0);      // auto-grow journal input
+  const [submittingResp,  setSubmittingResp]  = useState(false);  // duplicate-submit guard
   const [isSpeaking,      setIsSpeaking]      = useState(false);
-  const [showCelebration, setShowCelebration] = useState(false);
+  const [showCompletionModal, setShowCompletionModal] = useState(false);
   const prevBothComplete = useRef(false);
 
   useEffect(() => {
     if (bothComplete && !prevBothComplete.current) {
-      setShowCelebration(true);
+      // Reward awarding is UNCHANGED — faith streak + XP fire exactly once on
+      // the both-complete transition, independent of the completion UI.
       recordActivity();
       addXP("devotional-complete");
     }
@@ -474,12 +981,46 @@ export default function DevotionalScreen() {
   // ── Fade-in when content is ready ─────────────────────────────────────────
   const fadeAnim     = useRef(new Animated.Value(0)).current;
   const waitingPulse = useRef(new Animated.Value(0.5)).current;
+  // Immersive Scripture page: the verse rises/fades in gently, the controls
+  // follow a beat later. Reduce Motion → appear instantly (no transform).
+  const verseFade    = useRef(new Animated.Value(0)).current;
+  const verseRise    = useRef(new Animated.Value(14)).current;
+  const controlsFade = useRef(new Animated.Value(0)).current;
+  // Reflection page: content fades in gently on load.
+  const reflectFade  = useRef(new Animated.Value(0)).current;
+  // Prayer page: content fades in gently on load.
+  const prayerFade   = useRef(new Animated.Value(0)).current;
+  // Talk Together page: content fades in gently on load.
+  const convFade     = useRef(new Animated.Value(0)).current;
+  // Couple Challenge page: content fades in gently on load.
+  const challengeFade = useRef(new Animated.Value(0)).current;
+  // Closing Prayer page: content fades in gently on load.
+  const closingFade   = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!isLoading && devotional) {
       Animated.timing(fadeAnim, { toValue: 1, duration: 380, useNativeDriver: true }).start();
+      if (reducedMotion) {
+        verseFade.setValue(1); verseRise.setValue(0); controlsFade.setValue(1);
+        reflectFade.setValue(1); prayerFade.setValue(1); convFade.setValue(1);
+        challengeFade.setValue(1); closingFade.setValue(1);
+      } else {
+        verseFade.setValue(0); verseRise.setValue(14); controlsFade.setValue(0);
+        reflectFade.setValue(0); prayerFade.setValue(0); convFade.setValue(0);
+        challengeFade.setValue(0); closingFade.setValue(0);
+        Animated.parallel([
+          Animated.timing(verseFade, { toValue: 1, duration: 560, useNativeDriver: true }),
+          Animated.timing(verseRise, { toValue: 0, duration: 640, useNativeDriver: true }),
+          Animated.timing(controlsFade, { toValue: 1, duration: 500, delay: 320, useNativeDriver: true }),
+          Animated.timing(reflectFade, { toValue: 1, duration: 620, useNativeDriver: true }),
+          Animated.timing(prayerFade, { toValue: 1, duration: 640, useNativeDriver: true }),
+          Animated.timing(convFade, { toValue: 1, duration: 620, useNativeDriver: true }),
+          Animated.timing(challengeFade, { toValue: 1, duration: 620, useNativeDriver: true }),
+          Animated.timing(closingFade, { toValue: 1, duration: 640, useNativeDriver: true }),
+        ]).start();
+      }
     }
-  }, [isLoading, devotional]);
+  }, [isLoading, devotional, reducedMotion]);
 
   useEffect(() => {
     const loop = Animated.loop(Animated.sequence([
@@ -505,10 +1046,12 @@ export default function DevotionalScreen() {
   }, [myProgress, markSection, addXP, trackActivity]);
 
   const handleSubmitResponse = useCallback(async () => {
-    if (!responseText.trim()) return;
+    if (!responseText.trim() || submittingResp) return;   // prevents duplicate submissions
+    setSubmittingResp(true);
     await submitResponse(responseText.trim());
     Vibration.vibrate(50);
-  }, [responseText, submitResponse]);
+    setSubmittingResp(false);
+  }, [responseText, submitResponse, submittingResp]);
 
   const toggleSpeech = useCallback(() => {
     if (!devotional) return;
@@ -530,8 +1073,35 @@ export default function DevotionalScreen() {
   }, [devotional]);
 
   const handleBack = () => {
-    if (currentPage === 0) router.back();
-    else goToPage(currentPage - 1);
+    // Guided flow: the devotional was entered via router.replace, so there is no
+    // back entry on the first page — never call router.back() there.
+    if (currentPage === 0) { if (!isFirstJourney) router.back(); return; }
+    goToPage(currentPage - 1);
+  };
+
+  // Devotional "Done" — normal mode keeps its existing router.back(); First
+  // Journey persists completion (only now) and routes EXPLICITLY to Home so the
+  // back gesture can't reopen the devotional/gratitude/welcome. On persist
+  // failure it stays on the completion state with a Retry (progress not lost).
+  const handleDevotionalDone = async () => {
+    if (!isFirstJourney) { router.back(); return; }
+    if (finishing) return;                       // prevents duplicate taps/navigation
+    setFinishing(true);
+    setFinishError(false);
+    if (__DEV__) console.log("[FirstJourney] final devotional section completed");
+    if (__DEV__) console.log("[FirstJourney] firstJourneyComplete persistence started");
+    try {
+      await markFirstJourneyComplete();
+      if (__DEV__) console.log("[FirstJourney] firstJourneyComplete persistence succeeded");
+      const homeRoute = "/(tabs)/";
+      if (__DEV__) console.log("[FirstJourney] Home route selected:", homeRoute);
+      router.replace(homeRoute as any);
+      if (__DEV__) console.log("[FirstJourney] navigation to Home completed");
+    } catch (e) {
+      if (__DEV__) console.warn("[FirstJourney] caught persistence or navigation error:", e);
+      setFinishError(true);                      // show Retry; stay on completion state
+      setFinishing(false);
+    }
   };
 
   // ── Misc ──────────────────────────────────────────────────────────────────
@@ -542,91 +1112,100 @@ export default function DevotionalScreen() {
 
   function renderVerseCard(h: number) {
     if (!devotional) return null;
+    // Immersive "dawn" theme: light text over the artwork in BOTH modes. A scrim
+    // (below) guarantees contrast; glass tones give the controls a floating feel.
+    const onArt       = "#FFFFFF";
+    const onArtSoft   = "rgba(255,255,255,0.82)";
+    const glassBg     = "rgba(255,255,255,0.14)";
+    const glassBorder = "rgba(255,255,255,0.30)";
+    const textShadow  = { textShadowColor: "rgba(0,0,0,0.35)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 8 } as const;
+
     return (
-      <View key="verse" style={{ width: SW, height: h }}>
+      <View key="verse" style={{ width: SW, height: h, overflow: "hidden", backgroundColor: darkMode ? "#0B1026" : "#2E3C6E" }}>
+        {/* Full-bleed immersive sunrise canvas (memoized, drift-animated) */}
+        <ScriptureBackdrop darkMode={darkMode} reducedMotion={reducedMotion} />
+        {/* Readability scrim — keeps white scripture text high-contrast */}
         <LinearGradient
-          colors={[colors.purple + "18", colors.purple + "06", "transparent"] as any}
+          pointerEvents="none"
+          colors={["rgba(0,0,0,0.30)", "rgba(0,0,0,0.10)", "rgba(0,0,0,0.34)", "rgba(0,0,0,0.54)"]}
+          locations={[0, 0.34, 0.74, 1]}
           style={StyleSheet.absoluteFill}
-          start={{ x: 0.5, y: 0 }} end={{ x: 0.5, y: 0.55 }}
         />
+
         <ScrollView
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 32, paddingTop: 20, paddingBottom: 36 }}
+          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 26, paddingTop: 8, paddingBottom: 24, justifyContent: "space-between" }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Verse content — vertically centered in available space */}
-          <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 0 }}>
-            {/* Decorative open-quote */}
-            <Text style={{
-              fontSize: 100, lineHeight: 80, fontWeight: "800",
-              color: colors.purple, opacity: 0.13,
-              alignSelf: "flex-start", marginLeft: -8, marginBottom: -8,
-            }}>"</Text>
-
-            {/* Reference */}
-            <Text style={{
-              fontSize: 11, fontWeight: "800", letterSpacing: 2, textTransform: "uppercase",
-              color: colors.purple, textAlign: "center", marginBottom: 18,
-            }}>
-              {devotional.content.reference}
-            </Text>
-
-            {/* Verse text */}
-            <Text style={{
-              fontSize: 26, fontWeight: "600", lineHeight: 42,
-              fontStyle: "italic", textAlign: "center",
-              color: colors.foreground, letterSpacing: -0.3,
-            }}>
-              {devotional.content.verse}
-            </Text>
-          </View>
-
-          {/* Listen / Share */}
-          <View style={{ flexDirection: "row", gap: 10, justifyContent: "center", marginTop: 28 }}>
-            <Pressable
-              onPress={toggleSpeech}
-              style={{
-                flexDirection: "row", alignItems: "center", gap: 6,
-                paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12,
-                borderWidth: 1, borderColor: colors.purple + "35",
-                backgroundColor: colors.purple + "10",
-              }}
-            >
-              <Ionicons name={isSpeaking ? "pause-circle-outline" : "volume-medium-outline"} size={16} color={colors.purple} />
-              <Text style={{ fontSize: 13, fontWeight: "700", color: colors.purple }}>{isSpeaking ? "Stop" : "Listen"}</Text>
-            </Pressable>
-            <Pressable
-              onPress={shareVerse}
-              style={{
-                flexDirection: "row", alignItems: "center", gap: 6,
-                paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12,
-                borderWidth: 1, borderColor: colors.purple + "35",
-                backgroundColor: colors.purple + "10",
-              }}
-            >
-              <Ionicons name="share-outline" size={16} color={colors.purple} />
-              <Text style={{ fontSize: 13, fontWeight: "700", color: colors.purple }}>Share</Text>
-            </Pressable>
-          </View>
-
-          {/* Partner pill */}
-          {isPaired && (
-            <View style={{ marginTop: 16, marginBottom: 4 }}>
-              <PartnerSyncPill partnerName={partnerName} partnerDone={partnerProgress.verse} colors={colors} />
+          {/* Verse — the editorial focus: reference + large verse, readable width,
+              vertically balanced, gracefully scrolls when long */}
+          <Animated.View
+            style={{ flex: 1, justifyContent: "center", alignItems: "center", opacity: verseFade, transform: [{ translateY: verseRise }] }}
+            accessible
+            accessibilityRole="text"
+            accessibilityLabel={`${devotional.content.reference}. ${devotional.content.verse}`}
+          >
+            <View style={{ maxWidth: 440, width: "100%", alignItems: "center" }}>
+              <Text
+                style={[{ fontSize: 12, fontWeight: "800", letterSpacing: 2.4, textTransform: "uppercase", color: onArtSoft, textAlign: "center", marginBottom: 20 }, textShadow]}
+                maxFontSizeMultiplier={1.6}
+              >
+                {devotional.content.reference}
+              </Text>
+              <Text
+                style={[{ fontSize: 25, fontWeight: "600", lineHeight: 39, fontStyle: "italic", textAlign: "center", color: onArt, letterSpacing: -0.2 }, textShadow]}
+                maxFontSizeMultiplier={1.6}
+              >
+                {devotional.content.verse}
+              </Text>
             </View>
-          )}
+          </Animated.View>
 
-          <View style={{ marginTop: isPaired ? 12 : 24 }}>
-            <PageCTA
+          {/* Controls, presence, and primary action — softly faded in a beat later */}
+          <Animated.View style={{ opacity: controlsFade, gap: 16, marginTop: 20 }}>
+            {/* Subtle glass control row — Listen / Share, not competing with the verse */}
+            <View style={{ flexDirection: "row", gap: 12, justifyContent: "center" }}>
+              <Pressable
+                onPress={toggleSpeech}
+                accessibilityRole="button"
+                accessibilityLabel={isSpeaking ? "Pause listening to the scripture" : "Listen to the scripture"}
+                accessibilityState={{ selected: isSpeaking }}
+                style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 24, backgroundColor: glassBg, borderWidth: 1, borderColor: glassBorder }}
+              >
+                <Ionicons name={isSpeaking ? "pause" : "play"} size={16} color={onArt} />
+                <Text style={{ fontSize: 14, fontWeight: "700", color: onArt }}>{isSpeaking ? "Pause" : "Listen"}</Text>
+              </Pressable>
+              <Pressable
+                onPress={shareVerse}
+                accessibilityRole="button"
+                accessibilityLabel="Share this scripture"
+                style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 24, backgroundColor: glassBg, borderWidth: 1, borderColor: glassBorder }}
+              >
+                <Ionicons name="share-outline" size={16} color={onArt} />
+                <Text style={{ fontSize: 14, fontWeight: "700", color: onArt }}>Share</Text>
+              </Pressable>
+            </View>
+
+            {/* Partner presence — avatar + meaningful status (real completion data) */}
+            {isPaired && (
+              <ScripturePartnerPresence
+                name={partnerName}
+                photo={partner?.profilePicture}
+                done={partnerProgress.verse}
+                onArt={onArt}
+                onArtSoft={onArtSoft}
+                glassBg={glassBg}
+                glassBorder={glassBorder}
+              />
+            )}
+
+            {/* Primary action — preserves handleMark("verse"); no auto-advance (matches isLast) */}
+            <ScriptureCTA
               done={myProgress.verse}
               onMark={() => handleMark("verse")}
-              onContinue={() => goToPage(currentPage + 1)}
-              markLabel="Mark Verse Read"
-              colors={colors}
-              accentColor={SECTION_COLORS.verse}
-              isLast={true}
+              reducedMotion={reducedMotion}
             />
-          </View>
+          </Animated.View>
         </ScrollView>
       </View>
     );
@@ -634,45 +1213,136 @@ export default function DevotionalScreen() {
 
   function renderReflectionCard(h: number) {
     if (!devotional) return null;
+    // Immersive "dawn valley" theme: light text over artwork in both modes, with
+    // a scrim (below) guaranteeing contrast and glass tones for elevated cards.
+    const onArt       = "#FFFFFF";
+    const onArtSoft   = "rgba(255,255,255,0.82)";
+    const onArtFaint  = "rgba(255,255,255,0.5)";
+    const glassBg     = "rgba(255,255,255,0.13)";
+    const glassBorder = "rgba(255,255,255,0.28)";
+    const textShadow  = { textShadowColor: "rgba(0,0,0,0.35)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 8 } as const;
+
+    const paragraphs = devotional.content.reflectionParagraphs ?? [];
+    const takeaway   = getReflectionTakeaway(devotional.content.theme);
+
+    // Partner status from the SAME real-time completion data (no new sync).
+    const iDone = myProgress.reflection;
+    const pDone = partnerProgress.reflection;
+    const statusLabel    = iDone && pDone ? "Both of you have completed today's reflection."
+                         : pDone          ? `${partnerName} finished reflecting.`
+                         :                  `${partnerName} is reflecting…`;
+    const statusComplete = pDone;
+
     return (
-      <View key="reflection" style={{ width: SW, height: h }}>
+      <View key="reflection" style={{ width: SW, height: h, overflow: "hidden", backgroundColor: darkMode ? "#0C1626" : "#3B5A73" }}>
+        {/* Full-bleed immersive valley canvas (memoized, drift-animated) */}
+        <ReflectionBackdrop darkMode={darkMode} reducedMotion={reducedMotion} />
+        {/* Readability scrim */}
+        <LinearGradient
+          pointerEvents="none"
+          colors={["rgba(0,0,0,0.34)", "rgba(0,0,0,0.16)", "rgba(0,0,0,0.34)", "rgba(0,0,0,0.54)"]}
+          locations={[0, 0.3, 0.7, 1]}
+          style={StyleSheet.absoluteFill}
+        />
+
         <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 24, paddingBottom: 36, gap: 16 }}
+          contentContainerStyle={{ paddingHorizontal: 28, paddingTop: 10, paddingBottom: 26 }}
           showsVerticalScrollIndicator={false}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Text style={{ fontSize: 28 }}>✨</Text>
-            <Text style={{ fontSize: 22, fontWeight: "800", letterSpacing: -0.5, color: SECTION_COLORS.reflection, flex: 1 }}>
-              Today's Reflection
+          <Animated.View style={{ opacity: reflectFade }}>
+            {/* Title */}
+            <Text
+              accessibilityRole="header"
+              style={[{ fontSize: 30, fontWeight: "900", letterSpacing: -0.6, color: onArt, marginBottom: 4 }, textShadow]}
+            >
+              Reflection
             </Text>
-          </View>
+            <Text style={[{ fontSize: 12.5, fontWeight: "700", letterSpacing: 1.2, textTransform: "uppercase", color: onArtSoft, marginBottom: 22 }, textShadow]}>
+              A quiet moment to take it in
+            </Text>
 
-          {devotional.content.reflectionParagraphs.map((p, i) => (
-            <Text key={i} style={{ fontSize: 15, lineHeight: 25, color: colors.foreground }}>{p}</Text>
-          ))}
+            {/* Reflection broken into readable, generously spaced sections */}
+            <View style={{ maxWidth: 460 }}>
+              {paragraphs.map((p, i) => (
+                <View key={i}>
+                  {i > 0 && (
+                    <Text style={{ textAlign: "center", color: onArtFaint, letterSpacing: 6, fontSize: 14, marginVertical: 20 }}>•••</Text>
+                  )}
+                  <Text style={[{ fontSize: 16.5, lineHeight: 27, color: onArt, fontWeight: "500" }, textShadow]} maxFontSizeMultiplier={1.8}>
+                    {p}
+                  </Text>
+                </View>
+              ))}
+            </View>
 
-          {length === "10min" && devotional.content.personalReflection && (
-            <View style={{ borderRadius: 14, padding: 14, borderWidth: 1, gap: 8, backgroundColor: colors.gold + "08", borderColor: colors.gold + "20" }}>
-              <Text style={{ fontSize: 9, fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.8, color: colors.gold }}>
-                Personal Reflection
-              </Text>
-              <Text style={{ fontSize: 15, lineHeight: 24, color: colors.foreground }}>
-                {devotional.content.personalReflection}
+            {/* Personal Reflection (10-min) — preserved, in a glass block */}
+            {length === "10min" && devotional.content.personalReflection && (
+              <View style={{ marginTop: 24, borderRadius: 18, padding: 18, gap: 8, backgroundColor: glassBg, borderWidth: 1, borderColor: glassBorder }}>
+                <Text style={{ fontSize: 10, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1, color: onArtSoft }}>
+                  Personal Reflection
+                </Text>
+                <Text style={[{ fontSize: 15.5, lineHeight: 24, color: onArt }, textShadow]} maxFontSizeMultiplier={1.8}>
+                  {devotional.content.personalReflection}
+                </Text>
+              </View>
+            )}
+
+            {/* Encouragement before moving on */}
+            <Text style={[{ fontSize: 14.5, lineHeight: 22, fontStyle: "italic", color: onArtSoft, textAlign: "center", marginTop: 28 }, textShadow]}>
+              Take a moment to think about this before moving on.
+            </Text>
+
+            {/* Partner presence — real completion data, avatar + status */}
+            {isPaired && (
+              <View style={{ marginTop: 18 }}>
+                <ImmersivePartnerStatus
+                  name={partnerName}
+                  photo={partner?.profilePicture}
+                  label={statusLabel}
+                  complete={statusComplete}
+                  onArt={onArt}
+                  onArtSoft={onArtSoft}
+                  glassBg={glassBg}
+                  glassBorder={glassBorder}
+                />
+              </View>
+            )}
+
+            {/* ── Today's Takeaway — the signature moment ── */}
+            <View
+              accessible
+              accessibilityRole="text"
+              accessibilityLabel={`Today's Takeaway. ${takeaway}`}
+              style={{
+                marginTop: 26, borderRadius: 22, padding: 20, gap: 12,
+                backgroundColor: "rgba(255,255,255,0.15)", borderWidth: 1, borderColor: "rgba(255,255,255,0.32)",
+                shadowColor: "#000", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.22, shadowRadius: 20,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}>
+                <View style={{ width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(244,192,120,0.20)" }}>
+                  <Ionicons name="leaf-outline" size={16} color="#F4C078" />
+                </View>
+                <Text style={{ fontSize: 11.5, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1.4, color: onArtSoft }}>
+                  Today's Takeaway
+                </Text>
+              </View>
+              <Text style={[{ fontSize: 18, fontWeight: "700", lineHeight: 27, color: onArt, fontStyle: "italic" }, textShadow]} maxFontSizeMultiplier={1.8}>
+                {takeaway}
               </Text>
             </View>
-          )}
 
-          {isPaired && <PartnerSyncPill partnerName={partnerName} partnerDone={partnerProgress.reflection} colors={colors} />}
-
-          <PageCTA
-            done={myProgress.reflection}
-            onMark={() => handleMark("reflection")}
-            onContinue={() => goToPage(currentPage + 1)}
-            markLabel="I've Reflected"
-            colors={colors}
-            accentColor={SECTION_COLORS.reflection}
-            isLast={true}
-          />
+            {/* Primary action — preserves handleMark("reflection"); no auto-advance */}
+            <View style={{ marginTop: 22 }}>
+              <ImmersiveActionButton
+                done={myProgress.reflection}
+                onMark={() => handleMark("reflection")}
+                markLabel="I've Reflected"
+                doneLabel="Reflection Complete"
+                reducedMotion={reducedMotion}
+              />
+            </View>
+          </Animated.View>
         </ScrollView>
       </View>
     );
@@ -680,51 +1350,123 @@ export default function DevotionalScreen() {
 
   function renderPrayerCard(h: number) {
     if (!devotional) return null;
+    // Immersive "candlelight" theme: light text over artwork in both modes, with
+    // a scrim (below) guaranteeing contrast and glass tones for the prayer card.
+    const onArt       = "#FFFFFF";
+    const onArtSoft   = "rgba(255,255,255,0.82)";
+    const onArtFaint  = "rgba(255,255,255,0.62)";
+    const glassBg     = "rgba(255,255,255,0.13)";
+    const glassBorder = "rgba(255,255,255,0.28)";
+    const textShadow  = { textShadowColor: "rgba(0,0,0,0.38)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 9 } as const;
+
+    // Partner status from the SAME real-time completion data (no new sync).
+    const iDone = myProgress.prayer;
+    const pDone = partnerProgress.prayer;
+    const statusLabel    = iDone && pDone ? "Both of you prayed together."
+                         : pDone          ? `${partnerName} finished praying.`
+                         : iDone          ? "Waiting for your partner…"
+                         :                  `${partnerName} is praying…`;
+    const bothPrayed = iDone && pDone;
+
     return (
-      <View key="prayer" style={{ width: SW, height: h }}>
+      <View key="prayer" style={{ width: SW, height: h, overflow: "hidden", backgroundColor: darkMode ? "#0B1026" : "#2E3C6E" }}>
+        {/* Full-bleed sunrise canvas — the same landscape as the rest of the
+            devotional, just calmer (memoized, gentle drift) */}
+        <PrayerBackdrop darkMode={darkMode} reducedMotion={reducedMotion} />
+        {/* Readability scrim */}
+        <LinearGradient
+          pointerEvents="none"
+          colors={["rgba(0,0,0,0.30)", "rgba(0,0,0,0.12)", "rgba(0,0,0,0.34)", "rgba(0,0,0,0.56)"]}
+          locations={[0, 0.3, 0.7, 1]}
+          style={StyleSheet.absoluteFill}
+        />
+
         <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 24, paddingBottom: 36, gap: 16 }}
+          contentContainerStyle={{ paddingHorizontal: 28, paddingTop: 12, paddingBottom: 26, flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Text style={{ fontSize: 28 }}>🙏</Text>
-            <Text style={{ fontSize: 22, fontWeight: "800", letterSpacing: -0.5, color: SECTION_COLORS.prayer, flex: 1 }}>
-              {"Pray Together"}
+          <Animated.View style={{ opacity: prayerFade, flexGrow: 1 }}>
+            {/* Centered title */}
+            <Text
+              accessibilityRole="header"
+              style={[{ fontSize: 15, fontWeight: "800", letterSpacing: 3, textTransform: "uppercase", color: onArtSoft, textAlign: "center", marginBottom: 18 }, textShadow]}
+            >
+              Prayer
             </Text>
-          </View>
 
-          <Text style={{ fontSize: 13, lineHeight: 20, fontStyle: "italic", color: colors.mutedForeground }}>
-            {"Find a quiet moment together and pray this prayer."}
-          </Text>
+            {/* Invitation — a gentle transition into prayer */}
+            <View accessible accessibilityRole="text" accessibilityLabel="Take a quiet moment together. Hold hands if you're together, and take one deep breath. When you're ready, pray this together." style={{ alignItems: "center", gap: 6, marginBottom: 22 }}>
+              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>Take a quiet moment together.</Text>
+              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>Hold hands if you're together, and take one deep breath.</Text>
+              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>When you're ready, pray this together.</Text>
+            </View>
 
-          <View style={{ borderRadius: 16, padding: 20, borderWidth: 1, backgroundColor: colors.gold + "08", borderColor: colors.gold + "20" }}>
-            <Text style={{ fontSize: 16, lineHeight: 28, fontStyle: "italic", color: colors.foreground }}>
-              {devotional.content.prayer}
-            </Text>
-          </View>
-
-          {length === "10min" && devotional.content.additionalScripture && (
-            <View style={{ borderRadius: 14, padding: 14, borderWidth: 1, gap: 8, backgroundColor: colors.purple + "08", borderColor: colors.purple + "20" }}>
-              <Text style={{ fontSize: 9, fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.8, color: colors.purple }}>
-                {"Additional Scripture"}
-              </Text>
-              <Text style={{ fontSize: 14, lineHeight: 22, fontStyle: "italic", color: colors.foreground }}>
-                {devotional.content.additionalScripture}
+            {/* The prayer — a softly elevated floating card */}
+            <View style={{
+              borderRadius: 22, paddingVertical: 26, paddingHorizontal: 22,
+              backgroundColor: glassBg, borderWidth: 1, borderColor: glassBorder,
+              shadowColor: "#000", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.24, shadowRadius: 22,
+            }}>
+              <Text
+                style={[{ fontSize: 18.5, lineHeight: 31, fontStyle: "italic", color: onArt, textAlign: "center", fontWeight: "500" }, textShadow]}
+                maxFontSizeMultiplier={1.8}
+              >
+                {devotional.content.prayer}
               </Text>
             </View>
-          )}
 
-          {isPaired && <PartnerSyncPill partnerName={partnerName} partnerDone={partnerProgress.prayer} colors={colors} />}
+            {/* Additional Scripture (10-min) — preserved, in a glass block */}
+            {length === "10min" && devotional.content.additionalScripture && (
+              <View style={{ marginTop: 16, borderRadius: 16, padding: 16, gap: 8, backgroundColor: "rgba(255,255,255,0.10)", borderWidth: 1, borderColor: "rgba(255,255,255,0.22)" }}>
+                <Text style={{ fontSize: 10, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1, color: onArtSoft }}>
+                  {"Additional Scripture"}
+                </Text>
+                <Text style={[{ fontSize: 14.5, lineHeight: 23, fontStyle: "italic", color: onArt }, textShadow]} maxFontSizeMultiplier={1.8}>
+                  {devotional.content.additionalScripture}
+                </Text>
+              </View>
+            )}
 
-          <PageCTA
-            done={myProgress.prayer}
-            onMark={() => handleMark("prayer")}
-            onContinue={() => goToPage(currentPage + 1)}
-            markLabel="We Prayed Together"
-            colors={colors}
-            accentColor={SECTION_COLORS.prayer}
-            isLast={true}
-          />
+            {/* Spacer so the prayer breathes when it's short */}
+            <View style={{ flexGrow: 1, minHeight: 20 }} />
+
+            {/* Completion encouragement — fades in once both have prayed */}
+            {isPaired && (
+              <SoftFadeIn show={bothPrayed} reducedMotion={reducedMotion} style={{ marginBottom: 18 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", alignSelf: "center", gap: 8 }}>
+                  <Ionicons name="sparkles-outline" size={15} color={onArtFaint} />
+                  <Text style={[{ fontSize: 14.5, lineHeight: 21, fontStyle: "italic", color: onArtSoft, textAlign: "center", flexShrink: 1 }, textShadow]}>
+                    {getPrayerEncouragement()}
+                  </Text>
+                </View>
+              </SoftFadeIn>
+            )}
+
+            {/* Partner presence — real completion data, avatar + status */}
+            {isPaired && (
+              <View style={{ marginBottom: 16 }}>
+                <ImmersivePartnerStatus
+                  name={partnerName}
+                  photo={partner?.profilePicture}
+                  label={statusLabel}
+                  complete={pDone}
+                  onArt={onArt}
+                  onArtSoft={onArtSoft}
+                  glassBg={glassBg}
+                  glassBorder={glassBorder}
+                />
+              </View>
+            )}
+
+            {/* Primary action — preserves handleMark("prayer"); no auto-advance */}
+            <ImmersiveActionButton
+              done={myProgress.prayer}
+              onMark={() => handleMark("prayer")}
+              markLabel="We Prayed Together"
+              doneLabel="Prayer Complete"
+              reducedMotion={reducedMotion}
+            />
+          </Animated.View>
         </ScrollView>
       </View>
     );
@@ -732,138 +1474,221 @@ export default function DevotionalScreen() {
 
   function renderConversationCard(h: number) {
     if (!devotional) return null;
+    const ACCENT  = "#06B6D4";
+    const ACCENT2 = "#3B82F6";
+    const PINK    = "#F0427A";
+    const iDone         = myProgress.conversation;
+    const partnerShared = !!partnerResponse;
+    // Reveal is gated on BOTH having an actual response — private until both.
+    const bothResponded = !!myResponse && !!partnerResponse;
+
     return (
       <View key="conversation" style={{ width: SW, height: h }}>
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 24, paddingBottom: 36, gap: 16 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Text style={{ fontSize: 28 }}>💬</Text>
-            <Text style={{ fontSize: 22, fontWeight: "800", letterSpacing: -0.5, color: SECTION_COLORS.conversation, flex: 1 }}>
-              Talk Together
-            </Text>
-          </View>
-
-          <View style={{ borderRadius: 14, padding: 16, borderWidth: 1, backgroundColor: "#06B6D410", borderColor: "#06B6D430" }}>
-            <Text style={{ fontSize: 17, fontWeight: "700", lineHeight: 26, color: colors.foreground }}>
-              {devotional.content.conversationPrompt}
-            </Text>
-          </View>
-
-          <Text style={{ fontSize: 10, fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.6, color: colors.mutedForeground }}>
-            Your response
-          </Text>
-
-          {myProgress.conversation ? (
-            <View style={{ borderRadius: 14, padding: 14, borderWidth: 1, backgroundColor: "#06B6D410", borderColor: "#06B6D430" }}>
-              <Text style={{ fontSize: 14, lineHeight: 22, color: colors.foreground }}>
-                {myResponse || "You marked this complete."}
-              </Text>
-            </View>
-          ) : (
-            <View style={{ gap: 10 }}>
-              <TextInput
-                style={{
-                  borderRadius: 14, borderWidth: 1.5, padding: 14,
-                  fontSize: 14, lineHeight: 22, minHeight: 80,
-                  backgroundColor: colors.background,
-                  borderColor: "#06B6D440", color: colors.foreground,
-                }}
-                value={responseText}
-                onChangeText={setResponseText}
-                placeholder="Share your thoughts…"
-                placeholderTextColor={colors.mutedForeground}
-                multiline
-                numberOfLines={3}
-                textAlignVertical="top"
-              />
-              <Pressable
-                style={{ borderRadius: 16, overflow: "hidden", opacity: responseText.trim() ? 1 : 0.4 }}
-                disabled={!responseText.trim()}
-                onPress={handleSubmitResponse}
-              >
-                <LinearGradient
-                  colors={["#06B6D4", "#3B82F6"] as [string, string]}
-                  start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-                  style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 16 }}
-                >
-                  <Ionicons name="send" size={16} color="#fff" />
-                  <Text style={{ fontSize: 15, fontWeight: "800", color: "#fff" }}>Share Response</Text>
-                </LinearGradient>
-              </Pressable>
-              <Pressable
-                style={{ paddingHorizontal: 16, padding: 13, borderRadius: 13, borderWidth: 1, alignItems: "center", borderColor: colors.border + "50" }}
-                onPress={() => handleMark("conversation")}
-              >
-                <Text style={{ fontSize: 13, fontWeight: "600", color: colors.mutedForeground }}>Skip for now</Text>
-              </Pressable>
-            </View>
-          )}
-
-          {isPaired && (
-            <View style={{ borderRadius: 14, padding: 14, borderWidth: 1, backgroundColor: colors.card, borderColor: colors.border + "40" }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: "#F0427A", alignItems: "center", justifyContent: "center" }}>
-                  <Text style={{ fontSize: 12, fontWeight: "800", color: "#fff" }}>{partnerName.charAt(0).toUpperCase()}</Text>
-                </View>
-                <Text style={{ fontSize: 13, fontWeight: "700", flex: 1, color: colors.foreground }}>{partnerName}</Text>
-                {partnerProgress.conversation
-                  ? <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, borderWidth: 1, backgroundColor: "#22C55E14", borderColor: "#22C55E35" }}>
-                      <Text style={{ fontSize: 10, fontWeight: "800", color: "#22C55E" }}>Answered</Text>
-                    </View>
-                  : <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, borderWidth: 1, backgroundColor: colors.border + "30", borderColor: colors.border + "50" }}>
-                      <Text style={{ fontSize: 10, fontWeight: "700", color: colors.mutedForeground }}>Waiting…</Text>
-                    </View>
-                }
-              </View>
-              {partnerResponse ? (
-                showPartnerResp ? (
-                  <Text style={{ fontSize: 14, lineHeight: 22, color: colors.foreground }}>{partnerResponse}</Text>
-                ) : (
-                  <Pressable onPress={() => setShowPartnerResp(true)}>
-                    <Text style={{ fontSize: 12, color: "#06B6D4", fontWeight: "700" }}>
-                      {partnerName} answered. Tap to read →
-                    </Text>
-                  </Pressable>
-                )
-              ) : (
-                <Animated.View style={{ flexDirection: "row", alignItems: "center", gap: 8, opacity: waitingPulse }}>
-                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#F59E0B" }} />
-                  <Text style={{ fontSize: 12, color: colors.mutedForeground, fontWeight: "600" }}>
-                    Waiting for {partnerName} to respond…
+          <Animated.View style={{ opacity: convFade, gap: 16 }}>
+            {/* ── Question card — premium conversation prompt with subtle artwork ── */}
+            <View style={{ borderRadius: 22, overflow: "hidden", backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border + "40" }}>
+              <View pointerEvents="none" style={{ position: "absolute", top: -44, right: -34, width: 150, height: 150, borderRadius: 75, backgroundColor: ACCENT + (darkMode ? "26" : "18") }} />
+              <View pointerEvents="none" style={{ position: "absolute", top: -14, right: 44, width: 104, height: 104, borderRadius: 52, backgroundColor: ACCENT2 + (darkMode ? "20" : "14") }} />
+              <LinearGradient pointerEvents="none" colors={["transparent", ACCENT + (darkMode ? "14" : "0C")]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+              <View style={{ padding: 20, gap: 12 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <View style={{ width: 34, height: 34, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: ACCENT + "1F" }}>
+                    <Ionicons name="chatbubbles-outline" size={18} color={ACCENT} />
+                  </View>
+                  <Text style={{ fontSize: 11.5, fontWeight: "800", letterSpacing: 1.4, textTransform: "uppercase", color: ACCENT }}>
+                    Today's Conversation
                   </Text>
-                </Animated.View>
-              )}
+                </View>
+                <Text style={{ fontSize: 19, fontWeight: "700", lineHeight: 28, color: colors.foreground }} maxFontSizeMultiplier={1.7}>
+                  {devotional.content.conversationPrompt}
+                </Text>
+              </View>
             </View>
-          )}
 
-          {myProgress.conversation && (
-            <View style={{ gap: 12 }}>
-              <PageCTA
-                done={true}
-                onMark={() => {}}
-                onContinue={() => goToPage(currentPage + 1)}
-                markLabel=""
-                colors={colors}
-                accentColor={SECTION_COLORS.conversation}
-                isLast={true}
-              />
-              {length === "2min" && (
-                <Pressable style={{ borderRadius: 18, overflow: "hidden" }} onPress={() => goToPage(COMPLETION_IDX)}>
+            {/* ── Response: journal input, or my shared reflection ── */}
+            {!iDone ? (
+              <View style={{ borderRadius: 20, padding: 18, gap: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border + "40" }}>
+                <View>
+                  <Text style={{ fontSize: 16, fontWeight: "800", color: colors.foreground }}>Your Reflection</Text>
+                  <Text style={{ fontSize: 13, color: colors.mutedForeground, marginTop: 2 }}>Take a minute. There are no wrong answers.</Text>
+                </View>
+                <TextInput
+                  style={{
+                    borderRadius: 16, borderWidth: 1.5, paddingHorizontal: 14, paddingVertical: 12,
+                    fontSize: 15.5, lineHeight: 23, minHeight: 130, height: Math.max(130, convInputH),
+                    backgroundColor: darkMode ? colors.background : "#FBFAF7",
+                    borderColor: ACCENT + "33", color: colors.foreground,
+                  }}
+                  value={responseText}
+                  onChangeText={setResponseText}
+                  onContentSizeChange={e => setConvInputH(e.nativeEvent.contentSize.height + 24)}
+                  placeholder="Write what came to your heart…"
+                  placeholderTextColor={colors.mutedForeground}
+                  multiline
+                  textAlignVertical="top"
+                  maxFontSizeMultiplier={1.7}
+                  accessibilityLabel="Your reflection"
+                />
+                <Pressable
+                  disabled={!responseText.trim() || submittingResp}
+                  onPress={handleSubmitResponse}
+                  accessibilityRole="button"
+                  accessibilityLabel="Share with my partner"
+                  accessibilityState={{ disabled: !responseText.trim() || submittingResp }}
+                  style={{ borderRadius: 16, overflow: "hidden", opacity: responseText.trim() ? 1 : 0.45 }}
+                >
                   <LinearGradient
-                    colors={[colors.purple, "#F0427A"] as [string, string]}
-                    style={{ paddingVertical: 18, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8 }}
+                    colors={[ACCENT, ACCENT2] as [string, string]}
                     start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                    style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 16 }}
                   >
-                    <Text style={{ fontSize: 17, fontWeight: "800", color: "#fff" }}>{"✨ Finish Devotional"}</Text>
+                    <Ionicons name="paper-plane-outline" size={16} color="#fff" />
+                    <Text style={{ fontSize: 15.5, fontWeight: "800", color: "#fff" }}>{submittingResp ? "Sharing…" : "Share With My Partner"}</Text>
                   </LinearGradient>
                 </Pressable>
-              )}
-            </View>
-          )}
+                <Pressable
+                  onPress={() => handleMark("conversation")}
+                  accessibilityRole="button"
+                  accessibilityLabel="I'll come back later"
+                  style={{ paddingVertical: 12, borderRadius: 14, borderWidth: 1, alignItems: "center", borderColor: colors.border + "60" }}
+                >
+                  <Text style={{ fontSize: 13.5, fontWeight: "600", color: colors.mutedForeground }}>I'll Come Back Later</Text>
+                </Pressable>
+              </View>
+            ) : myResponse ? (
+              <View style={{ borderRadius: 20, padding: 18, gap: 8, backgroundColor: colors.card, borderWidth: 1, borderColor: ACCENT + "30" }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Text style={{ flex: 1, fontSize: 11, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1, color: ACCENT }}>Your Reflection</Text>
+                  <SoftFadeIn show reducedMotion={reducedMotion}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 11, backgroundColor: "#22C55E18", borderWidth: 1, borderColor: "#22C55E3A" }}>
+                      <Ionicons name="checkmark" size={12} color="#22C55E" />
+                      <Text style={{ fontSize: 11, fontWeight: "800", color: "#22C55E" }}>Shared</Text>
+                    </View>
+                  </SoftFadeIn>
+                </View>
+                <Text style={{ fontSize: 15.5, lineHeight: 24, color: colors.foreground }} maxFontSizeMultiplier={1.7}>{myResponse}</Text>
+              </View>
+            ) : (
+              <View style={{ borderRadius: 20, padding: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border + "40" }}>
+                <Text style={{ fontSize: 14, lineHeight: 21, color: colors.mutedForeground }}>
+                  You chose to come back to this later. Your reflection is waiting whenever you're ready.
+                </Text>
+              </View>
+            )}
+
+            {/* ── Partner card ── */}
+            {isPaired && (
+              <View style={{ borderRadius: 20, padding: 16, gap: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border + "40" }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                  <View style={{ width: 40, height: 40, borderRadius: 20, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: PINK }}>
+                    {partner?.profilePicture
+                      ? <Image source={{ uri: partner.profilePicture }} style={{ width: 40, height: 40 }} />
+                      : <Text style={{ fontSize: 16, fontWeight: "800", color: "#fff" }}>{partnerName.charAt(0).toUpperCase()}</Text>}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 15, fontWeight: "800", color: colors.foreground }}>{partnerName}</Text>
+                    <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 1 }}>Reflecting with you</Text>
+                  </View>
+                  <StatusPill
+                    key={partnerShared ? "shared" : "thinking"}
+                    label={partnerShared ? "Shared" : "Thinking…"}
+                    color={partnerShared ? "#22C55E" : "#F59E0B"}
+                    complete={partnerShared}
+                    reducedMotion={reducedMotion}
+                  />
+                </View>
+                {!partnerShared && (
+                  <Text style={{ fontSize: 13, lineHeight: 20, fontStyle: "italic", color: colors.mutedForeground }}>
+                    Your partner hasn't shared yet. Good conversations are worth waiting for.
+                  </Text>
+                )}
+              </View>
+            )}
+
+            {/* ── Together — revealed only once BOTH have responded ── */}
+            {isPaired && (
+              <SoftFadeIn show={bothResponded} reducedMotion={reducedMotion}>
+                <View
+                  accessible
+                  accessibilityLabel={`Together. ${myName}: ${myResponse}. ${partnerName}: ${partnerResponse}. Reflection together: spend a few minutes talking through each other's answers before continuing.`}
+                  style={{ borderRadius: 22, overflow: "hidden", borderWidth: 1, borderColor: ACCENT + "33" }}
+                >
+                  <LinearGradient colors={[ACCENT + "14", PINK + "10"] as [string, string]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+                  <View style={{ padding: 18, gap: 14 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Ionicons name="heart" size={16} color={PINK} />
+                      <Text style={{ fontSize: 11.5, fontWeight: "800", letterSpacing: 1.4, textTransform: "uppercase", color: colors.foreground }}>Together</Text>
+                    </View>
+                    <View style={{ gap: 5 }}>
+                      <Text style={{ fontSize: 12, fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.8, color: ACCENT }}>{myName}</Text>
+                      <Text style={{ fontSize: 15, lineHeight: 23, color: colors.foreground }} maxFontSizeMultiplier={1.7}>{myResponse}</Text>
+                    </View>
+                    <View style={{ height: 1, backgroundColor: colors.border + "55" }} />
+                    <View style={{ gap: 5 }}>
+                      <Text style={{ fontSize: 12, fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.8, color: PINK }}>{partnerName}</Text>
+                      <Text style={{ fontSize: 15, lineHeight: 23, color: colors.foreground }} maxFontSizeMultiplier={1.7}>{partnerResponse}</Text>
+                    </View>
+                    <View style={{ height: 1, backgroundColor: colors.border + "55" }} />
+                    <View style={{ gap: 4 }}>
+                      <Text style={{ fontSize: 14, fontWeight: "800", color: colors.foreground }}>Reflection Together</Text>
+                      <Text style={{ fontSize: 13.5, lineHeight: 20, color: colors.mutedForeground }}>
+                        Spend a few minutes talking through each other's answers before continuing.
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              </SoftFadeIn>
+            )}
+
+            {/* ── Encouragement — appears with the reveal ── */}
+            {isPaired && (
+              <SoftFadeIn show={bothResponded} reducedMotion={reducedMotion}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 16, padding: 14, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border + "40" }}>
+                  <Ionicons name="sparkles-outline" size={16} color={ACCENT} />
+                  <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, fontStyle: "italic", color: colors.mutedForeground }}>
+                    {getConversationEncouragement()}
+                  </Text>
+                </View>
+              </SoftFadeIn>
+            )}
+
+            {/* ── Completion CTA — preserved progression/navigation ── */}
+            {iDone && (
+              <View style={{ gap: 12 }}>
+                <PageCTA
+                  done={true}
+                  onMark={() => {}}
+                  onContinue={() => goToPage(currentPage + 1)}
+                  markLabel=""
+                  colors={colors}
+                  accentColor={ACCENT}
+                  isLast={true}
+                />
+                {length === "2min" && (
+                  <Pressable
+                    style={{ borderRadius: 18, overflow: "hidden" }}
+                    onPress={() => setShowCompletionModal(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Finish devotional"
+                  >
+                    <LinearGradient
+                      colors={[colors.purple, PINK] as [string, string]}
+                      style={{ paddingVertical: 18, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8 }}
+                      start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                    >
+                      <Text style={{ fontSize: 17, fontWeight: "800", color: "#fff" }}>Finish Devotional</Text>
+                    </LinearGradient>
+                  </Pressable>
+                )}
+              </View>
+            )}
+          </Animated.View>
         </ScrollView>
       </View>
     );
@@ -871,51 +1696,129 @@ export default function DevotionalScreen() {
 
   function renderChallengeCard(h: number) {
     if (!devotional) return null;
+    // Warm "action & purpose" palette — gold / amber / bronze (no pinks).
+    const GOLD  = "#C99A45";
+    const AMBER = "#E0A24A";
+    const SAND  = "#B8863B";
+    const iDone    = myProgress.challenge;
+    const pDone    = partnerProgress.challenge;
+    const bothDone = iDone && pDone;
+    const why      = getChallengeWhy(devotional.content.theme);
+
+    const partnerStatus = bothDone ? "Completed together"
+                        : pDone     ? "Completed"
+                        : iDone     ? "Waiting for them"
+                        :             "Thinking…";
+    const partnerStatusColor = pDone ? "#22C55E" : "#E0A24A";
+
     return (
       <View key="challenge" style={{ width: SW, height: h }}>
         <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 24, paddingBottom: 36, gap: 16 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Text style={{ fontSize: 28 }}>❤️</Text>
-            <Text style={{ fontSize: 22, fontWeight: "800", letterSpacing: -0.5, color: SECTION_COLORS.challenge, flex: 1 }}>
-              Couple Challenge
-            </Text>
-          </View>
-
-          <Text style={{ fontSize: 13, lineHeight: 20, fontStyle: "italic", color: colors.mutedForeground }}>
-            Do this together today. It only takes a moment.
-          </Text>
-
-          <View style={{ borderRadius: 16, padding: 20, borderWidth: 1, backgroundColor: colors.primary + "10", borderColor: colors.primary + "25" }}>
-            <Text style={{ fontSize: 16, fontWeight: "700", lineHeight: 26, color: colors.foreground }}>
-              {devotional.content.challenge}
-            </Text>
-          </View>
-
-          <View style={{ flexDirection: "row", gap: 10 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1, backgroundColor: "#F59E0B12", borderColor: "#F59E0B30" }}>
-              <Text style={{ fontSize: 12 }}>🔥</Text>
-              <Text style={{ fontSize: 10, fontWeight: "700", color: "#F59E0B" }}>Faith Streak</Text>
+          <Animated.View style={{ opacity: challengeFade, gap: 16 }}>
+            {/* ── Mission card ── */}
+            <View style={{ borderRadius: 22, overflow: "hidden", backgroundColor: colors.card, borderWidth: 1, borderColor: GOLD + "3A" }}>
+              {/* soft gold wash + artwork band along the bottom */}
+              <LinearGradient pointerEvents="none" colors={[GOLD + (darkMode ? "1E" : "16"), "transparent"] as [string, string]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
+              <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 92, opacity: darkMode ? 0.5 : 0.42 }}>
+                <MissionArtwork darkMode={darkMode} />
+              </View>
+              <View style={{ padding: 20, paddingBottom: 84, gap: 12 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <View style={{ width: 34, height: 34, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: GOLD + "22" }}>
+                    <Ionicons name="flag-outline" size={18} color={GOLD} />
+                  </View>
+                  <Text style={{ fontSize: 11.5, fontWeight: "800", letterSpacing: 1.4, textTransform: "uppercase", color: GOLD, flex: 1 }}>
+                    Today's Mission
+                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 11, backgroundColor: GOLD + "16", borderWidth: 1, borderColor: GOLD + "33" }}>
+                    <Ionicons name="time-outline" size={12} color={GOLD} />
+                    <Text style={{ fontSize: 10.5, fontWeight: "800", color: GOLD }}>2–5 min</Text>
+                  </View>
+                </View>
+                <Text style={{ fontSize: 19, fontWeight: "700", lineHeight: 28, color: colors.foreground }} maxFontSizeMultiplier={1.7}>
+                  {devotional.content.challenge}
+                </Text>
+                <Text style={{ fontSize: 12.5, fontWeight: "700", letterSpacing: 0.3, color: colors.mutedForeground }}>
+                  Complete this together today.
+                </Text>
+              </View>
             </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1, backgroundColor: colors.primary + "12", borderColor: colors.primary + "30" }}>
-              <Text style={{ fontSize: 12 }}>❤️</Text>
-              <Text style={{ fontSize: 10, fontWeight: "700", color: colors.primary }}>Relationship XP</Text>
+
+            {/* ── Why this matters ── */}
+            <View style={{ borderRadius: 16, padding: 16, gap: 5, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border + "40" }}>
+              <Text style={{ fontSize: 10.5, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1, color: SAND }}>Why this matters</Text>
+              <Text style={{ fontSize: 14.5, lineHeight: 21, color: colors.foreground }} maxFontSizeMultiplier={1.7}>{why}</Text>
             </View>
-          </View>
 
-          {isPaired && <PartnerSyncPill partnerName={partnerName} partnerDone={partnerProgress.challenge} colors={colors} />}
+            {/* ── Partner status card ── */}
+            {isPaired && (
+              <View style={{ borderRadius: 20, padding: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border + "40" }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                  <View style={{ width: 40, height: 40, borderRadius: 20, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: SAND }}>
+                    {partner?.profilePicture
+                      ? <Image source={{ uri: partner.profilePicture }} style={{ width: 40, height: 40 }} />
+                      : <Text style={{ fontSize: 16, fontWeight: "800", color: "#fff" }}>{partnerName.charAt(0).toUpperCase()}</Text>}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 15, fontWeight: "800", color: colors.foreground }}>{partnerName}</Text>
+                    <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 1 }}>On this mission with you</Text>
+                  </View>
+                  <StatusPill
+                    key={partnerStatus}
+                    label={partnerStatus}
+                    color={partnerStatusColor}
+                    complete={pDone}
+                    reducedMotion={reducedMotion}
+                  />
+                </View>
+              </View>
+            )}
 
-          <PageCTA
-            done={myProgress.challenge}
-            onMark={() => handleMark("challenge")}
-            onContinue={() => goToPage(currentPage + 1)}
-            markLabel="We Did It! ✓"
-            colors={colors}
-            accentColor={SECTION_COLORS.challenge}
-            isLast={true}
-          />
+            {/* ── Complete button ── */}
+            <MissionCompleteButton
+              done={iDone}
+              bothDone={!isPaired ? iDone : bothDone}
+              onMark={() => handleMark("challenge")}
+              doneLabel="Mission Complete"
+              waitingLabel={`You're done — waiting for ${partnerName}`}
+              grad={[GOLD, AMBER]}
+              colors={colors}
+              reducedMotion={reducedMotion}
+            />
+
+            {/* ── Completion reward — revealed once both complete ── */}
+            {(isPaired ? bothDone : iDone) && (
+              <SoftFadeIn show reducedMotion={reducedMotion}>
+                <View style={{ borderRadius: 22, overflow: "hidden", borderWidth: 1, borderColor: GOLD + "40" }}>
+                  <LinearGradient colors={[GOLD + "1C", AMBER + "12"] as [string, string]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+                  <View style={{ padding: 20, gap: 14, alignItems: "center" }}>
+                    <View style={{ width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: GOLD + "22" }}>
+                      <Ionicons name="ribbon-outline" size={24} color={GOLD} />
+                    </View>
+                    <Text style={{ fontSize: 12, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1.4, color: GOLD }}>Mission Complete</Text>
+                    <Text style={{ fontSize: 17, fontWeight: "800", lineHeight: 25, color: colors.foreground, textAlign: "center" }} maxFontSizeMultiplier={1.6}>
+                      Today's faith wasn't only learned. It was lived.
+                    </Text>
+                    <View style={{ flexDirection: "row", gap: 12, width: "100%", marginTop: 2 }}>
+                      <View style={{ flex: 1, alignItems: "center", gap: 6, paddingVertical: 16, borderRadius: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: "#E0A24A40" }}>
+                        <Ionicons name="flame-outline" size={22} color="#E0A24A" />
+                        <Text style={{ fontSize: 12.5, fontWeight: "800", color: colors.foreground }}>Faith Streak</Text>
+                        <Text style={{ fontSize: 10.5, fontWeight: "600", color: colors.mutedForeground }}>Kept alive today</Text>
+                      </View>
+                      <View style={{ flex: 1, alignItems: "center", gap: 6, paddingVertical: 16, borderRadius: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: GOLD + "40" }}>
+                        <Ionicons name="sparkles-outline" size={22} color={GOLD} />
+                        <Text style={{ fontSize: 12.5, fontWeight: "800", color: colors.foreground }}>Relationship XP</Text>
+                        <Text style={{ fontSize: 10.5, fontWeight: "600", color: colors.mutedForeground }}>Earned together</Text>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+              </SoftFadeIn>
+            )}
+          </Animated.View>
         </ScrollView>
       </View>
     );
@@ -926,125 +1829,124 @@ export default function DevotionalScreen() {
     const closingPrayer = devotional.content.closingPrayer ??
       `Heavenly Father,\n\nThank You for speaking to us through Your Word today.\n\nHelp us carry what we've learned into the rest of our day — in the way we speak to each other, the way we serve one another, and the way we reflect Your love in our home.\n\nMay today's devotional not end here, but continue shaping us into the husband and wife You created us to be.\n\nIn Jesus' name,\nAmen.`;
 
+    // Immersive "evening" theme: light text over artwork in both modes, with a
+    // scrim (below) guaranteeing contrast and glass tones for the prayer card.
+    const onArt       = "#FFFFFF";
+    const onArtSoft   = "rgba(255,255,255,0.82)";
+    const onArtFaint  = "rgba(255,255,255,0.62)";
+    const glassBg     = "rgba(255,255,255,0.13)";
+    const glassBorder = "rgba(255,255,255,0.28)";
+    const textShadow  = { textShadowColor: "rgba(0,0,0,0.4)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 9 } as const;
+
+    // Partner status from the SAME real-time completion data (no new sync).
+    const iDone = myProgress.closing_prayer;
+    const pDone = partnerProgress.closing_prayer;
+    const statusLabel = iDone && pDone ? "Both of you have completed today's prayer."
+                      : pDone          ? `${partnerName} finished the closing prayer.`
+                      : iDone          ? "Waiting for your partner…"
+                      :                  `${partnerName} is finishing today's devotional…`;
+    const bothDone = iDone && pDone;
+
     return (
-      <View key="closing_prayer" style={{ width: SW, height: h }}>
+      <View key="closing_prayer" style={{ width: SW, height: h, overflow: "hidden", backgroundColor: darkMode ? "#0A0A1E" : "#2A2A5A" }}>
+        {/* Full-bleed evening canvas (memoized, drift-animated) */}
+        <ClosingPrayerBackdrop darkMode={darkMode} reducedMotion={reducedMotion} />
+        {/* Readability scrim */}
         <LinearGradient
-          colors={[colors.purple + "18", colors.purple + "06", "transparent"] as any}
+          pointerEvents="none"
+          colors={["rgba(0,0,0,0.30)", "rgba(0,0,0,0.12)", "rgba(0,0,0,0.34)", "rgba(0,0,0,0.56)"]}
+          locations={[0, 0.3, 0.7, 1]}
           style={StyleSheet.absoluteFill}
-          start={{ x: 0.5, y: 0 }} end={{ x: 0.5, y: 0.6 }}
         />
+
         <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 28, paddingTop: 28, paddingBottom: 40, gap: 20, flexGrow: 1, justifyContent: "center" }}
+          contentContainerStyle={{ paddingHorizontal: 28, paddingTop: 12, paddingBottom: 26, flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
         >
-          <View style={{ alignItems: "center", gap: 8 }}>
-            <Text style={{ fontSize: 36 }}>{"🙏"}</Text>
-            <Text style={{ fontSize: 22, fontWeight: "900", letterSpacing: -0.5, color: colors.purple, textAlign: "center" }}>
-              {"Closing Prayer"}
+          <Animated.View style={{ opacity: closingFade, flexGrow: 1 }}>
+            {/* Centered title */}
+            <Text
+              accessibilityRole="header"
+              style={[{ fontSize: 15, fontWeight: "800", letterSpacing: 3, textTransform: "uppercase", color: onArtSoft, textAlign: "center", marginBottom: 18 }, textShadow]}
+            >
+              Closing Prayer
             </Text>
-            <Text style={{ fontSize: 13, color: colors.mutedForeground, textAlign: "center", fontStyle: "italic" }}>
-              {"End together with one voice lifted to God."}
-            </Text>
-          </View>
 
-          <LinearGradient
-            colors={[colors.purple + "12", colors.gold + "08"] as any}
-            style={{ borderRadius: 20, padding: 24, borderWidth: 1, borderColor: colors.purple + "25" }}
-          >
-            <Text style={{ fontSize: 16, lineHeight: 30, fontStyle: "italic", color: colors.foreground, textAlign: "center" }}>
-              {closingPrayer}
-            </Text>
-          </LinearGradient>
+            {/* Closing thought — a calm transition into the final prayer */}
+            <View accessible accessibilityRole="text" accessibilityLabel="Let's end today's devotional in prayer. Take one final quiet moment together before finishing today's journey." style={{ alignItems: "center", gap: 6, marginBottom: 22 }}>
+              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>Let's end today's devotional in prayer.</Text>
+              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>Take one final quiet moment together before finishing today's journey.</Text>
+            </View>
 
-          {isPaired && <PartnerSyncPill partnerName={partnerName} partnerDone={partnerProgress.closing_prayer} colors={colors} />}
+            {/* The closing prayer — a softly elevated floating card */}
+            <View style={{
+              borderRadius: 22, paddingVertical: 26, paddingHorizontal: 22,
+              backgroundColor: glassBg, borderWidth: 1, borderColor: glassBorder,
+              shadowColor: "#000", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.24, shadowRadius: 22,
+            }}>
+              <Text
+                style={[{ fontSize: 17, lineHeight: 30, fontStyle: "italic", color: onArt, textAlign: "center", fontWeight: "500" }, textShadow]}
+                maxFontSizeMultiplier={1.8}
+              >
+                {closingPrayer}
+              </Text>
+            </View>
 
-          <View style={{ gap: 12 }}>
-            <PageCTA
-              done={myProgress.closing_prayer}
+            {/* Spacer so the prayer breathes */}
+            <View style={{ flexGrow: 1, minHeight: 18 }} />
+
+            {/* Final encouragement — fades in once both have finished */}
+            {isPaired && (
+              <SoftFadeIn show={bothDone} reducedMotion={reducedMotion} style={{ marginBottom: 16 }}>
+                <View style={{ borderRadius: 18, padding: 16, alignItems: "center", gap: 8, backgroundColor: glassBg, borderWidth: 1, borderColor: glassBorder }}>
+                  <Ionicons name="moon-outline" size={18} color={onArtFaint} />
+                  <Text style={[{ fontSize: 15, lineHeight: 22, fontStyle: "italic", color: onArt, textAlign: "center" }, textShadow]} maxFontSizeMultiplier={1.7}>
+                    {getClosingEncouragement()}
+                  </Text>
+                </View>
+              </SoftFadeIn>
+            )}
+
+            {/* Partner presence — real completion data, avatar + status */}
+            {isPaired && (
+              <View style={{ marginBottom: 16 }}>
+                <ImmersivePartnerStatus
+                  name={partnerName}
+                  photo={partner?.profilePicture}
+                  label={statusLabel}
+                  complete={pDone}
+                  onArt={onArt}
+                  onArtSoft={onArtSoft}
+                  glassBg={glassBg}
+                  glassBorder={glassBorder}
+                />
+              </View>
+            )}
+
+            {/* Primary action — "Amen" → "Prayer Complete"; preserves handleMark */}
+            <ImmersiveActionButton
+              done={iDone}
               onMark={() => handleMark("closing_prayer")}
-              onContinue={() => goToPage(COMPLETION_IDX)}
-              markLabel="Amen 🙏"
-              colors={colors}
-              accentColor={colors.purple}
-              isLast={true}
+              markLabel="Amen"
+              doneLabel="Prayer Complete"
+              reducedMotion={reducedMotion}
             />
-            {myProgress.closing_prayer && (
-              <Pressable style={{ borderRadius: 18, overflow: "hidden" }} onPress={() => goToPage(COMPLETION_IDX)}>
-                <LinearGradient
-                  colors={[colors.purple, "#F0427A"] as [string, string]}
-                  style={{ paddingVertical: 18, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8 }}
-                  start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-                >
-                  <Text style={{ fontSize: 17, fontWeight: "800", color: "#fff" }}>{"✨ Finish Devotional"}</Text>
-                </LinearGradient>
+
+            {/* Finish → open the premium completion modal (no standalone page) */}
+            {iDone && (
+              <Pressable
+                style={{ marginTop: 12, borderRadius: 18, overflow: "hidden" }}
+                onPress={() => setShowCompletionModal(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Finish devotional"
+              >
+                <View style={{ backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingVertical: 17 }}>
+                  <Text style={{ fontSize: 16.5, fontWeight: "800", color: "#1E1B33" }}>Finish Devotional</Text>
+                  <Ionicons name="arrow-forward" size={18} color="#1E1B33" />
+                </View>
               </Pressable>
             )}
-          </View>
-        </ScrollView>
-      </View>
-    );
-  }
-
-  function renderCompletionCard(h: number) {
-    const { title: completionTitle, subtitle: completionSub } = getCompletionMessages(devotional?.content.theme);
-    return (
-      <View key="complete" style={{ width: SW, height: h }}>
-        <ConfettiOverlay active={true} />
-        <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 32, paddingBottom: 40, gap: 18, alignItems: "center" }}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Glowing celebration circle */}
-          <LinearGradient
-            colors={[colors.purple + "40", colors.primary + "30"] as [string, string]}
-            style={{ width: 100, height: 100, borderRadius: 50, alignItems: "center", justifyContent: "center", shadowColor: colors.purple, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.6, shadowRadius: 24 }}
-          >
-            <Text style={{ fontSize: 52 }}>{"✨"}</Text>
-          </LinearGradient>
-
-          <Text style={{ fontSize: 13, fontWeight: "800", textTransform: "uppercase" as const, letterSpacing: 1.5, color: colors.purple, textAlign: "center" }}>
-            {"Today's Devotional Complete"}
-          </Text>
-          <Text style={{ fontSize: 24, fontWeight: "900", textAlign: "center", letterSpacing: -0.5, color: colors.foreground, lineHeight: 32 }}>
-            {completionTitle}
-          </Text>
-          <Text style={{ fontSize: 15, textAlign: "center", lineHeight: 23, color: colors.mutedForeground, fontStyle: "italic" }}>
-            {completionSub}
-          </Text>
-
-          {/* Section checklist — all green */}
-          <View style={{ width: "100%", borderRadius: 18, borderWidth: 1, padding: 16, gap: 12, backgroundColor: colors.card, borderColor: "#22C55E25" }}>
-            {SECTION_PAGES.map(s => (
-              <View key={s} style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                <Ionicons name="checkmark-circle" size={18} color="#22C55E" />
-                <Text style={{ fontSize: 15, fontWeight: "600", flex: 1, color: colors.foreground }}>
-                  {SECTION_LABELS[s]}
-                </Text>
-              </View>
-            ))}
-          </View>
-
-          {/* Animated XP chips */}
-          <View style={{ flexDirection: "row", gap: 10, width: "100%" }}>
-            <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, padding: 12, borderRadius: 14, borderWidth: 1, backgroundColor: colors.primary + "14", borderColor: colors.primary + "30" }}>
-              <Text style={{ fontSize: 16 }}>{"❤️"}</Text>
-              <AnimatedCounter to={10} suffix=" XP" style={{ fontSize: 11, fontWeight: "800", color: colors.primary }} />
-            </View>
-            <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, padding: 12, borderRadius: 14, borderWidth: 1, backgroundColor: "#F59E0B14", borderColor: "#F59E0B30" }}>
-              <Text style={{ fontSize: 16 }}>{"🔥"}</Text>
-              <AnimatedCounter to={1} suffix=" Day" style={{ fontSize: 11, fontWeight: "800", color: "#F59E0B" }} />
-            </View>
-          </View>
-
-          <Pressable style={{ width: "100%", borderRadius: 18, overflow: "hidden" }} onPress={() => router.back()}>
-            <LinearGradient
-              colors={[colors.primary, colors.accent] as [string, string]}
-              style={{ paddingVertical: 18, alignItems: "center" }}
-              start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-            >
-              <Text style={{ fontSize: 17, fontWeight: "800", color: "#fff" }}>{"Done 🎉"}</Text>
-            </LinearGradient>
-          </Pressable>
+          </Animated.View>
         </ScrollView>
       </View>
     );
@@ -1141,7 +2043,6 @@ export default function DevotionalScreen() {
                 {renderConversationCard(pageHeight)}
                 {length !== "2min" && renderChallengeCard(pageHeight)}
                 {length !== "2min" && renderClosingPrayerCard(pageHeight)}
-                {renderCompletionCard(pageHeight)}
               </ScrollView>
             )}
           </Animated.View>
@@ -1152,55 +2053,26 @@ export default function DevotionalScreen() {
         </>
       )}
 
-      {/* ── Celebration modal ── */}
-      <Modal
-        visible={showCelebration}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowCelebration(false)}
-      >
-        <ConfettiOverlay active={showCelebration} />
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.75)", alignItems: "center", justifyContent: "center", paddingHorizontal: 24 }}>
-          <View style={{ borderRadius: 28, padding: 28, gap: 18, width: "100%", alignItems: "center", backgroundColor: colors.card, shadowColor: colors.purple, shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.25, shadowRadius: 32, elevation: 20 }}>
-            <LinearGradient
-              colors={[colors.purple + "30", colors.primary + "20"] as [string, string]}
-              style={{ width: 88, height: 88, borderRadius: 44, alignItems: "center", justifyContent: "center" }}
-            >
-              <Text style={{ fontSize: 44 }}>{"✨"}</Text>
-            </LinearGradient>
-            <Text style={{ fontSize: 11, fontWeight: "800", textTransform: "uppercase" as const, letterSpacing: 1.5, color: colors.purple, textAlign: "center" }}>
-              {"✨ Devotional Complete!"}
-            </Text>
-            <Text style={{ fontSize: 22, fontWeight: "900", textAlign: "center", letterSpacing: -0.5, color: colors.foreground, lineHeight: 30 }}>
-              {getCompletionMessages(devotional?.content.theme).title}
-            </Text>
-            <Text style={{ fontSize: 14, textAlign: "center", lineHeight: 22, color: colors.mutedForeground, fontStyle: "italic" }}>
-              {getCompletionMessages(devotional?.content.theme).subtitle}
-            </Text>
-            <View style={{ flexDirection: "row", gap: 10, width: "100%" }}>
-              <View style={{ flex: 1, alignItems: "center", gap: 4, padding: 14, borderRadius: 14, borderWidth: 1, backgroundColor: colors.primary + "14", borderColor: colors.primary + "30" }}>
-                <Text style={{ fontSize: 20 }}>{"❤️"}</Text>
-                <AnimatedCounter to={10} suffix=" XP" style={{ fontSize: 14, fontWeight: "900", color: colors.primary }} />
-                <Text style={{ fontSize: 10, fontWeight: "700", color: colors.primary, opacity: 0.75 }}>{"Relationship"}</Text>
-              </View>
-              <View style={{ flex: 1, alignItems: "center", gap: 4, padding: 14, borderRadius: 14, borderWidth: 1, backgroundColor: "#F59E0B14", borderColor: "#F59E0B30" }}>
-                <Text style={{ fontSize: 20 }}>{"🔥"}</Text>
-                <AnimatedCounter to={1} suffix=" Day" style={{ fontSize: 14, fontWeight: "900", color: "#F59E0B" }} />
-                <Text style={{ fontSize: 10, fontWeight: "700", color: "#F59E0B", opacity: 0.75 }}>{"Faith Streak"}</Text>
-              </View>
-            </View>
-            <Pressable style={{ width: "100%", borderRadius: 16, overflow: "hidden" }} onPress={() => { setShowCelebration(false); router.back(); }}>
-              <LinearGradient
-                colors={[colors.primary, colors.accent] as [string, string]}
-                style={{ paddingVertical: 16, alignItems: "center" }}
-                start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-              >
-                <Text style={{ fontSize: 16, fontWeight: "800", color: "#fff" }}>{"Amazing! 🎉"}</Text>
-              </LinearGradient>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+      {/* ── Completion modal — the devotional ends here, then returns Home ── */}
+      <DevotionalCompletionModal
+        visible={showCompletionModal}
+        colors={colors}
+        darkMode={darkMode}
+        reducedMotion={reducedMotion}
+        myPhoto={user?.profilePicture}
+        partnerPhoto={partner?.profilePicture}
+        myName={myName}
+        partnerName={partnerName}
+        isPaired={isPaired}
+        encouragement={getClosingEncouragement()}
+        buttonLabel={isFirstJourney ? (finishing ? "Finishing…" : finishError ? "Retry" : "Return Home") : "Return Home"}
+        buttonDisabled={finishing}
+        errorText={isFirstJourney && finishError ? "Couldn't save your progress. Please try again." : undefined}
+        // handleDevotionalDone navigates Home on success (normal: router.back;
+        // first-journey: persist + replace). On a first-journey save failure it
+        // keeps this modal open showing Retry — so do NOT pre-dismiss here.
+        onReturnHome={handleDevotionalDone}
+      />
 
       {/* ── Length modal ── */}
       <LengthModal

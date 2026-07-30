@@ -222,10 +222,10 @@ export default function HouseholdBalanceScreen() {
         <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>TASK COMPLETION RATE</Text>
         <View style={[styles.barCard, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
           {[
-            { name: myName,      rate: progress.userRate,    done: progress.userDone,    total: progress.userTotal,    color: colors.primary },
-            { name: partnerName, rate: progress.partnerRate, done: progress.partnerDone, total: progress.partnerTotal, color: "#F0427A"       },
+            { id: "me",      name: myName,      rate: progress.userRate,    done: progress.userDone,    total: progress.userTotal,    color: colors.primary },
+            { id: "partner", name: partnerName, rate: progress.partnerRate, done: progress.partnerDone, total: progress.partnerTotal, color: "#F0427A"       },
           ].map(row => (
-            <View key={row.name} style={styles.barRow}>
+            <View key={row.id} style={styles.barRow}>
               <Text style={[styles.barName, { color: colors.foreground }]}>{row.name}</Text>
               <View style={styles.barTrack}>
                 <View style={{ height: 8, backgroundColor: colors.border + "30", borderRadius: 4, overflow: "hidden" }}>

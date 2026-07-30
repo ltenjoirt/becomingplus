@@ -99,7 +99,7 @@ export function ChoreRelaySetup({ visible, colors, onClose, onComplete }: Props)
 
         <View style={S.header}>
           <Text style={{ fontSize: 44 }}>🧹</Text>
-          <Text style={[S.title, { color: colors.foreground }]}>Chore Challenge</Text>
+          <Text style={[S.title, { color: colors.foreground }]}>Chore Blitz</Text>
           <Text style={[S.subCopy, { color: colors.mutedForeground }]}>
             {isEmpty
               ? "Add the chores that regularly happen in your home."

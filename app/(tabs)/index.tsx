@@ -2,10 +2,11 @@ import React, { useState, useMemo, useRef, useEffect } from "react";
 import { Swipeable } from "react-native-gesture-handler";
 import {
   View, Text, ScrollView, Pressable, Image,
-  FlatList, StyleSheet, Modal, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Share, Animated, Easing, PanResponder, Vibration,
-  useWindowDimensions,
+  FlatList, StyleSheet, Modal, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Animated, Easing, PanResponder, Vibration, AppState,
+  useWindowDimensions, LayoutAnimation, UIManager,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { NAV_CLEARANCE } from "../../constants/navigation";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -13,6 +14,25 @@ import { useRouter } from "expo-router";
 import { ThemeColors } from "../../constants/Themes";
 import { FullThemeColors } from "../../context/ThemeContext";
 import { ENABLE_COMPANIONS } from "../../constants/BetaFlags";
+import { HomeLayout } from "../../constants/homeLayout";
+import { HomeHero } from "../../components/HomeHero";
+import { selectHero, type HeroContext } from "../../lib/homeHero";
+import { usePlayTogetherStats } from "../../lib/playTogetherStatsService";
+import { useDevOverrides, applyCelebrationOverride } from "../../lib/devOverrides";
+import { devNow, devNowMs, useDevClock } from "../../lib/devClock";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+// Persistence key for the Home carousel's per-day completion log (timestamps
+// used to order completed cards toward the back, vending-machine style).
+const HOME_COMPLETION_LOG_KEY = "usplus_home_daily_completion_v1";
+// Per-day "not tonight" dismissal flag for the Date Night card.
+const DATE_NIGHT_DISMISS_KEY = "usplus_home_datenight_dismissed_v1";
+
+// Enable LayoutAnimation on Android (no-op / already enabled on iOS) so the
+// priority carousel eases card positions when the order changes.
+if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 import { ProgressBar, SectionHeader, NotificationBadge, AnimatedPressable } from "../../components/ui";
 import { useUser, getConnectionLabel } from "../../context/UserContext";
 import { selectDailyQuestion } from "../../lib/checkInQuestionSelector";
@@ -40,7 +60,11 @@ import { useNotifications } from "../../context/NotificationsContext";
 import { useFitness } from "../../context/FitnessContext";
 import { useUsScore, getTier } from "../../context/UsScoreContext";
 import { usePlannedDates } from "../../context/PlannedDatesContext";
+import { useDatePreferences } from "../../context/DatePreferencesContext";
+import { useSavedDates } from "../../context/SavedDatesContext";
+import { generateRecommendationList, todayEpochDay, currentSeason, DateRecommendation } from "../../lib/dateRecommendation";
 import Avatar from "../../components/Avatar";
+import { BlurView } from "expo-blur";
 import InspirationCard from "../../components/InspirationCard";
 import RelationshipStreakCard from "../../components/RelationshipStreakCard";
 import { AnimatedStreakFlame } from "../../components/AnimatedStreakFlame";
@@ -591,7 +615,7 @@ function MonthCalendar({ history, colors }: { history: string[]; colors: FullThe
 // only a ~12% tint behind the icon plus the icon glyph itself at full
 // strength. Title/subtitle/chevron-adjacent text all stay fixed white/gray.
 function PriorityCard({
-  icon, emoji, color, title, statusText, badge, paused,
+  icon, emoji, color, title, statusText, badge, paused, completed,
   width, height, onPress, onLongPress, S, index = 0,
 }: {
   icon?:            string;
@@ -603,6 +627,9 @@ function PriorityCard({
   // pulse/shimmer the first time it appears, until the reflection is viewed.
   badge?:           "ready";
   paused?:          boolean;
+  // Priority finished for today — shows the floating green completion badge
+  // (bottom-right) and slightly softens the card. Data-driven; no logic here.
+  completed?:       boolean;
   // Today's Priorities horizontal carousel — fixed, identical card footprint
   // for every card (Apple Music album-row style).
   width:            number;
@@ -619,6 +646,13 @@ function PriorityCard({
   const prevBadgeRef = useRef(false);
   const entryOpacity = useRef(new Animated.Value(0)).current;
   const entryY       = useRef(new Animated.Value(10)).current;
+
+  // Completion badge (bottom-right). Initialize shown if the card is already
+  // complete on mount (no entrance animation for a pre-existing done state) —
+  // it only animates in on the false→true transition below.
+  const doneScale   = useRef(new Animated.Value(completed ? 1 : 0)).current;
+  const doneOpacity = useRef(new Animated.Value(completed ? 1 : 0)).current;
+  const prevDoneRef = useRef(!!completed);
 
   useEffect(() => {
     Animated.parallel([
@@ -644,12 +678,33 @@ function PriorityCard({
     prevBadgeRef.current = true;
   }, [badge]);
 
+  // Animate the completion badge only on the false→true edge — a quick, subtle
+  // scale + fade (no bounce, no repeat), native-driven so it never re-renders or
+  // interrupts the carousel scroll. No animation when it's already complete on
+  // mount or when the card merely re-renders/reorders.
+  useEffect(() => {
+    if (!!completed === prevDoneRef.current) return;
+    prevDoneRef.current = !!completed;
+    if (completed) {
+      doneScale.setValue(0.6);
+      doneOpacity.setValue(0);
+      Animated.parallel([
+        Animated.timing(doneScale,   { toValue: 1, duration: 240, easing: Easing.out(Easing.ease), useNativeDriver: true }),
+        Animated.timing(doneOpacity, { toValue: 1, duration: 200, useNativeDriver: true }),
+      ]).start();
+    } else {
+      doneScale.setValue(0);
+      doneOpacity.setValue(0);
+    }
+  }, [completed]);
+
   return (
     <Animated.View style={{ opacity: entryOpacity, transform: [{ scale: cardScale }, { translateY: entryY }] }}>
       <Pressable
         style={[
           S.priorityCard, { width, height },
           paused && S.goalCardPaused,
+          completed && !paused && { opacity: 0.93 }, // subtle de-emphasis; text stays readable
         ]}
         onPress={onPress}
         onLongPress={onLongPress}
@@ -671,6 +726,10 @@ function PriorityCard({
           </View>
         )}
 
+        {/* Small feature icon, top-left — a subtle rounded-square tile tinted
+            with the card's accent (goals carry an emoji instead). Understated:
+            no glow, no oversized shadow. Sits at the card's top-left; the
+            title/subtitle stay anchored at the bottom via space-between. */}
         {emoji ? (
           <Text style={{ fontSize: 22 }}>{emoji}</Text>
         ) : (
@@ -679,14 +738,38 @@ function PriorityCard({
           </View>
         )}
 
-        <View>
-          <Text style={S.priorityTitle} numberOfLines={1}>{title}</Text>
-          <Text style={S.prioritySubtitle} numberOfLines={2}>{statusText}</Text>
+        {/* Bottom content — typographic hierarchy is: icon → flexible spacer →
+            title (up to 2 lines) → status (1 line) → badge. The title spans the
+            FULL card width and may wrap to two lines before it ever truncates,
+            so names like "Gratitude Journey" / "Daily Devotional" render in full
+            instead of "Gratitude Jo…". Only the status row reserves space for
+            the completion badge (beside the status, never over the title). The
+            title box is a FIXED two-line height, so a one-line title keeps the
+            reserved second line empty — that keeps the title top and the status
+            line at the same vertical position on every card. */}
+        <View style={S.priorityBottomBlock}>
+          <Text style={S.priorityTitle} numberOfLines={2}>{title}</Text>
+          <View style={S.priorityStatusRow}>
+            <Text style={S.prioritySubtitle} numberOfLines={1}>{statusText}</Text>
+            {/* Reserved badge slot — permanent, identical space on every card
+                (completed or not); the green badge appears here when completed. */}
+            <View style={S.priorityBadgeSlot}>
+              {completed && (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[S.priorityDoneBadge, { opacity: doneOpacity, transform: [{ scale: doneScale }] }]}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                >
+                  <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+                </Animated.View>
+              )}
+            </View>
+          </View>
         </View>
 
-        {/* Unread indicator — Today's Priorities cards get their own
-            independent badge, cleared only when that specific card is
-            opened (see the `reflectionViewed` wiring at the call site). */}
+        {/* Unread indicator — top-right "READY" badge (separate from the
+            completion badge), cleared when that card is opened. */}
         <NotificationBadge count={badge === "ready" ? 1 : 0} />
       </Pressable>
     </Animated.View>
@@ -722,6 +805,7 @@ function ActiveJourneyCard({
       title={journey.title}
       statusText={journey.statusText}
       paused={journey.paused}
+      completed={journey.state === "completed_today" || journey.state === "completed"}
       width={width}
       height={height}
       onPress={onPress}
@@ -996,8 +1080,10 @@ function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerNam
   colors:      ThemeColors;
   S:           ReturnType<typeof makeStyles>;
 }) {
-  const { user }                                        = useUser();
+  const { user, partner }                               = useUser();
   const { dailyQuestion, setCoupleDailyQuestion }       = useCheckIn();
+  const { darkMode }                                    = useTheme();
+  const insets                                          = useSafeAreaInsets();
 
   const [step,     setStep]     = useState<1 | 2 | 3>(1);
   const [mood,     setMood]     = useState<CoupleMood | null>(null);
@@ -1024,17 +1110,33 @@ function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerNam
   const contentOpacity = useRef(new Animated.Value(0)).current;
   const btnsY          = useRef(new Animated.Value(14)).current;
   const iconPulse      = useRef(new Animated.Value(1)).current;
+  const cardScale      = useRef(new Animated.Value(0.96)).current; // 96% → 100%
+  const closing        = useRef(false);
 
   React.useEffect(() => {
     if (!visible) return;
-    sheetY.setValue(40); backdropO.setValue(0); contentOpacity.setValue(0); btnsY.setValue(14);
+    closing.current = false;
+    sheetY.setValue(40); backdropO.setValue(0); contentOpacity.setValue(0); btnsY.setValue(14); cardScale.setValue(0.96);
     Animated.parallel([
-      Animated.spring(sheetY,   { toValue: 0, speed: 18, bounciness: 5, useNativeDriver: true }),
-      Animated.timing(backdropO, { toValue: 1, duration: 220, useNativeDriver: true }),
-      Animated.timing(contentOpacity, { toValue: 1, duration: 240, delay: 60, useNativeDriver: true }),
-      Animated.spring(btnsY,   { toValue: 0, speed: 20, bounciness: 4, delay: 60, useNativeDriver: true }),
+      Animated.spring(sheetY,   { toValue: 0, speed: 16, bounciness: 6, useNativeDriver: true }),
+      Animated.spring(cardScale, { toValue: 1, speed: 16, bounciness: 6, useNativeDriver: true }),
+      Animated.timing(backdropO, { toValue: 1, duration: 240, useNativeDriver: true }),
+      Animated.timing(contentOpacity, { toValue: 1, duration: 260, delay: 70, useNativeDriver: true }),
+      Animated.spring(btnsY,   { toValue: 0, speed: 20, bounciness: 4, delay: 70, useNativeDriver: true }),
     ]).start();
   }, [visible]);
+
+  // Smooth reverse-animate before the parent unmounts (used by X / Cancel).
+  const runClose = () => {
+    if (closing.current) { onClose(); return; }
+    closing.current = true;
+    Animated.parallel([
+      Animated.timing(sheetY,   { toValue: 60, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(cardScale, { toValue: 0.96, duration: 200, useNativeDriver: true }),
+      Animated.timing(contentOpacity, { toValue: 0, duration: 160, useNativeDriver: true }),
+      Animated.timing(backdropO, { toValue: 0, duration: 200, useNativeDriver: true }),
+    ]).start(() => { onClose(); });
+  };
 
   // Very subtle ambient heart pulse while the question is on screen — an
   // ongoing "breathing" loop, not part of the one-shot entrance above.
@@ -1112,145 +1214,231 @@ function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerNam
   const totalDots = step === 3 ? 3 : 2;
 
   return (
-    <Modal visible={visible} animationType="none" transparent onRequestClose={onClose}>
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(0,0,0,0.4)", opacity: backdropO }]} />
-      <KeyboardAvoidingView style={[S.modalOverlay, { backgroundColor: "transparent" }]} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-        <Animated.View style={[S.modalSheet, { gap: 14, transform: [{ translateY: sheetY }] }, step === 1 && S.modalSheetCompact]}>
-          <View style={S.modalHandle} />
+    <Modal visible={visible} animationType="none" transparent statusBarTranslucent onRequestClose={runClose}>
+      {/* Backdrop — blur + darken the Home screen so the card floats above it.
+          NOT tap-dismissable: only the X and Cancel/Back close the card. */}
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity: backdropO }]} importantForAccessibility="no-hide-descendants">
+        <BlurView tint={darkMode ? "dark" : "light"} intensity={darkMode ? 46 : 30} style={StyleSheet.absoluteFill} />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: darkMode ? "rgba(0,0,0,0.46)" : "rgba(24,10,24,0.30)" }]} />
+      </Animated.View>
 
-          {/* Step dots — small and subtle */}
-          <View style={S.rciStepRow}>
-            {Array.from({ length: totalDots }, (_, i) => i + 1).map(n => (
-              <View key={n} style={[S.rciStepDot, step >= n && S.rciStepDotActive]} />
-            ))}
-          </View>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} pointerEvents="box-none">
+        <View style={{ flex: 1, justifyContent: "flex-end", paddingHorizontal: 12 }} pointerEvents="box-none">
+          {/* The Connection Card — a premium floating "playing card". */}
+          <Animated.View
+            accessibilityViewIsModal
+            style={{
+              height: "93%",
+              marginBottom: Math.max(insets.bottom, 12),
+              borderRadius: 30,
+              backgroundColor: colors.card,
+              overflow: "hidden",
+              opacity: contentOpacity,
+              transform: [{ translateY: sheetY }, { scale: cardScale }],
+              shadowColor: colors.primary,
+              shadowOffset: { width: 0, height: 18 },
+              shadowOpacity: darkMode ? 0.55 : 0.38,
+              shadowRadius: 44,
+              elevation: 26,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: colors.primary + "26",
+            }}
+          >
+            {/* Soft pink glow wash from the top — existing accent palette only. */}
+            <LinearGradient
+              colors={[colors.primary + (darkMode ? "24" : "1A"), "transparent"]}
+              style={{ position: "absolute", top: 0, left: 0, right: 0, height: 240 }}
+              pointerEvents="none"
+            />
 
-          {/* ── Step 1: Today's Question ── */}
-          {step === 1 && (
-            <>
-              <Animated.View style={{ alignItems: "center", gap: 4, transform: [{ scale: iconPulse }] }}>
-                <Text style={[S.ciQuestionLabel, { color: colors.primary }]}>❤️  TODAY'S QUESTION</Text>
+            {/* Header: outlined heart (left) · circular close (right) */}
+            <View style={{ paddingTop: 22, paddingHorizontal: 20, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Animated.View style={{ transform: [{ scale: iconPulse }] }}>
+                <Ionicons name="heart-outline" size={24} color={colors.primary} />
               </Animated.View>
+              <Pressable
+                onPress={runClose}
+                hitSlop={12}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: colors.foreground + (darkMode ? "16" : "0C") }}
+              >
+                <Ionicons name="close" size={20} color={colors.foreground} />
+              </Pressable>
+            </View>
 
-              {loadingQ ? (
-                <View style={{ alignItems: "center", paddingVertical: 28 }}>
-                  <ActivityIndicator color={colors.primary} />
+            {/* Center: overlapping couple photos with a soft glow behind them */}
+            <View style={{ alignItems: "center", marginTop: 10, marginBottom: 2 }} accessibilityLabel={`You and ${partnerName || "your partner"}`}>
+              <View pointerEvents="none" style={{ position: "absolute", top: 4, width: 150, height: 72, borderRadius: 40, backgroundColor: colors.primary + "2E" }} />
+              <View style={{ flexDirection: "row" }} importantForAccessibility="no-hide-descendants">
+                <View style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 2.5, borderColor: colors.card, overflow: "hidden", backgroundColor: colors.card, zIndex: 2 }}>
+                  <Avatar uri={user?.profilePicture ?? undefined} name={user?.name ?? "You"} textSize={22} textColor="#fff" />
                 </View>
-              ) : (
-                <Animated.Text
-                  style={[S.ciQuestionText, { color: colors.foreground, opacity: contentOpacity }]}
-                  numberOfLines={3}
-                >
-                  {currentQ}
-                </Animated.Text>
+                <View style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 2.5, borderColor: colors.card, overflow: "hidden", backgroundColor: colors.card, marginLeft: -20 }}>
+                  <Avatar uri={partner?.profilePicture ?? undefined} name={partnerName || "Partner"} textSize={22} textColor="#fff" />
+                </View>
+              </View>
+            </View>
+
+            {/* Step dots */}
+            <View style={[S.rciStepRow, { marginTop: 14 }]} importantForAccessibility="no-hide-descendants">
+              {Array.from({ length: totalDots }, (_, i) => i + 1).map(n => (
+                <View key={n} style={[S.rciStepDot, step >= n && S.rciStepDotActive]} />
+              ))}
+            </View>
+
+            {/* Body */}
+            <View style={{ flex: 1, paddingHorizontal: 26, paddingTop: 8, paddingBottom: 22 }}>
+              {/* ── Step 1: Today's Question ── */}
+              {step === 1 && (
+                <>
+                  <View style={{ flex: 1, justifyContent: "center", gap: 22 }}>
+                    <Text style={{ fontSize: 13, fontWeight: "800", letterSpacing: 1.8, textAlign: "center", color: colors.primary }}>
+                      TODAY'S QUESTION
+                    </Text>
+
+                    {loadingQ ? (
+                      <View style={{ alignItems: "center", paddingVertical: 30 }}>
+                        <ActivityIndicator color={colors.primary} />
+                      </View>
+                    ) : (
+                      <Animated.Text
+                        style={{ fontSize: 27, lineHeight: 36, fontWeight: "800", letterSpacing: -0.4, textAlign: "center", color: colors.foreground, opacity: contentOpacity }}
+                        accessibilityRole="header"
+                      >
+                        {currentQ}
+                      </Animated.Text>
+                    )}
+
+                    {/* Decorative divider */}
+                    <View style={{ alignItems: "center" }} importantForAccessibility="no-hide-descendants">
+                      <LinearGradient
+                        colors={["transparent", colors.primary + "99", "transparent"]}
+                        start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                        style={{ width: 120, height: 2, borderRadius: 1 }}
+                      />
+                    </View>
+
+                    <Animated.Text style={{ fontSize: 15, lineHeight: 22, fontWeight: "500", textAlign: "center", color: colors.foreground + "80", opacity: contentOpacity }}>
+                      There isn't a right answer.{"\n"}Honest conversations build stronger relationships.
+                    </Animated.Text>
+                  </View>
+
+                  <Animated.View style={{ gap: 12, transform: [{ translateY: btnsY }] }}>
+                    <Pressable
+                      onPress={() => setStep(2)}
+                      disabled={loadingQ}
+                      accessibilityRole="button"
+                      accessibilityLabel="Answer Together"
+                      style={[{ borderRadius: 18, overflow: "hidden" }, loadingQ && { opacity: 0.5 }]}
+                    >
+                      <LinearGradient colors={[colors.primary, colors.accent]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ height: 58, alignItems: "center", justifyContent: "center" }}>
+                        <Text style={{ fontSize: 17, fontWeight: "800", color: "#fff" }}>Answer Together</Text>
+                      </LinearGradient>
+                    </Pressable>
+                    <Pressable
+                      onPress={runClose}
+                      accessibilityRole="button"
+                      accessibilityLabel="Cancel"
+                      style={{ height: 54, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: colors.foreground + (darkMode ? "14" : "0C") }}
+                    >
+                      <Text style={{ fontSize: 16, fontWeight: "700", color: colors.foreground + "CC" }}>Cancel</Text>
+                    </Pressable>
+                  </Animated.View>
+                </>
               )}
 
-              <Animated.Text style={[S.ciQuestionHint, { color: colors.foreground + "70", opacity: contentOpacity }]}>
-                There isn't a right answer. Honest conversations build stronger relationships.
-              </Animated.Text>
+              {/* ── Step 2: Mood ── */}
+              {step === 2 && (
+                <>
+                  <View style={{ flex: 1, justifyContent: "center", gap: 18 }}>
+                    <Text style={[S.modalTitle, { textAlign: "center" }]}>How are you feeling today?</Text>
+                    <View style={S.ciMoodGrid}>
+                      {COUPLE_MOOD_OPTIONS.map(opt => (
+                        <Pressable
+                          key={opt.mood}
+                          style={[S.ciMoodBtn, mood === opt.mood && { borderColor: colors.primary, backgroundColor: colors.primary + "12" }]}
+                          onPress={() => setMood(opt.mood)}
+                        >
+                          <Text style={{ fontSize: 30 }}>{opt.emoji}</Text>
+                          <Text style={[S.ciMoodLabel, mood === opt.mood && { color: colors.primary }]}>{opt.label}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                  <View style={S.modalBtns}>
+                    <Pressable style={S.cancelBtn} onPress={() => setStep(1)}>
+                      <Text style={S.cancelBtnText}>Back</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[S.confirmBtn, (!mood || submitting) && { opacity: 0.35 }]}
+                      onPress={handleMoodContinue}
+                      disabled={!mood || submitting}
+                    >
+                      <LinearGradient colors={[colors.primary, colors.accent]} style={S.confirmGrad}>
+                        <Text style={S.confirmBtnText}>
+                          {mood && NEGATIVE_MOODS.includes(mood) ? "Next →" : "Submit"}
+                        </Text>
+                      </LinearGradient>
+                    </Pressable>
+                  </View>
+                </>
+              )}
 
-              <Animated.View style={[S.modalBtns, { transform: [{ translateY: btnsY }] }]}>
-                <Pressable style={S.cancelBtn} onPress={onClose}>
-                  <Text style={S.cancelBtnText}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  style={[S.confirmBtn, loadingQ && { opacity: 0.4 }]}
-                  disabled={loadingQ}
-                  onPress={() => setStep(2)}
-                >
-                  <LinearGradient colors={[colors.primary, colors.accent]} style={S.confirmGrad}>
-                    <Text style={S.confirmBtnText}>Answer Together</Text>
-                  </LinearGradient>
-                </Pressable>
-              </Animated.View>
-            </>
-          )}
-
-          {/* ── Step 2: Mood ── */}
-          {step === 2 && (
-            <>
-              <Text style={S.modalTitle}>How are you feeling today?</Text>
-              <View style={S.ciMoodGrid}>
-                {COUPLE_MOOD_OPTIONS.map(opt => (
-                  <Pressable
-                    key={opt.mood}
-                    style={[S.ciMoodBtn, mood === opt.mood && { borderColor: colors.primary, backgroundColor: colors.primary + "12" }]}
-                    onPress={() => setMood(opt.mood)}
-                  >
-                    <Text style={{ fontSize: 30 }}>{opt.emoji}</Text>
-                    <Text style={[S.ciMoodLabel, mood === opt.mood && { color: colors.primary }]}>{opt.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              <View style={S.modalBtns}>
-                <Pressable style={S.cancelBtn} onPress={() => setStep(1)}>
-                  <Text style={S.cancelBtnText}>Back</Text>
-                </Pressable>
-                <Pressable
-                  style={[S.confirmBtn, (!mood || submitting) && { opacity: 0.35 }]}
-                  onPress={handleMoodContinue}
-                  disabled={!mood || submitting}
-                >
-                  <LinearGradient colors={[colors.primary, colors.accent]} style={S.confirmGrad}>
-                    <Text style={S.confirmBtnText}>
-                      {mood && NEGATIVE_MOODS.includes(mood) ? "Next →" : "Submit"}
-                    </Text>
-                  </LinearGradient>
-                </Pressable>
-              </View>
-            </>
-          )}
-
-          {/* ── Step 3: Need a Little Extra Love? ── */}
-          {step === 3 && (
-            loveSent ? (
-              <View style={S.loveSentWrap}>
-                <Animated.Text style={[S.loveSentHeart, { transform: [{ scale: loveHeartScale }], opacity: loveHeartOpacity }]}>
-                  💙
-                </Animated.Text>
-                <Animated.Text style={[S.loveSentText, { color: colors.foreground, opacity: loveMsgOpacity }]}>
-                  Your partner has been gently notified.
-                </Animated.Text>
-                <Pressable onPress={finishSendLove} hitSlop={12} style={{ marginTop: 4, padding: 8 }}>
-                  <Text style={[S.loveDoneText, { color: colors.mutedForeground }]}>Done</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <>
-                <Text style={S.loveHeading}>❤️ Need a Little Extra Love?</Text>
-                <Text style={[S.loveKicker, { color: colors.foreground + "80" }]}>Rough day?</Text>
-                <Text style={[S.loveQuestion, { color: colors.foreground }]}>
-                  Would you like{" "}
-                  <Text style={{ fontWeight: "800" }}>{partnerName || "your partner"}</Text>
-                  {" "}to know you could use a little extra love today?
-                </Text>
-                <Text style={[S.loveReassurance, { color: colors.foreground + "70" }]}>
-                  We'll simply let them know you could use a hug, some encouragement, or a little
-                  extra patience today. We will <Text style={{ fontWeight: "800" }}>NOT</Text> share
-                  your answers, mood, or anything from your check-in.
-                </Text>
-                <View style={S.modalBtns}>
-                  <Pressable
-                    style={[S.cancelBtn, submitting && { opacity: 0.4 }]}
-                    onPress={handleDecline}
-                    disabled={submitting}
-                  >
-                    <Text style={S.cancelBtnText}>Not Today</Text>
-                  </Pressable>
-                  <Pressable
-                    style={[S.confirmBtn, submitting && { opacity: 0.4 }]}
-                    onPress={handleSendLove}
-                    disabled={submitting}
-                  >
-                    <LinearGradient colors={["#3B82F6", "#6366F1"]} style={S.confirmGrad}>
-                      <Text style={S.confirmBtnText}>💙 Let My Partner Know</Text>
-                    </LinearGradient>
-                  </Pressable>
-                </View>
-              </>
-            )
-          )}
-        </Animated.View>
+              {/* ── Step 3: Need a Little Extra Love? ── */}
+              {step === 3 && (
+                loveSent ? (
+                  <View style={[S.loveSentWrap, { flex: 1, justifyContent: "center" }]}>
+                    <Animated.Text style={[S.loveSentHeart, { transform: [{ scale: loveHeartScale }], opacity: loveHeartOpacity }]}>
+                      💙
+                    </Animated.Text>
+                    <Animated.Text style={[S.loveSentText, { color: colors.foreground, opacity: loveMsgOpacity }]}>
+                      Your partner has been gently notified.
+                    </Animated.Text>
+                    <Pressable onPress={finishSendLove} hitSlop={12} style={{ marginTop: 4, padding: 8 }}>
+                      <Text style={[S.loveDoneText, { color: colors.mutedForeground }]}>Done</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <>
+                    <View style={{ flex: 1, justifyContent: "center", gap: 10 }}>
+                      <Text style={S.loveHeading}>❤️ Need a Little Extra Love?</Text>
+                      <Text style={[S.loveKicker, { color: colors.foreground + "80" }]}>Rough day?</Text>
+                      <Text style={[S.loveQuestion, { color: colors.foreground }]}>
+                        Would you like{" "}
+                        <Text style={{ fontWeight: "800" }}>{partnerName || "your partner"}</Text>
+                        {" "}to know you could use a little extra love today?
+                      </Text>
+                      <Text style={[S.loveReassurance, { color: colors.foreground + "70" }]}>
+                        We'll simply let them know you could use a hug, some encouragement, or a little
+                        extra patience today. We will <Text style={{ fontWeight: "800" }}>NOT</Text> share
+                        your answers, mood, or anything from your check-in.
+                      </Text>
+                    </View>
+                    <View style={S.modalBtns}>
+                      <Pressable
+                        style={[S.cancelBtn, submitting && { opacity: 0.4 }]}
+                        onPress={handleDecline}
+                        disabled={submitting}
+                      >
+                        <Text style={S.cancelBtnText}>Not Today</Text>
+                      </Pressable>
+                      <Pressable
+                        style={[S.confirmBtn, submitting && { opacity: 0.4 }]}
+                        onPress={handleSendLove}
+                        disabled={submitting}
+                      >
+                        <LinearGradient colors={["#3B82F6", "#6366F1"]} style={S.confirmGrad}>
+                          <Text style={S.confirmBtnText}>💙 Let My Partner Know</Text>
+                        </LinearGradient>
+                      </Pressable>
+                    </View>
+                  </>
+                )
+              )}
+            </View>
+          </Animated.View>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -1273,18 +1461,11 @@ function CheckInAvatarRow({ myName, partnerName, myPhoto, partnerPhoto, checkedI
   S: ReturnType<typeof makeStyles>;
   onPress: () => void;
 }) {
-  const DONE_RING    = "#4ADE80";
-  // A dedicated translucent neutral gray (Apple system-gray family) rather
-  // than the theme's own `colors.border` — reads as a deliberate "glass"
-  // frame consistently in both light and dark mode, rather than whatever
-  // the ambient border token happens to resolve to.
-  const WAITING_RING = "rgba(142,142,147,0.35)";
-
   return (
     <Pressable onPress={onPress} style={S.avatarRowWrap}>
       <View style={{ position: "relative", zIndex: 2 }}>
         <View style={S.avatarRowShadow}>
-          <View style={[S.avatarRowRing, { borderColor: checkedInToday ? DONE_RING : WAITING_RING }]}>
+          <View style={S.avatarRowRing}>
             <Avatar uri={myPhoto ?? undefined} name={myName} textSize={26} textColor="#fff" />
           </View>
         </View>
@@ -1293,7 +1474,7 @@ function CheckInAvatarRow({ myName, partnerName, myPhoto, partnerPhoto, checkedI
       {/* Overlap increased slightly (-26 → -30) so the pair reads as more
           visually connected, scaled up along with the larger avatar size. */}
       <View style={[S.avatarRowShadow, { marginLeft: -30, zIndex: 1 }]}>
-        <View style={[S.avatarRowRing, { borderColor: partnerCheckedIn ? DONE_RING : WAITING_RING }]}>
+        <View style={S.avatarRowRing}>
           <Avatar uri={partnerPhoto ?? undefined} name={partnerName} textSize={26} textColor="#fff" />
         </View>
       </View>
@@ -1324,11 +1505,19 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // to fit the content. PRIORITY_OUTER_PAD matches S.content's
   // paddingHorizontal so the first card's left edge lines up with the page.
   const { width: screenWidth } = useWindowDimensions();
-  const PRIORITY_OUTER_PAD  = 24;
-  const PRIORITY_CARD_GAP   = 12;
+  // Aligned to the shared Home layout system so the carousel's first card edge
+  // and inter-card gap match the page grid every other section uses.
+  const PRIORITY_OUTER_PAD  = HomeLayout.pagePadding;
+  const PRIORITY_CARD_GAP   = HomeLayout.cardGap;
   const PRIORITY_CARD_WIDTH  = (screenWidth - PRIORITY_OUTER_PAD - PRIORITY_CARD_GAP * 2) / 2.3;
   const PRIORITY_CARD_HEIGHT = PRIORITY_CARD_WIDTH;
-  const { user, partner, coupleId, mode, pairWithPartner, photoListenerActive, partnerRecords, healPartnerPhoto } = useUser();
+  // Space reserved above the Today's Priorities ScrollView's content so its
+  // own frame doesn't clip PriorityCard's top-right NotificationBadge (which
+  // intentionally pokes ~6-9px above/past the card corner). Comfortably
+  // covers the badge's default offsetTop (-6) + half its height (~9.5) with
+  // room to spare, regardless of device size. See the ScrollView below.
+  const PRIORITY_BADGE_HEADROOM = 14;
+  const { user, partner, coupleId, mode, photoListenerActive, partnerRecords, healPartnerPhoto } = useUser();
   const [homeDebugTaps, setHomeDebugTaps] = useState(0);
   const [showHomeDebug, setShowHomeDebug] = useState(false);
   const isSolo = user?.relationshipType === "solo";
@@ -1350,7 +1539,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   const { myCheckIn, partnerCheckIn, submitSoloCheckIn, submitCoupleCheckIn, submitting: checkInSubmitting, reflectionViewed } = useCheckIn();
   const { notes: partnerNotes, hasUnread: notesUnread, sending: notesSending, sendNote, markRead: markNotesRead } = usePartnerNotes();
   const { snapshot: relSnapshot } = useRelationshipSnapshot();
-  const { devotional, myProgress: devotMyProg, partnerProgress: devotPartnerProg, bothComplete: devotBothComplete } = useDevotional();
+  const { devotional, myProgress: devotMyProg, partnerProgress: devotPartnerProg, bothComplete: devotBothComplete, myComplete: devotMyComplete } = useDevotional();
   const { mode: companionMode, level: compLevel, mood: compMood, currentAccessory: compAccessory, addXP, lastGain, clearLastGain, species: compSpecies, evolutionStage: compEvolutionStage, hatched: compHatched, ceremonyPhase: compCeremonyPhase, journeyStarted: compJourneyStarted, companionName: compName, shouldShowHatching, companionColor: compColor } = useCompanion();
   const {
     todayWorkout: fitnessTodayWorkout, completedDates: fitnessCompleted,
@@ -1361,6 +1550,8 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   } = useFitness();
   const { score: usScore, todayDelta: usScoreDelta, tier: usTier, addEvent: addScoreEvent } = useUsScore();
   const { completedDates: plannedCompletedDates } = usePlannedDates();
+  const { datePreferences, markRecommendationDone } = useDatePreferences();
+  const { addSavedDate, isDateSaved } = useSavedDates();
 
   // On every home-screen mount, do a one-shot Firestore sync of partner photos
   // to recover from any updates missed while the app was backgrounded/offline.
@@ -1466,11 +1657,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     }
   }, [streak.personalBest, justSetNewRecord]);
   const [showCheckInModal, setShowCheckInModal] = useState(false);
-  const [showCodeInput,  setShowCodeInput]  = useState(false);
-  const [codeValue,      setCodeValue]      = useState("");
-  const [codeError,      setCodeError]      = useState("");
-  const [codeSuccess,    setCodeSuccess]    = useState<string | null>(null);
-  const [codePairing,    setCodePairing]    = useState(false);
   const [coachCardDismissed, setCoachCardDismissed] = useState(false);
   const [deleteTarget,    setDeleteTarget]    = useState<Goal | null>(null);
   const [longPressTarget, setLongPressTarget] = useState<Goal | null>(null);
@@ -1489,7 +1675,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     partnerName: partner?.name ?? "your partner",
     hasPartner,
     colors,
-    devotional: devotional ? { myProgress: devotMyProg, bothComplete: devotBothComplete } : null,
+    devotional: devotional ? { myProgress: devotMyProg, bothComplete: devotBothComplete, myComplete: devotMyComplete } : null,
     fitness: fitnessProfile ? {
       profile: fitnessProfile,
       todayWorkout: fitnessTodayWorkout,
@@ -1503,10 +1689,361 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     } : null,
   }), [
     goals, mySlot, allActiveChallenges, user?.inviteCode, partner?.name, hasPartner, colors,
-    devotional, devotMyProg, devotBothComplete, fitnessProfile, fitnessTodayWorkout,
+    devotional, devotMyProg, devotBothComplete, devotMyComplete, fitnessProfile, fitnessTodayWorkout,
     fitnessCompleted, fitnessWeeklyCompletion, fitnessPartnerDone, fitnessBothDone,
     fitnessPaused, fitnessArchived,
   ]);
+
+  const { stats: playStats } = usePlayTogetherStats(coupleId);
+
+  // Dev-only overrides (force/expire celebration; simulated clock). Inert in
+  // production. `devClockOffset` re-renders when the simulated time is shifted.
+  const devOv = useDevOverrides();
+  const devClockOffset = useDevClock();
+
+  // ── Daily Check-In celebration window ────────────────────────────────────────
+  // Celebrate the moment both partners are checked in, then transition the hero
+  // to daily-progress after 10 minutes. The moment is DERIVED from the two
+  // already-synced check-in docs (the later of the two timestamps = when the
+  // second partner completed) — so it's persisted, restart-proof, and identical
+  // on both devices with no new writes. A timer flips it off exactly at expiry
+  // (no restart needed); re-evaluated on foreground and whenever the docs change.
+  const CELEBRATION_MS = 10 * 60 * 1000;
+  const bothCheckedInAt = useMemo<number | null>(() => {
+    if (!(checkedInToday && partnerCheckedIn)) return null;
+    const a = Date.parse(myCheckIn?.timestamp ?? "");
+    const b = Date.parse(partnerCheckIn?.timestamp ?? "");
+    const t = Math.max(isNaN(a) ? 0 : a, isNaN(b) ? 0 : b);
+    return t > 0 ? t : null;
+  }, [checkedInToday, partnerCheckedIn, myCheckIn?.timestamp, partnerCheckIn?.timestamp]);
+
+  const [celebrationActive, setCelebrationActive] = useState(false);
+  useEffect(() => {
+    if (!bothCheckedInAt) { setCelebrationActive(false); return; }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const evaluate = () => {
+      const remaining = bothCheckedInAt + CELEBRATION_MS - devNowMs();
+      setCelebrationActive(remaining > 0);
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (remaining > 0) timer = setTimeout(evaluate, remaining + 50); // flip off at expiry
+    };
+    evaluate();
+    const sub = AppState.addEventListener("change", s => { if (s === "active") evaluate(); });
+    return () => { if (timer) clearTimeout(timer); sub.remove(); };
+  }, [bothCheckedInAt, devClockOffset]);
+
+  const playedTogetherToday = (playStats.lastPlayedAt ?? "").slice(0, 10) === todayStr();
+  const celebrationActiveEffective = applyCelebrationOverride(celebrationActive);
+
+  // ── Dynamic Hero context — built ONLY from data already loaded above; never
+  //    fabricated. Missing sources fall back gracefully inside selectHero. ──────
+  const heroCtx = useMemo<HeroContext>(() => {
+    const now = devNow();
+    const h = now.getHours();
+    const timeOfDay = (h < 12 ? "morning" : h < 17 ? "afternoon" : h < 22 ? "evening" : "night") as HeroContext["timeOfDay"];
+    const today = todayStr();
+
+    // Relationship length — from the stored start date only.
+    let daysTogether: number | null = null;
+    let marriedYears: number | null = null;
+    let isAnniversaryToday = false;
+    if (user?.relationshipStartDate) {
+      const start = new Date(user.relationshipStartDate);
+      if (!isNaN(start.getTime())) {
+        const d = Math.floor((now.getTime() - start.getTime()) / 86_400_000);
+        if (d >= 0) daysTogether = d;
+        const years = daysTogether != null ? Math.floor(daysTogether / 365.25) : 0;
+        if (user.relationshipType === "married" && years >= 1) marriedYears = years;
+        isAnniversaryToday = daysTogether != null && daysTogether >= 365
+          && now.getMonth() === start.getMonth() && now.getDate() === start.getDate();
+      }
+    }
+
+    const streakCount = streak.couple ?? 0;
+    const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 250, 300, 365];
+    const streakIsMilestone = streakCount > 0
+      && (MILESTONES.includes(streakCount) || (streakCount >= 100 && streakCount % 100 === 0) || (streakCount >= 365 && streakCount % 365 === 0));
+    const streakActiveToday = streak.lastBothActiveDate === today || streak.lastActiveDate === today;
+
+    const fp = user?.faithPreference;
+    const faithEnabled = !!fp && fp !== "none" && fp !== "prefer-not-to-say";
+
+    // Daily-progress signals for the post-celebration hero. Devotional applies
+    // only to faith users (it's a faith-gated card); gratitude only when the
+    // couple has actually started that journey — missing activities are simply
+    // "not pending" so the hero falls through to the next stage.
+    const devotDone = mode === "paired" ? devotBothComplete : devotMyComplete;
+    const faithUser = fp === "christian" || fp === "catholic" || fp === "lds";
+    const devotionalPending = faithUser && !devotDone;
+    const gratJourney = activeJourneys.find(j => j.navigate.type === "gratitude-journey");
+    const gratitudePending = !!gratJourney && gratJourney.state !== "completed_today" && gratJourney.state !== "completed";
+
+    return {
+      isPaired: mode === "paired",
+      timeOfDay,
+      dayOfWeek: now.getDay(),
+      daySeed: Math.floor(now.getTime() / 86_400_000),
+      streakCount,
+      streakActiveToday,
+      streakIsMilestone,
+      bothCheckedInToday: checkedInToday && partnerCheckedIn,
+      challengeCompletedToday: completedChallenges.some(c => (c.completedAt ?? "").slice(0, 10) === today),
+      isAnniversaryToday,
+      checkInPending: mode === "paired" && checkInEnabled && !checkedInToday,
+      prioritiesPending: activeJourneys.length,
+      daysTogether,
+      marriedYears,
+      completedChallengesCount: completedChallenges.length,
+      dateNightsCount: plannedCompletedDates?.length ?? null,
+      faithEnabled,
+      // check-in celebration → daily progress
+      checkInCelebrationActive: (checkedInToday && partnerCheckedIn) && celebrationActiveEffective,
+      devotionalPending,
+      gratitudePending,
+      playedTogetherToday,
+    };
+  }, [mode, user?.relationshipStartDate, user?.relationshipType, user?.faithPreference,
+      streak.couple, streak.lastBothActiveDate, streak.lastActiveDate,
+      checkedInToday, partnerCheckedIn, checkInEnabled,
+      completedChallenges, activeJourneys, plannedCompletedDates,
+      celebrationActiveEffective, devOv.celebration, devClockOffset, devotBothComplete, devotMyComplete, playedTogetherToday]);
+
+  const hero = useMemo(() => selectHero(heroCtx), [heroCtx]);
+
+  // ── Date Night Idea — the once-per-day personalized recommendation ──────────
+  // Deterministic per day (both partners match). `avoidIds` = ideas completed on
+  // PRIOR days, so today's pick stays stable even after the couple marks it done
+  // (which instead flips dateNightDoneToday → the card animates to the back).
+  const dateNightFaith = !!user?.faithPreference
+    && user.faithPreference !== "none" && user.faithPreference !== "prefer-not-to-say";
+  const dateRecList = useMemo(() => {
+    const today = todayStr();
+    const avoidIds = (datePreferences.completedRecs ?? []).filter(r => r.date !== today).map(r => r.id);
+    return generateRecommendationList({
+      prefs: datePreferences, epochDay: todayEpochDay(),
+      faith: dateNightFaith, season: currentSeason(), avoidIds,
+    });
+  }, [datePreferences, dateNightFaith]);
+  const dailyDateRec = dateRecList[0] ?? null;
+  const dateNightDoneToday = (datePreferences.completedRecs ?? []).some(r => r.date === todayStr());
+  // Only surface the Home card once the couple has set at least one preference
+  // (otherwise ideas are generic, not personalized — set up via Us → Date Preferences).
+  const hasDatePrefs =
+    (datePreferences.restaurants?.length ?? 0) > 0 || (datePreferences.activities?.length ?? 0) > 0 ||
+    !!datePreferences.budget || !!datePreferences.dateLength || !!datePreferences.time ||
+    !!datePreferences.energy || !!datePreferences.kids || !!datePreferences.style;
+
+  // Date Night can also be "dismissed" for the day (Not tonight) — this moves
+  // its card to the back like a completion, but WITHOUT the green done badge.
+  // Persisted locally per-day so it survives a same-day restart and clears on a
+  // new day (the date guard makes a stale value read as not-dismissed).
+  const [dateNightDismiss, setDateNightDismiss] = useState<{ date: string; dismissed: boolean }>({ date: todayStr(), dismissed: false });
+  useEffect(() => {
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(DATE_NIGHT_DISMISS_KEY);
+        if (raw) { const p = JSON.parse(raw); if (p?.date === todayStr() && p.dismissed) setDateNightDismiss({ date: p.date, dismissed: true }); }
+      } catch {}
+    })();
+  }, []);
+  const dateNightDismissedToday = dateNightDismiss.date === todayStr() && dateNightDismiss.dismissed;
+  const dismissDateNight = () => {
+    const next = { date: todayStr(), dismissed: true };
+    setDateNightDismiss(next);
+    AsyncStorage.setItem(DATE_NIGHT_DISMISS_KEY, JSON.stringify(next)).catch(() => {});
+  };
+
+  // Date Night detail modal state (Do This Date / Save for Later / Show Me Another)
+  const [dateRecModalOpen, setDateRecModalOpen] = useState(false);
+  const [dateRecIdx, setDateRecIdx] = useState(0);
+  const modalDateRec = dateRecList.length ? dateRecList[dateRecIdx % dateRecList.length] : null;
+  const openDateRecModal = () => { setDateRecIdx(0); setDateRecModalOpen(true); };
+  const saveDateRecForLater = async (rec: DateRecommendation) => {
+    await addSavedDate({
+      id: rec.id, title: rec.title, description: rec.description,
+      category: rec.setting === "home" ? "night-in" : "night-out",
+      estimatedCost: rec.cost, estimatedTime: rec.time, emoji: "❤️", whyItFits: rec.why,
+    });
+  };
+
+  // ── Today's Priorities — the "vending machine" daily priority queue ─────────
+  // ONE unified carousel of daily cards: permanent CORE cards (Daily Check-In,
+  // Daily Devotional, Play Together, Date Night) plus a daily-step card for each
+  // journey the user has actually STARTED (Goals / Fitness / Gratitude / any
+  // future journey). Everything is metadata-driven (see DailyCard) so a new
+  // daily experience is added by pushing one more entry — the carousel never
+  // needs rewriting. Challenges never enter this list (competitive challenges
+  // are already excluded by buildActiveJourneys; the Devotional grow-challenge
+  // is folded into the core Devotional card).
+  //
+  // Ordering is a pure two-tier sort: every UNFINISHED card first (by
+  // defaultPriority), then completed cards to the back in completion order
+  // (oldest→newest, so the one you just finished slides furthest back). Play
+  // Together never completes and never moves for being played — it simply rises
+  // as the cards ahead of it finish and drop behind it.
+  //
+  // Completion + availability read each source's OWN already-daily, already-
+  // persisted signals (check-in date, devotional bothComplete, journey
+  // completed_today, date-night log), so the whole order reproduces exactly on
+  // reopen and resets by itself at the user's local midnight — no manual
+  // refresh. Only the completion *timestamps* (for back-ordering) are persisted
+  // locally, keyed by date, so they clear automatically on a new day.
+  type DailyCard = {
+    id:               string;
+    type:             "checkin" | "devotional" | "play" | "datenight" | "journey";
+    title:            string;
+    defaultPriority:  number;
+    isAvailable:      boolean;   // partner / faith / set-up gating — unavailable cards are skipped
+    isCompletedToday: boolean;
+    canMoveToBack:    boolean;   // false for Play Together (repeatable, never "done")
+    journeyId?:       string;
+    render:           (index: number) => React.ReactNode;
+  };
+
+  const isFaithUser  = user?.faithPreference === "christian" || user?.faithPreference === "catholic" || user?.faithPreference === "lds";
+  const bothCheckedIn = checkedInToday && partnerCheckedIn;
+  const devotionalDone = mode === "paired" ? devotBothComplete : devotMyComplete;
+
+  const dailyCards: DailyCard[] = [];
+  // 1 — Daily Check-In (core)
+  dailyCards.push({
+    id: "checkin", type: "checkin", title: "Daily Check-In", defaultPriority: 100,
+    isAvailable: mode === "paired" && checkInEnabled, isCompletedToday: bothCheckedIn, canMoveToBack: true,
+    render: (i) => (
+      <PriorityCard key="checkin" icon="heart-outline" color={PRIORITY_ACCENT.pink}
+        title="Daily Check-In"
+        statusText={bothCheckedIn ? "You're both checked in."
+          : checkedInToday ? "Waiting for your partner to check in…"
+          : "Complete today's check-in"}
+        onPress={() => bothCheckedIn ? router.push("/check-in-reflection" as any)
+          : checkedInToday ? router.push("/check-in-answers" as any)
+          : setShowCheckInModal(true)}
+        badge={bothCheckedIn && !reflectionViewed ? "ready" : undefined}
+        completed={bothCheckedIn}
+        width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
+    ),
+  });
+  // 2 — Daily Devotional (core; faith users)
+  dailyCards.push({
+    id: "devotional", type: "devotional", title: "Daily Devotional", defaultPriority: 200,
+    isAvailable: isFaithUser, isCompletedToday: devotionalDone, canMoveToBack: true,
+    render: (i) => (
+      <PriorityCard key="devotional" icon="book-outline" color={PRIORITY_ACCENT.purple}
+        title="Daily Devotional"
+        statusText={devotionalDone ? "Today's devotional complete." : "Read today's devotional"}
+        onPress={() => router.push("/devotional" as any)}
+        completed={devotionalDone}
+        width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
+    ),
+  });
+  // 3 — Started journeys (Goals / Fitness / Gratitude / …). The devotional
+  // grow-challenge is dropped here (Devotional is now a core card), and PAUSED
+  // journeys are removed entirely — pausing/ending/leaving a journey takes its
+  // daily card off the Home carousel (its long-term progress is untouched).
+  activeJourneys.filter(j => j.navigate.type !== "devotional" && !j.paused).forEach((j, idx) => {
+    dailyCards.push({
+      id: `journey:${j.id}`, type: "journey", title: j.title, defaultPriority: 300 + idx,
+      isAvailable: true,
+      isCompletedToday: j.state === "completed_today" || j.state === "completed",
+      canMoveToBack: true, journeyId: j.id,
+      render: (i) => (
+        <ActiveJourneyCard key={j.id} journey={j} S={S}
+          width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT}
+          onPress={() => openJourney(j)} onLongPress={() => setJourneyActionTarget(j)} index={i} />
+      ),
+    });
+  });
+  // 4 — Play Together (core; NEVER completes, NEVER moves for being played)
+  dailyCards.push({
+    id: "play", type: "play", title: "Play Together", defaultPriority: 800,
+    isAvailable: mode === "paired", isCompletedToday: false, canMoveToBack: false,
+    render: (i) => (
+      <PriorityCard key="play" icon="game-controller-outline" color="#EC4899"
+        title="Play Together" statusText="Play a game together"
+        onPress={() => router.push("/play-together" as any)}
+        completed={false}
+        width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
+    ),
+  });
+  // 5 — Date Night (core; gated on partner + set-up preferences). Completing OR
+  // dismissing ("Not tonight") sends it to the back; only a real completion
+  // shows the green done badge.
+  if (dailyDateRec) dailyCards.push({
+    id: "datenight", type: "datenight", title: dailyDateRec.title, defaultPriority: 900,
+    isAvailable: mode === "paired" && hasDatePrefs,
+    isCompletedToday: dateNightDoneToday || dateNightDismissedToday, canMoveToBack: true,
+    render: (i) => (
+      <PriorityCard key={`daterec:${dailyDateRec.id}`} icon="heart-outline" color={PRIORITY_ACCENT.coral}
+        title={dailyDateRec.title}
+        statusText={dateNightDoneToday ? "Date night done for today"
+          : dateNightDismissedToday ? "Maybe another day"
+          : `${dailyDateRec.cost} · ${dailyDateRec.time}`}
+        onPress={openDateRecModal} completed={dateNightDoneToday}
+        width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
+    ),
+  });
+
+  const availableCards = dailyCards.filter(c => c.isAvailable);
+  // A card counts as "done" (→ back of the queue) only if it both completed
+  // today AND is allowed to move (Play Together is repeatable, so never does).
+  const isDone = (c: DailyCard) => c.isCompletedToday && c.canMoveToBack;
+  const completedCardIds = availableCards.filter(isDone).map(c => c.id);
+  const completedKey = completedCardIds.slice().sort().join("|");
+
+  // Per-day completion log (timestamps) — persisted locally, keyed by date, so
+  // the completed-tier order survives an app restart on the same day and clears
+  // itself on a new day. Completion STATE itself is derived (already daily), so
+  // only these ordering timestamps need storing.
+  const [completionLog, setCompletionLog] = useState<{ date: string; stamps: Record<string, string> }>({ date: todayStr(), stamps: {} });
+  const [completionLogLoaded, setCompletionLogLoaded] = useState(false);
+  useEffect(() => {
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(HOME_COMPLETION_LOG_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.date === todayStr() && parsed.stamps) setCompletionLog({ date: parsed.date, stamps: parsed.stamps });
+        }
+      } catch {}
+      setCompletionLogLoaded(true);
+    })();
+  }, []);
+  useEffect(() => {
+    if (!completionLogLoaded) return;
+    const today = todayStr();
+    setCompletionLog(prev => {
+      const base = prev.date === today ? prev : { date: today, stamps: {} as Record<string, string> };
+      const stamps = { ...base.stamps };
+      const now = new Date().toISOString();
+      let changed = base !== prev;
+      for (const id of completedCardIds) if (!stamps[id]) { stamps[id] = now; changed = true; }
+      for (const id of Object.keys(stamps)) if (!completedCardIds.includes(id)) { delete stamps[id]; changed = true; }
+      if (!changed) return prev;
+      const next = { date: today, stamps };
+      AsyncStorage.setItem(HOME_COMPLETION_LOG_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, [completedKey, completionLogLoaded]);
+
+  const orderedCards = [...availableCards].sort((a, b) => {
+    const aDone = isDone(a), bDone = isDone(b);
+    if (aDone !== bDone) return aDone ? 1 : -1;                 // unfinished first
+    if (aDone && bDone) {                                        // completed: oldest→newest (newest furthest back)
+      const at = completionLog.stamps[a.id] ?? "", bt = completionLog.stamps[b.id] ?? "";
+      if (at !== bt) return at < bt ? -1 : 1;
+    }
+    return a.defaultPriority - b.defaultPriority;
+  });
+
+  // Ease the card positions when the priority order changes. It's derived from
+  // state, so this only fires after an action (a check-in, journey progress, …) —
+  // never mid-scroll — which satisfies "don't reorder while the user is interacting."
+  const carouselOrderSig = orderedCards.map(c => `${c.id}:${isDone(c) ? 1 : 0}`).join("|");
+  const prevCarouselSigRef = useRef<string | null>(null);
+  if (prevCarouselSigRef.current !== null && prevCarouselSigRef.current !== carouselOrderSig) {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+  }
+  prevCarouselSigRef.current = carouselOrderSig;
 
   const [journeyActionTarget, setJourneyActionTarget] = useState<ActiveJourney | null>(null);
   const [journeyConfirm, setJourneyConfirm] = useState<{ journey: ActiveJourney; action: "restart" | "leave" } | null>(null);
@@ -1632,19 +2169,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
 
 
 
-
-  const triggerCodePair = async (digits: string) => {
-    if (codePairing || codeSuccess) return;
-    setCodePairing(true);
-    setCodeError("");
-    const result = await pairWithPartner(digits);
-    setCodePairing(false);
-    if (result.success) {
-      setCodeSuccess(result.partner.name);
-    } else {
-      setCodeError(result.error);
-    }
-  };
 
   const dismissCoachCard = async () => {
     setCoachCardDismissed(true);
@@ -1848,7 +2372,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       <ScrollView
         style={{ flex: 1, backgroundColor: "transparent" }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 104 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + HomeLayout.scrollBottom }}
         onScroll={(e) => setCompanionDimmed(e.nativeEvent.contentOffset.y > 80)}
         scrollEventThrottle={80}
       >
@@ -1887,6 +2411,11 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
             />
           </Animated.View>
         )}
+
+        {/* ── Dynamic Hero: large context-aware headline + supporting line, the
+            emotional centerpiece between the couple photos and Today's Priorities.
+            Content is chosen by the config-driven engine (lib/homeHero.ts). ── */}
+        <HomeHero hero={hero} colors={colors} />
 
         <View style={S.content}>
           {/* ── Debug Panel (tap avatar 5× to toggle) ── */}
@@ -1944,92 +2473,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
             </Pressable>
           )}
 
-          {/* ── Connect Your Partner (shown when not paired) ── */}
-          {mode !== "paired" && (
-            <View style={[S.rsCard, { gap: 14 }]}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandTint, alignItems: "center", justifyContent: "center" }}>
-                  <Text style={{ fontSize: 22 }}>❤️</Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[S.rsHeaderTitle, { marginBottom: 2 }]}>Connect Your Partner</Text>
-                  <Text style={{ fontSize: 12, color: colors.mutedForeground, fontWeight: "500", lineHeight: 17 }}>
-                    Share your invite code or enter your partner's code to unlock shared goals, check-ins, household balance, and more.
-                  </Text>
-                </View>
-              </View>
-
-              {codeSuccess ? (
-                <View style={{ backgroundColor: "#22C55E12", borderRadius: 14, paddingVertical: 18, paddingHorizontal: 16, alignItems: "center", gap: 6 }}>
-                  <Text style={{ fontSize: 22 }}>❤️</Text>
-                  <Text style={{ fontSize: 15, fontWeight: "800", color: "#22C55E" }}>Connected with {codeSuccess}!</Text>
-                </View>
-              ) : !showCodeInput ? (
-                <View style={{ flexDirection: "row", gap: 10 }}>
-                  <Pressable
-                    style={{ flex: 1, borderRadius: 13, overflow: "hidden" }}
-                    onPress={() => Share.share({ message: `Join me on Us+! Use my invite code ${user?.inviteCode} to pair with me.` })}
-                  >
-                    <LinearGradient
-                      colors={[colors.primary, colors.purple]}
-                      start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-                      style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 13 }}
-                    >
-                      <Ionicons name="share-outline" size={15} color="#fff" />
-                      <Text style={{ fontSize: 14, fontWeight: "700", color: "#fff" }}>Share Code</Text>
-                    </LinearGradient>
-                  </Pressable>
-                  <Pressable
-                    style={{ flex: 1, borderRadius: 13, borderWidth: 1.5, borderColor: colors.primary + "50", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 13 }}
-                    onPress={() => setShowCodeInput(true)}
-                  >
-                    <Ionicons name="keypad-outline" size={15} color={colors.primary} />
-                    <Text style={{ fontSize: 14, fontWeight: "700", color: colors.primary }}>Enter Code</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                <View style={{ gap: 8 }}>
-                  <TextInput
-                    style={{
-                      borderRadius: 14, borderWidth: 1.5, paddingVertical: 13, paddingHorizontal: 16,
-                      fontSize: 26, fontWeight: "800", letterSpacing: 12, textAlign: "center",
-                      backgroundColor: colors.background, color: colors.foreground,
-                      borderColor: codeError ? "#EF444460" : colors.border + "60",
-                    }}
-                    placeholder="0000"
-                    placeholderTextColor={colors.mutedForeground + "60"}
-                    value={codeValue}
-                    onChangeText={t => {
-                      const d = t.replace(/\D/g, "").slice(0, 4);
-                      setCodeValue(d);
-                      setCodeError("");
-                      if (d.length === 4) triggerCodePair(d);
-                    }}
-                    keyboardType="number-pad"
-                    maxLength={4}
-                    editable={!codePairing}
-                    autoFocus
-                  />
-                  {codePairing && (
-                    <ActivityIndicator size="small" color={colors.primary} style={{ alignSelf: "center" }} />
-                  )}
-                  {!!codeError && (
-                    <Text style={{ fontSize: 12, color: "#EF4444", textAlign: "center" }}>{codeError}</Text>
-                  )}
-                  <Pressable onPress={() => { setShowCodeInput(false); setCodeValue(""); setCodeError(""); }}>
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground, textAlign: "center" }}>Cancel</Text>
-                  </Pressable>
-                </View>
-              )}
-
-              {!codeSuccess && !showCodeInput && user?.inviteCode && (
-                <Text style={{ fontSize: 11, color: colors.mutedForeground, textAlign: "center" }}>
-                  Your code: <Text style={{ fontWeight: "800", color: colors.foreground, letterSpacing: 3 }}>{user.inviteCode}</Text>
-                </Text>
-              )}
-            </View>
-          )}
-
           {/* ── Today's Priorities ── */}
           {/* Daily Check-In is a pulse-check, not a "journey" (no progress/
               day-count), so it stays its own simple row. Everything else is
@@ -2037,25 +2480,9 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
               Challenge / Fitness journey — see lib/activeJourneys.ts. */}
           <Animated.View style={slideIn(1)}>
           {(() => {
-            const checkInRows: { key: string; icon: string; title: string; status: string; onPress: () => void; badge?: "ready" }[] = [];
-
-            if (mode === "paired" && checkInEnabled) {
-              const bothCheckedIn = checkedInToday && partnerCheckedIn;
-              checkInRows.push({
-                key: "checkin",
-                icon: "heart-outline",
-                title: "Daily Check-In",
-                status: bothCheckedIn ? "You're both checked in."
-                  : checkedInToday ? "Waiting for your partner to check in…"
-                  : "Complete today's check-in",
-                onPress: () => bothCheckedIn ? router.push("/check-in-reflection" as any)
-                  : checkedInToday ? router.push("/check-in-answers" as any)
-                  : setShowCheckInModal(true),
-                badge: bothCheckedIn && !reflectionViewed ? "ready" : undefined,
-              });
-            }
-
-            if (checkInRows.length === 0 && activeJourneys.length === 0) return null;
+            // Cards are built + priority-ordered at component scope (orderedCards):
+            // same cards, same props, same components — only the ORDER is dynamic.
+            if (orderedCards.length === 0) return null;
 
             return (
               <View>
@@ -2065,43 +2492,35 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
                 {/* Apple Music album-row style: fixed square cards (~2.3
                     visible), native momentum scroll + snap, next card
                     partially cut off on the right to invite swiping. No
-                    dots/indicators — the peeking card is the only cue. */}
+                    dots/indicators — the peeking card is the only cue.
+
+                    A horizontal ScrollView's own frame auto-sizes to exactly
+                    its tallest child (the card), then clips anything outside
+                    that frame — including PriorityCard's top-right
+                    NotificationBadge, which intentionally pokes a few px
+                    above/past the card corner (offsetTop/offsetRight in
+                    components/ui.tsx) for the "floating over the corner"
+                    look. No ancestor here sets overflow:"hidden" explicitly;
+                    the ScrollView's implicit frame clip was the culprit. Fix:
+                    reserve PRIORITY_BADGE_HEADROOM of space above the
+                    content (paddingTop) so the badge has room to render, then
+                    pull the ScrollView itself up by the same amount
+                    (marginTop) so the card's own on-screen position — and
+                    the "TODAY'S PRIORITIES" label spacing above it — doesn't
+                    move at all. Same bleed/compensate technique already used
+                    for the horizontal edges just below (marginHorizontal
+                    -PRIORITY_OUTER_PAD + contentContainerStyle's matching
+                    paddingHorizontal). */}
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   decelerationRate="fast"
                   snapToInterval={PRIORITY_CARD_WIDTH + PRIORITY_CARD_GAP}
                   snapToAlignment="start"
-                  style={{ marginHorizontal: -PRIORITY_OUTER_PAD }}
-                  contentContainerStyle={{ paddingHorizontal: PRIORITY_OUTER_PAD, gap: PRIORITY_CARD_GAP }}
+                  style={{ marginHorizontal: -PRIORITY_OUTER_PAD, marginTop: -PRIORITY_BADGE_HEADROOM }}
+                  contentContainerStyle={{ paddingHorizontal: PRIORITY_OUTER_PAD, gap: PRIORITY_CARD_GAP, paddingTop: PRIORITY_BADGE_HEADROOM }}
                 >
-                  {checkInRows.map((row, i) => (
-                    <PriorityCard
-                      key={row.key}
-                      icon={row.icon}
-                      color={PRIORITY_ACCENT.pink}
-                      title={row.title}
-                      statusText={row.status}
-                      onPress={row.onPress}
-                      badge={row.badge}
-                      width={PRIORITY_CARD_WIDTH}
-                      height={PRIORITY_CARD_HEIGHT}
-                      S={S}
-                      index={i}
-                    />
-                  ))}
-                  {activeJourneys.map((journey, i) => (
-                    <ActiveJourneyCard
-                      key={journey.id}
-                      journey={journey}
-                      S={S}
-                      width={PRIORITY_CARD_WIDTH}
-                      height={PRIORITY_CARD_HEIGHT}
-                      onPress={() => openJourney(journey)}
-                      onLongPress={() => setJourneyActionTarget(journey)}
-                      index={checkInRows.length + i}
-                    />
-                  ))}
+                  {orderedCards.map((c, i) => c.render(i))}
                 </ScrollView>
               </View>
             );
@@ -2368,6 +2787,81 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
             </Pressable>
           </Pressable>
         </Pressable>
+      </Modal>
+
+      {/* ── Date Night Idea Modal — the daily personalized recommendation, with
+             Do This Date / Save for Later / Show Me Another. ── */}
+      <Modal visible={dateRecModalOpen} animationType="slide" transparent onRequestClose={() => setDateRecModalOpen(false)}>
+        <View style={S.modalOverlay}>
+          <View style={[S.modalSheet, { maxHeight: "82%" }]}>
+            <View style={S.modalHandle} />
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 14, gap: 10 }}>
+              <View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: PRIORITY_ACCENT.coral + "1F" }}>
+                <Ionicons name="heart" size={18} color={PRIORITY_ACCENT.coral} />
+              </View>
+              <Text style={[S.modalTitle, { marginBottom: 0, flex: 1 }]}>Date Night Idea</Text>
+              <Pressable onPress={() => setDateRecModalOpen(false)} style={S.goalBackBtn}>
+                <Ionicons name="close" size={18} color={colors.foreground} />
+              </Pressable>
+            </View>
+
+            {modalDateRec && (
+              <ScrollView showsVerticalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 4 }}>
+                <Text style={{ fontSize: 20, fontWeight: "800", color: colors.foreground, marginBottom: 10 }}>{modalDateRec.title}</Text>
+
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+                  {[
+                    { icon: "cash-outline", text: modalDateRec.cost },
+                    { icon: "time-outline", text: modalDateRec.time },
+                    { icon: modalDateRec.setting === "home" ? "home-outline" : "walk-outline", text: modalDateRec.setting === "home" ? "At Home" : "Going Out" },
+                  ].map(m => (
+                    <View key={m.text} style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.surface, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 9 }}>
+                      <Ionicons name={m.icon as any} size={13} color={colors.mutedForeground} />
+                      <Text style={{ fontSize: 12, fontWeight: "700", color: colors.mutedForeground }}>{m.text}</Text>
+                    </View>
+                  ))}
+                </View>
+
+                <Text style={{ fontSize: 15, lineHeight: 22, color: colors.foreground, marginBottom: 14 }}>{modalDateRec.description}</Text>
+
+                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 7, backgroundColor: PRIORITY_ACCENT.coral + "10", borderRadius: 12, padding: 12, marginBottom: 20 }}>
+                  <Ionicons name="sparkles" size={14} color={PRIORITY_ACCENT.coral} style={{ marginTop: 1 }} />
+                  <Text style={{ flex: 1, fontSize: 13, fontStyle: "italic", color: colors.foreground, lineHeight: 19 }}>{modalDateRec.why}</Text>
+                </View>
+
+                <Pressable
+                  onPress={async () => { await markRecommendationDone(modalDateRec.id); setDateRecModalOpen(false); }}
+                  style={{ borderRadius: 15, overflow: "hidden", marginBottom: 10 }}
+                >
+                  <LinearGradient colors={[colors.primary, colors.accent]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ paddingVertical: 15, alignItems: "center" }}>
+                    <Text style={{ fontSize: 15, fontWeight: "800", color: "#fff" }}>Do This Date</Text>
+                  </LinearGradient>
+                </Pressable>
+
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <Pressable
+                    onPress={() => { if (!isDateSaved(modalDateRec.id)) saveDateRecForLater(modalDateRec); }}
+                    style={{ flex: 1, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", paddingVertical: 13, borderRadius: 14, borderWidth: 1.5, borderColor: colors.border + "80" }}
+                  >
+                    <Ionicons name={isDateSaved(modalDateRec.id) ? "bookmark" : "bookmark-outline"} size={15} color={colors.foreground} />
+                    <Text style={{ fontSize: 13.5, fontWeight: "700", color: colors.foreground }}>{isDateSaved(modalDateRec.id) ? "Saved" : "Save for Later"}</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setDateRecIdx(i => i + 1)}
+                    style={{ flex: 1, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", paddingVertical: 13, borderRadius: 14, borderWidth: 1.5, borderColor: colors.border + "80" }}
+                  >
+                    <Ionicons name="shuffle-outline" size={15} color={colors.foreground} />
+                    <Text style={{ fontSize: 13.5, fontWeight: "700", color: colors.foreground }}>Show Me Another</Text>
+                  </Pressable>
+                </View>
+
+                <Pressable onPress={() => { dismissDateNight(); setDateRecModalOpen(false); }} hitSlop={8} style={{ alignSelf: "center", paddingVertical: 12, paddingHorizontal: 16, marginTop: 4 }}>
+                  <Text style={{ fontSize: 13.5, fontWeight: "600", color: colors.mutedForeground }}>Not tonight</Text>
+                </Pressable>
+              </ScrollView>
+            )}
+          </View>
+        </View>
       </Modal>
 
       {/* ── Partner Notes Modal ── */}
@@ -2674,7 +3168,7 @@ function SavedMealsSection({ onBack }: { onBack: () => void }) {
       <ScrollView
         style={{ flex: 1, backgroundColor: colors.background }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 104 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + NAV_CLEARANCE }}
       >
         <View style={[S.msHeader, { paddingTop: insets.top + 16 }]}>
           <Pressable onPress={onBack} style={S.msBackBtn}>
@@ -2798,13 +3292,13 @@ function SavedMealsSection({ onBack }: { onBack: () => void }) {
 
 const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   // ── Home ──
-  header: { flexDirection: "row", alignItems: "flex-start", justifyContent: "flex-end", paddingHorizontal: 24, paddingBottom: 6 },
+  header: { flexDirection: "row", alignItems: "flex-start", justifyContent: "flex-end", paddingHorizontal: HomeLayout.pagePadding, paddingBottom: 6 },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 12 },
   avatarStack: { flexDirection: "row", alignItems: "center" },
   avatarInitial: { width: 40, height: 40, borderRadius: 20, borderWidth: 2, borderColor: c.background, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   avatarLetter: { fontSize: 16, fontWeight: "800", color: "#fff" },
   bellBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: c.card, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 3 },
-  content: { paddingHorizontal: 24, gap: 28 },
+  content: { paddingHorizontal: HomeLayout.pagePadding, gap: HomeLayout.sectionGap },
   connectBanner: { borderRadius: 18, borderWidth: 1, overflow: "hidden" },
   connectBannerGrad: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16 },
   connectBannerTitle: { fontSize: 14, fontWeight: "800" },
@@ -2864,14 +3358,44 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
     justifyContent: "space-between",
     borderWidth: c.homeCardBorderWidth, borderColor: c.homeCardBorderSoft,
     shadowColor: c.homeCardShadow, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.06, shadowRadius: 10, elevation: 3,
+    // Explicit (not just the default) so the card's own rounded corners
+    // never clip the top-right NotificationBadge, which deliberately pokes
+    // past the corner — see the ScrollView ancestor's comment further down
+    // for the actual clipper this bug turned out to be.
+    overflow: "visible",
   },
   priorityIconTile: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center" },
+  // Floating completion badge — solid green circle + white check, bottom-right,
+  // inset from the corner, soft elevation shadow. Clean/minimal, no border/glow.
+  // Bottom content: a full-width, up-to-two-line title stacked over a status
+  // row. Only the status row is a flex row (status text + reserved badge slot),
+  // so the badge never steals width from the title — the title can use the whole
+  // card and wrap to two lines before truncating. alignItems flex-end keeps the
+  // badge bottom-aligned with the status text; the 8px gap is its clearance.
+  priorityBottomBlock:   {},
+  priorityStatusRow:     { flexDirection: "row", alignItems: "flex-end", gap: 8, marginTop: 3 },
+  priorityBadgeSlot:     { width: 22, height: 22, alignItems: "center", justifyContent: "center" },
+  // In-flow completion badge (no longer absolutely positioned). Slightly reduced
+  // (22 vs 24) so it sits comfortably inside the reserved slot with consistent
+  // insets from the card's padded edges. Same size/position on every card.
+  priorityDoneBadge: {
+    width: 22, height: 22, borderRadius: 11,
+    backgroundColor: "#22C55E",
+    alignItems: "center", justifyContent: "center",
+    shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.2, shadowRadius: 4, elevation: 3,
+  },
   // Bigger/bolder title vs. a smaller, lighter-weight, dimmer subtitle —
   // more size AND weight AND opacity contrast between the two than before,
   // matching Apple's typographic hierarchy (a clearly primary label over a
   // clearly secondary caption, not two similar-weight lines).
-  priorityTitle:    { fontSize: 16, fontWeight: "800", color: c.homeCardText, letterSpacing: -0.2 },
-  prioritySubtitle: { fontSize: 10, fontWeight: "400", color: c.homeCardSubtitle, marginTop: 2, lineHeight: 12.5 },
+  // minHeight reserves exactly two lines (2 × lineHeight) so the title box is the
+  // same height whether the title wraps to one line or two — this is what keeps
+  // the title top and the status line aligned across every priority card. A
+  // one-line title simply leaves its reserved second line empty.
+  priorityTitle:    { fontSize: 16, fontWeight: "800", color: c.homeCardText, letterSpacing: -0.2, lineHeight: 19, minHeight: 38 },
+  // flex:1 lets the status fill the width left of the badge slot; minWidth:0 lets
+  // it ellipsize rather than push the badge out.
+  prioritySubtitle: { flex: 1, minWidth: 0, fontSize: 10, fontWeight: "400", color: c.homeCardSubtitle, lineHeight: 12.5 },
 
   // ── Weekly mini-bars on score card ──
   weeklyRow: { flexDirection: "row", gap: 4, marginTop: 16, height: 32 },
@@ -3045,13 +3569,13 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   // so the photos stand out from the background without reading as a hard,
   // "elevated card" drop-shadow.
   avatarRowShadow: { borderRadius: 50, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.12, shadowRadius: 14, elevation: 4 },
-  // ~9% larger than before (92 → 100) and a touch thicker border (3 → 4px).
-  avatarRowRing:   { width: 100, height: 100, borderRadius: 50, borderWidth: 4, overflow: "hidden", backgroundColor: c.card },
+  // Clean, timeless frame: a thin WHITE border (no colored/status ring) over the
+  // soft shadow above. Photo size unchanged (100). Completion is communicated by
+  // the Hero text, not by the border color.
+  avatarRowRing:   { width: 100, height: 100, borderRadius: 50, borderWidth: 3, borderColor: "#FFFFFF", overflow: "hidden", backgroundColor: c.card },
   avatarRowBadge:  { position: "absolute", top: -2, right: -2, width: 17, height: 17, borderRadius: 9, backgroundColor: "#EF4444", borderWidth: 2 },
   // ── Relationship Pulse Card ──
   // ── Relationship Snapshot Card ──
-  rsCard: { backgroundColor: c.card, borderRadius: 20, padding: 14, gap: 10, shadowColor: c.primary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.06, shadowRadius: 12, elevation: 3, borderWidth: 1, borderColor: c.primary + "18" },
-  rsHeaderTitle: { fontSize: 14, fontWeight: "800", color: c.foreground },
   // ── Household Balance Card ──
   hbCard: { backgroundColor: c.card, borderRadius: 18, padding: 14, gap: 10, shadowColor: "#22C55E", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.06, shadowRadius: 12, elevation: 2, borderWidth: 1, borderColor: "#22C55E18" },
   hbHeader: { flexDirection: "row", alignItems: "center", gap: 10 },

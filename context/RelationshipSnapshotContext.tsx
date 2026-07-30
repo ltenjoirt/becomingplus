@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { doc, onSnapshot, setDoc } from "firebase/firestore";
+import { doc, onSnapshot, setDoc } from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 

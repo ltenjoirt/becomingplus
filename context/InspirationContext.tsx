@@ -12,12 +12,25 @@ import {
   markRead, saveReaction, saveInspiration, markShared, getSoloInspiration,
   refreshTodayInspiration, refreshSoloInspiration,
 } from "../lib/inspirationService";
-import { useLocalDateKey } from "../lib/dailyCycle";
+import { useLocalDateKey, localDateKey } from "../lib/dailyCycle";
 
 export type { InspirationReaction };
 
-const CACHE_KEY = "usplus_inspiration_cache_v1";
-const SOLO_REFRESH_KEY = "usplus_inspiration_solo_refresh_v1";
+// Cache keys are PER-DAY: the app date is appended so a simulated (or real) new
+// day never reuses the previous day's cached prompt, and moving back to an
+// earlier day restores that day's entry. e.g. usplus_inspiration_cache_v1_2026-07-30
+const CACHE_PREFIX = "usplus_inspiration_cache_v1";
+const SOLO_REFRESH_PREFIX = "usplus_inspiration_solo_refresh_v1";
+const cacheKeyFor = (dateKey: string) => `${CACHE_PREFIX}_${dateKey}`;
+const soloKeyFor  = (dateKey: string) => `${SOLO_REFRESH_PREFIX}_${dateKey}`;
+
+// Dev-only trace of the daily-key/prompt-source flow. Never logs user content.
+function dlog(msg: string, extra?: Record<string, unknown>) {
+  if (!__DEV__) return;
+  // Real device date vs. the app (possibly time-travelled) date, plus context.
+  const realKey = localDateKey(new Date());
+  console.log(`[Inspiration] ${msg}`, JSON.stringify({ realDate: realKey, ...extra }));
+}
 
 type Ctx = {
   item:            InspirationItem | null;
@@ -61,10 +74,18 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
   const [loading, setLoading] = useState(true);
   const unsubRef              = useRef<(() => void) | null>(null);
   const readMarked            = useRef(false);
-  // Live local-date key — flips exactly at local midnight even if the app
-  // has been open since yesterday, which re-runs both effects below and
-  // pulls in tomorrow's content without needing a force-quit.
+  // Live APP-date key — flips at local midnight AND immediately when dev
+  // time-travel changes the simulated day (useLocalDateKey subscribes to the
+  // Dev Clock), re-running both effects below to pull in that day's content.
   const dateKey = useLocalDateKey();
+  const prevKeyRef = useRef<string | null>(null);
+
+  // Trace every day-key transition (dev only) so a simulated day change is
+  // visible: previous key → new key, with the real device date for contrast.
+  useEffect(() => {
+    dlog("dayKey changed", { previousKey: prevKeyRef.current, newKey: dateKey, mode });
+    prevKeyRef.current = dateKey;
+  }, [dateKey, mode]);
 
   // ── Paired mode: Firestore-backed shared document ──────────────────────────
   useEffect(() => {
@@ -73,9 +94,11 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
     setLoading(true);
 
     (async () => {
-      // Try local cache while network request is in-flight
+      // Try local cache while network request is in-flight. The cache key
+      // includes dateKey, so a different (simulated) day can never hit the
+      // previous day's entry.
       try {
-        const raw = await AsyncStorage.getItem(CACHE_KEY);
+        const raw = await AsyncStorage.getItem(cacheKeyFor(dateKey));
         if (raw) {
           const cached = JSON.parse(raw) as { date: string; record: InspirationRecord };
           if (cached.date === dateKey) {
@@ -88,6 +111,7 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
             });
             setRecord(cached.record);
             setLoading(false);
+            dlog("paired: painted from CACHE", { appDate: dateKey, source: "cache" });
           }
         }
       } catch {}
@@ -103,9 +127,10 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
         console.warn("[Inspiration] ensureTodayInspiration failed, showing local fallback:", err);
         setItem(getSoloInspiration(faithCouple, user?.priorities ?? []));
         setLoading(false);
+        dlog("paired: LOCAL fallback (ensure failed)", { appDate: dateKey, source: "local" });
       }
 
-      // Real-time listener
+      // Real-time listener (keyed to the app-date doc via the service layer).
       unsubRef.current = listenToTodayInspiration(coupleId, rec => {
         if (!rec) return; // keep whatever fallback/cache is already showing
         setRecord(rec);
@@ -117,8 +142,9 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
           question:    rec.question,
         });
         setLoading(false);
-        // Persist to local cache
-        AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ date: dateKey, record: rec })).catch(() => {});
+        dlog("paired: loaded from FIRESTORE", { appDate: dateKey, source: "firestore" });
+        // Persist to this day's local cache entry.
+        AsyncStorage.setItem(cacheKeyFor(dateKey), JSON.stringify({ date: dateKey, record: rec })).catch(() => {});
       });
     })();
 
@@ -132,20 +158,25 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
     if (mode === "paired") return;
     (async () => {
       try {
-        const raw = await AsyncStorage.getItem(SOLO_REFRESH_KEY);
+        const raw = await AsyncStorage.getItem(soloKeyFor(dateKey));
         if (raw) {
           const cached = JSON.parse(raw) as { date: string; used: boolean; item?: InspirationItem };
           if (cached.date === dateKey && cached.used && cached.item) {
             setItem(cached.item);
             setSoloRefreshUsed(true);
             setLoading(false);
+            dlog("solo: restored manual-refresh from CACHE", { appDate: dateKey, source: "cache" });
             return;
           }
         }
       } catch {}
       setSoloRefreshUsed(false);
+      // Deterministic per-day selection (localDayIndex is app-date based), so
+      // the same simulated day always yields the same prompt — no re-roll on
+      // re-render (requirement: stable per day unless manually refreshed).
       setItem(getSoloInspiration(faithCouple, user?.priorities ?? []));
       setLoading(false);
+      dlog("solo: generated deterministically (LOCAL)", { appDate: dateKey, source: "local" });
     })();
   }, [mode, faithCouple, dateKey]);
 
@@ -212,7 +243,7 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
     const next = refreshSoloInspiration(faithCouple, user?.priorities ?? [], item.type);
     setItem(next);
     setSoloRefreshUsed(true);
-    AsyncStorage.setItem(SOLO_REFRESH_KEY, JSON.stringify({ date: dateKey, used: true, item: next })).catch(() => {});
+    AsyncStorage.setItem(soloKeyFor(dateKey), JSON.stringify({ date: dateKey, used: true, item: next })).catch(() => {});
     return true;
   };
 

@@ -10,6 +10,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useUser } from "../context/UserContext";
 import { useChallenges } from "../context/ChallengesContext";
 import { GratitudeHistoryModal } from "../components/GratitudeHistoryModal";
+import { gratitudeDayKey } from "../lib/gratitudeDay";
 
 // Gratitude Journey's dedicated screen — deliberately NOT the generic Grow
 // Together dashboard (no hero/ring/streak/XP chrome). Less dashboard, more
@@ -18,12 +19,11 @@ import { GratitudeHistoryModal } from "../components/GratitudeHistoryModal";
 // write (my entry locks in immediately but stays hidden from my partner,
 // and theirs from me, until we've both written today's).
 
-function todayStr() {
-  return new Date().toISOString().split("T")[0];
-}
-
 export default function GratitudeJourneyScreen() {
-  const { challengeId } = useLocalSearchParams<{ challengeId: string }>();
+  const { challengeId, firstJourney } = useLocalSearchParams<{ challengeId: string; firstJourney?: string }>();
+  // First Journey mode is passed ONLY via this explicit route param — never
+  // inferred from global state — so normal gratitude behavior is untouched.
+  const isFirstJourney = firstJourney === "true";
   const router  = useRouter();
   const insets  = useSafeAreaInsets();
   const { colors } = useTheme();
@@ -34,6 +34,14 @@ export default function GratitudeJourneyScreen() {
   const [draft, setDraft]         = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [navigating, setNavigating] = useState(false);
+
+  React.useEffect(() => {
+    if (__DEV__ && isFirstJourney) {
+      console.log("[FirstJourney] gratitude mode detected");
+      console.log("[FirstJourney] Previous Entries hidden");
+    }
+  }, [isFirstJourney]);
 
   const challenge = [...activeChallenges, ...completedChallenges].find(c => c.id === challengeId);
 
@@ -42,7 +50,7 @@ export default function GratitudeJourneyScreen() {
       <View style={[S.screen, { backgroundColor: colors.background, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }]}>
         <Ionicons name="sunny-outline" size={40} color={colors.mutedForeground} />
         <Text style={{ fontSize: 16, fontWeight: "700", color: colors.foreground, textAlign: "center" }}>No active Gratitude Journey</Text>
-        <Pressable onPress={() => router.back()} style={{ marginTop: 8 }}>
+        <Pressable onPress={() => (isFirstJourney ? router.replace("/(tabs)/" as any) : router.back())} style={{ marginTop: 8 }}>
           <Text style={{ fontSize: 14, fontWeight: "700", color: colors.primary }}>Go Back</Text>
         </Pressable>
       </View>
@@ -52,7 +60,7 @@ export default function GratitudeJourneyScreen() {
   const isP1        = user?.inviteCode === challenge.createdBy;
   const partnerName = partner?.name ?? "your partner";
   const hasPartner   = !!partner;
-  const today        = todayStr();
+  const today        = gratitudeDayKey();
   const todayEntry   = challenge.gratitudeEntries?.[today] ?? {};
   const myEntry      = isP1 ? todayEntry.p1 : todayEntry.p2;
   const partnerEntry = isP1 ? todayEntry.p2 : todayEntry.p1;
@@ -60,19 +68,47 @@ export default function GratitudeJourneyScreen() {
   const day          = Math.min((challenge.sharedProgress ?? 0) + (myEntry ? 0 : 1), challenge.total);
 
   const handleSubmit = async () => {
-    if (!draft.trim() || submitting) return;
+    if (!draft.trim() || submitting) return;   // prevents duplicate submissions
     setSubmitting(true);
+    if (__DEV__) console.log("[FirstJourney] gratitude save started");
     await submitGratitudeEntry(challenge.id, draft.trim());
-    setDraft("");
+    if (__DEV__) console.log("[FirstJourney] gratitude save succeeded");
+    // In First Journey mode, keep the typed response until the saved entry is
+    // reflected back (the myEntry branch takes over) so a failed write leaves
+    // it intact for retry; normal mode clears optimistically as before.
+    if (!isFirstJourney) setDraft("");
     setSubmitting(false);
+  };
+
+  // First Journey ONLY: gratitude was entered via router.replace, so there is
+  // no back entry — navigate EXPLICITLY to the devotional (never router.back()).
+  // router.replace() so the back gesture can't return to the completed step.
+  const handleContinueToDevotional = () => {
+    if (navigating) return;                    // prevents duplicate navigation from multiple taps
+    if (__DEV__) console.log("[FirstJourney] Continue button pressed");
+    setNavigating(true);
+    const devotionalRoute = "/devotional";     // verified existing route (app/devotional.tsx)
+    if (__DEV__) console.log("[FirstJourney] devotional route selected:", devotionalRoute);
+    try {
+      router.replace({ pathname: devotionalRoute, params: { firstJourney: "true" } } as any);
+      if (__DEV__) console.log("[FirstJourney] devotional navigation completed");
+    } catch (e) {
+      if (__DEV__) console.warn("[FirstJourney] caught navigation error:", e);
+      setNavigating(false);                    // allow retry if navigation threw
+    }
   };
 
   return (
     <View style={[S.screen, { backgroundColor: colors.background }]}>
       <View style={[S.header, { paddingTop: insets.top + 10 }]}>
-        <Pressable onPress={() => router.back()} hitSlop={12} style={S.navBtn}>
-          <Ionicons name="arrow-back" size={22} color={colors.foreground} />
-        </Pressable>
+        {isFirstJourney ? (
+          // Guided flow — no back destination; keep the header balanced.
+          <View style={S.navBtn} />
+        ) : (
+          <Pressable onPress={() => router.back()} hitSlop={12} style={S.navBtn}>
+            <Ionicons name="arrow-back" size={22} color={colors.foreground} />
+          </Pressable>
+        )}
         <View style={{ alignItems: "center" }}>
           <Text style={[S.headerTitle, { color: colors.foreground }]}>Gratitude Journey</Text>
           <Text style={[S.headerSub, { color: colors.mutedForeground }]}>Day {day} of {challenge.total}</Text>
@@ -84,6 +120,17 @@ export default function GratitudeJourneyScreen() {
         <ScrollView contentContainerStyle={S.body} keyboardShouldPersistTaps="handled">
           {!myEntry ? (
             <>
+              {/* Partner submitted first — show their completion (never their
+                  words: the blind-reveal still requires my entry) and prompt me
+                  to add mine. Replaces the old generic waiting state for B. */}
+              {hasPartner && !!partnerEntry && (
+                <View style={[S.partnerStatusRow, { backgroundColor: colors.primary + "0F", borderColor: colors.primary + "2A" }]}>
+                  <Ionicons name="checkmark-circle" size={16} color="#22C55E" />
+                  <Text style={[S.partnerStatusText, { color: colors.foreground }]}>
+                    {partnerName} added today's gratitude. Add yours to reveal both.
+                  </Text>
+                </View>
+              )}
               <TextInput
                 style={[S.journalBox, { backgroundColor: colors.card, borderColor: colors.border + "50", color: colors.foreground }]}
                 value={draft}
@@ -129,25 +176,48 @@ export default function GratitudeJourneyScreen() {
                   </View>
                 )
               )}
+
+              {/* First Journey ONLY: explicit forward navigation to the
+                  devotional — the screen stays usable and this stays enabled
+                  after a successful save (no lock, no router.back()). */}
+              {isFirstJourney && (
+                <Pressable
+                  disabled={navigating}
+                  onPress={handleContinueToDevotional}
+                  style={{ borderRadius: 18, overflow: "hidden", marginTop: 22, opacity: navigating ? 0.7 : 1 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Continue to Today's Journey"
+                >
+                  <LinearGradient colors={[colors.primary, colors.purple]} style={S.submitBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+                    <Text style={S.submitBtnText}>Continue to Today's Journey</Text>
+                  </LinearGradient>
+                </Pressable>
+              )}
             </>
           )}
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <Pressable onPress={() => setShowHistory(true)} style={S.historyLink}>
-        <Ionicons name="time-outline" size={14} color={colors.mutedForeground} />
-        <Text style={[S.historyLinkText, { color: colors.mutedForeground }]}>Previous Entries</Text>
-      </Pressable>
+      {/* Previous Entries — hidden during First Journey (no history to review on
+          the very first guided day). Normal mode keeps it exactly as before. */}
+      {!isFirstJourney && (
+        <>
+          <Pressable onPress={() => setShowHistory(true)} style={S.historyLink}>
+            <Ionicons name="time-outline" size={14} color={colors.mutedForeground} />
+            <Text style={[S.historyLinkText, { color: colors.mutedForeground }]}>Previous Entries</Text>
+          </Pressable>
 
-      <GratitudeHistoryModal
-        visible={showHistory}
-        colors={colors}
-        challenge={challenge}
-        isP1={isP1}
-        partnerName={partnerName}
-        hasPartner={hasPartner}
-        onClose={() => setShowHistory(false)}
-      />
+          <GratitudeHistoryModal
+            visible={showHistory}
+            colors={colors}
+            challenge={challenge}
+            isP1={isP1}
+            partnerName={partnerName}
+            hasPartner={hasPartner}
+            onClose={() => setShowHistory(false)}
+          />
+        </>
+      )}
     </View>
   );
 }
@@ -174,6 +244,9 @@ const makeStyles = (c: ReturnType<typeof useTheme>["colors"]) => StyleSheet.crea
 
   waitingRow: { flexDirection: "row", alignItems: "center", gap: 8, justifyContent: "center", borderWidth: 1, borderRadius: 14, paddingVertical: 14, marginTop: 14 },
   waitingText: { fontSize: 13.5, fontWeight: "600" },
+
+  partnerStatusRow: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14, marginBottom: 16 },
+  partnerStatusText: { flex: 1, fontSize: 13.5, fontWeight: "600", lineHeight: 19 },
 
   historyLink: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 18 },
   historyLinkText: { fontSize: 13, fontWeight: "700" },

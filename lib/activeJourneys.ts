@@ -3,6 +3,7 @@ import type { Challenge } from "../context/ChallengesContext";
 import type { FitnessProfile, WorkoutDay } from "../context/FitnessContext";
 import type { DevotionalProgress } from "../context/DevotionalContext";
 import { GROW_ACTIVITY_META, GROW_ACTIVITY_CATEGORY, getCategoryColor } from "./growTogetherCategories";
+import { gratitudeDayKey } from "./gratitudeDay";
 
 // Fixed accent palette for Today's Priorities cards (Home screen) — these
 // are the icon-tile accent colors ONLY (never a card background fill; see
@@ -206,7 +207,7 @@ type ChallengeAdapterCtx = {
   partnerName:  string;
   hasPartner:   boolean;
   colors:       { primary: string; purple: string; gold: string };
-  devotional:   { myProgress: DevotionalProgress; bothComplete: boolean } | null;
+  devotional:   { myProgress: DevotionalProgress; bothComplete: boolean; myComplete: boolean } | null;
 };
 
 export function challengeToActiveJourney(c: Challenge, ctx: ChallengeAdapterCtx): ActiveJourney | null {
@@ -222,7 +223,6 @@ export function challengeToActiveJourney(c: Challenge, ctx: ChallengeAdapterCtx)
   const shared   = c.sharedProgress ?? 0;
   const progress = Math.min(Math.round((shared / total) * 100), 100);
   const isP1     = ctx.myInviteCode === c.createdBy;
-  const today    = TODAY();
 
   let state: ActiveJourneyState = shared === 0 ? "ready" : "in_progress";
   let statusText = "";
@@ -230,23 +230,36 @@ export function challengeToActiveJourney(c: Challenge, ctx: ChallengeAdapterCtx)
   let waitingOnPartner = false;
 
   if (growActivity === "devotional" && ctx.devotional) {
-    // Reading today's devotional never depends on the other partner acting
-    // first, so this only ever shows plan progress — no "waiting for
-    // partner" status, no completion message, just a short reading prompt
-    // (no raw day-count — that's still tracked via `shared`/`dueToday` for
-    // sorting, just not surfaced as card copy).
-    const done      = Object.values(ctx.devotional.myProgress).filter(Boolean).length;
-    const doneTotal = Object.values(ctx.devotional.myProgress).length;
-    statusText = shared > 0 ? "Continue today's reading." : "Start today's reading.";
-    dueToday = done < doneTotal;
+    // Couple completion follows the devotional's own source of truth
+    // (bothComplete = both partners finished all sections for the current
+    // length; solo = I finished). Once that's met the card shows completed and
+    // the priority engine sorts it behind unfinished cards. If I've finished my
+    // side but my partner hasn't, surface a partner-aware waiting state instead.
+    const dv = ctx.devotional;
+    if (dv.bothComplete) {
+      state = "completed_today";
+      statusText = ctx.hasPartner ? "You completed today's devotional together." : "Today's devotional complete.";
+    } else if (dv.myComplete && ctx.hasPartner) {
+      state = "waiting_on_partner"; waitingOnPartner = true;
+      statusText = `Waiting on ${ctx.partnerName}`;
+    } else {
+      statusText = shared > 0 ? "Continue today's reading." : "Start today's reading.";
+      dueToday = true;
+    }
   } else if (growActivity === "gratitude") {
-    const entry  = c.gratitudeEntries?.[today];
+    const entry  = c.gratitudeEntries?.[gratitudeDayKey()];   // shared local-date key
     const mine   = isP1 ? entry?.p1 : entry?.p2;
     const theirs = isP1 ? entry?.p2 : entry?.p1;
     if (mine && (theirs || !ctx.hasPartner)) {
       state = "completed_today"; statusText = "Completed Today";
     } else if (mine && !theirs) {
       state = "waiting_on_partner"; waitingOnPartner = true; statusText = `Waiting on ${ctx.partnerName}`;
+    } else if (!mine && theirs && ctx.hasPartner) {
+      // Partner submitted first — surface a partner-specific action state so B's
+      // Home card updates the moment the shared challenge doc syncs. Stays
+      // dueToday so it sorts to the front. Never reveals the entry text.
+      statusText = `${ctx.partnerName} added today's gratitude. Your turn.`;
+      dueToday = true;
     } else {
       statusText = "Add today's gratitude.";
       dueToday = true;
@@ -389,7 +402,7 @@ export type BuildActiveJourneysInput = {
   partnerName:  string;
   hasPartner:   boolean;
   colors:       { primary: string; purple: string; gold: string };
-  devotional:   { myProgress: DevotionalProgress; bothComplete: boolean } | null;
+  devotional:   { myProgress: DevotionalProgress; bothComplete: boolean; myComplete: boolean } | null;
   fitness:      FitnessAdapterInput | null;
 };
 

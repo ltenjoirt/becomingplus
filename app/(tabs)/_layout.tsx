@@ -2,7 +2,17 @@ import { useRef, useEffect } from "react";
 import { View, Animated } from "react-native";
 import { Tabs, useRouter, usePathname } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { CustomTabBar } from "../../components/CustomTabBar";
+import { BottomTabBar } from "../../components/BottomTabBar";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Bottom tabs — a floating glass capsule tab bar with equal, drift-proof slots.
+//
+// Appearance, the five equal slots, the slot-contained active pill, badges,
+// spacing, and safe-area handling all live in components/BottomTabBar (a custom
+// tab bar rendered ONCE here). This layout just registers the routes (order
+// matters), keeps the last-tab memory and the tab-change opacity flash, and
+// hands rendering to BottomTabBar. Routes and navigation behavior are unchanged.
+// ─────────────────────────────────────────────────────────────────────────────
 
 const TAB_ROUTES = ["index", "goals", "challenges", "workload", "us"] as const;
 type TabRoute = typeof TAB_ROUTES[number];
@@ -26,7 +36,7 @@ export default function TabsLayout() {
   const router   = useRouter();
   const pathname = usePathname();
 
-  // Subtle opacity flash on every tab change
+  // Subtle opacity flash on every tab change (unchanged behavior)
   const contentOp   = useRef(new Animated.Value(1)).current;
   const firstMount  = useRef(true);
   useEffect(() => {
@@ -37,12 +47,12 @@ export default function TabsLayout() {
     ]).start();
   }, [pathname]);
 
-  // Persist last tab across app restarts
+  // Persist last tab across app restarts (unchanged)
   useEffect(() => {
     AsyncStorage.setItem(TAB_MEMORY_KEY, pathname).catch(() => {});
   }, [pathname]);
 
-  // Restore last tab on first mount (only if different from default)
+  // Restore last tab on first mount, only if different from default (unchanged)
   useEffect(() => {
     AsyncStorage.getItem(TAB_MEMORY_KEY).then(saved => {
       if (!saved) return;
@@ -57,7 +67,7 @@ export default function TabsLayout() {
     <View style={{ flex: 1 }}>
       <Animated.View style={{ flex: 1, opacity: contentOp }}>
         <Tabs
-          tabBar={(props) => <CustomTabBar {...props} />}
+          tabBar={(props) => <BottomTabBar {...props} />}
           screenOptions={{ headerShown: false }}
         >
           <Tabs.Screen name="index" />

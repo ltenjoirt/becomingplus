@@ -358,10 +358,10 @@ function ChallengeContent({ challenge: c, myName, partnerName, colors, onClose, 
         <View style={[S.card, { gap: 14 }]}>
           <Text style={[S.sectionLabel, { color: colors.mutedForeground }]}>TODAY'S STATUS</Text>
           {[
-            { name: myName,      logged: p1Today, color: P1_COLOR },
-            { name: partnerName, logged: p2Today, color: P2_COLOR },
-          ].map(({ name, logged, color }) => (
-            <View key={name} style={S.todayRow}>
+            { id: "me",      name: myName,      logged: p1Today, color: P1_COLOR },
+            { id: "partner", name: partnerName, logged: p2Today, color: P2_COLOR },
+          ].map(({ id, name, logged, color }) => (
+            <View key={id} style={S.todayRow}>
               <View style={[S.todayAvatar, { backgroundColor: color }]}>
                 <Text style={S.todayAvatarTxt}>{name.charAt(0).toUpperCase()}</Text>
               </View>

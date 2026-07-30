@@ -13,10 +13,10 @@ const DARK_MODE_ENABLED = true;
 export type FullThemeColors = ThemeColors & SemanticTokens;
 
 type ThemeContextType = {
-  themeId:    ThemeId;
+  themeId:    ThemeId;            // always "usplus" now — one official theme
   darkMode:   boolean;
   colors:     FullThemeColors;
-  setThemeId: (id: ThemeId) => void;
+  setThemeId: (id: ThemeId) => void; // retained no-op for API compatibility
   setDarkMode:(dark: boolean) => void;
 };
 
@@ -33,48 +33,49 @@ const ThemeContext = createContext<ThemeContextType>({
   setDarkMode: () => {},
 });
 
+// Only the Light/Dark preference is persisted now. The old value stored
+// { id, dark } — we read it for backward compatibility, ignore any `id`
+// (auto-migrating every alternate theme back to Us+ Classic), and keep `dark`.
 const STORAGE_KEY = "usplus_theme_v1";
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [themeId,  setThemeIdState]  = useState<ThemeId>("usplus");
   const [darkMode, setDarkModeState] = useState(false);
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY).then(val => {
       if (!val) return;
       try {
-        const { id, dark } = JSON.parse(val);
-        if (id) setThemeIdState(id as ThemeId);
-        if (DARK_MODE_ENABLED && dark !== undefined) setDarkModeState(dark);
+        const saved = JSON.parse(val);
+        // Preserve the user's existing Light/Dark choice; drop any theme id.
+        if (DARK_MODE_ENABLED && saved?.dark !== undefined) setDarkModeState(!!saved.dark);
       } catch {}
     });
   }, []);
 
-  const persist = (id: ThemeId, dark: boolean) => {
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ id, dark }));
+  const persist = (dark: boolean) => {
+    // Store Us+ Classic explicitly so any older reader still resolves a valid id.
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ id: "usplus", dark }));
   };
 
-  const setThemeId = (id: ThemeId) => {
-    setThemeIdState(id);
-    persist(id, darkMode);
-  };
+  // Us+ has one official theme; selecting a theme is a no-op (kept so existing
+  // callers — e.g. onboarding — don't break).
+  const setThemeId = (_id: ThemeId) => {};
 
   const setDarkMode = (dark: boolean) => {
     if (!DARK_MODE_ENABLED) return;
     setDarkModeState(dark);
-    persist(themeId, dark);
+    persist(dark);
   };
 
   const effectiveDark = DARK_MODE_ENABLED && darkMode;
 
   const colors = useMemo<FullThemeColors>(() => {
-    const t    = themes[themeId] ?? themes.usplus;
-    const base = effectiveDark ? t.dark : t.light;
+    const base = effectiveDark ? themes.usplus.dark : themes.usplus.light;
     return { ...base, ...deriveSemanticTokens(base, effectiveDark) };
-  }, [themeId, effectiveDark]);
+  }, [effectiveDark]);
 
   return (
-    <ThemeContext.Provider value={{ themeId, darkMode: effectiveDark, colors, setThemeId, setDarkMode }}>
+    <ThemeContext.Provider value={{ themeId: "usplus", darkMode: effectiveDark, colors, setThemeId, setDarkMode }}>
       {children}
     </ThemeContext.Provider>
   );

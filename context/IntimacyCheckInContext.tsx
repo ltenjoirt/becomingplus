@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import {
   doc, setDoc, updateDoc, getDoc, onSnapshot,
   type Unsubscribe,
-} from "firebase/firestore";
+} from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 

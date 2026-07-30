@@ -2,10 +2,12 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import {
   collection, query, where, onSnapshot, getDocs,
   addDoc, updateDoc, deleteDoc, doc,
-} from "firebase/firestore";
-import type { Unsubscribe } from "firebase/firestore";
+} from "../lib/trackedListeners";
+import type { Unsubscribe } from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
+import { sendConnectionPush } from "../lib/pairingService";
+import { gratitudeDayKey } from "../lib/gratitudeDay";
 
 export type ChallengeCategory = "Fitness" | "Nutrition" | "Chores" | "Devotionals" | "Reading" | "Custom";
 export type VerificationStatus = "not_required" | "self_confirmed";
@@ -669,9 +671,15 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
     const challenge = challenges.find(c => c.id === id);
     if (!challenge || challenge.status !== "active") return;
     const isP1  = user?.inviteCode === challenge.createdBy;
-    const today = new Date().toISOString().split("T")[0];
+    const today = gratitudeDayKey();   // one local-date key shared by both partners
     const entries: Record<string, { p1?: string; p2?: string }> = { ...(challenge.gratitudeEntries ?? {}) };
     const todayEntry = { ...(entries[today] ?? {}) };
+    // Snapshot BOTH slots BEFORE writing mine — used to fire the partner nudge
+    // exactly once (on my first submission) and only while it is genuinely
+    // "their turn" (they haven't gone yet). A network retry re-runs with mine
+    // already set, so `mineWasSet` is true and no duplicate push is sent.
+    const mineWasSet    = !!(isP1 ? todayEntry.p1 : todayEntry.p2);
+    const partnerWasSet = !!(isP1 ? todayEntry.p2 : todayEntry.p1);
     todayEntry[isP1 ? "p1" : "p2"] = text;
     entries[today] = todayEntry;
 
@@ -693,6 +701,23 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
       }
     }
     await updateDoc(doc(db, "challenges", id), updates).catch(() => {});
+
+    // Cross-device OS push so the partner is nudged even when their app is
+    // backgrounded or closed (the in-app center entry is created separately on
+    // THEIR device by the data-driven bridge in app/_layout). Fire only on my
+    // first submission today and only while it's genuinely their turn — never
+    // reveal the gratitude text (privacy: title/body carry no entry content).
+    // The submitter never notifies themselves. Deep-link payload opens today's
+    // Gratitude Journey on tap.
+    if (partner?.inviteCode && !mineWasSet && !partnerWasSet) {
+      const myName = user?.name?.trim() || "Your partner";
+      sendConnectionPush(
+        partner.inviteCode,
+        `${myName} completed today's gratitude`,
+        "Your turn to add what you're grateful for.",
+        { type: "gratitude", challengeId: id, day: today },
+      ).catch(() => {});
+    }
   };
 
   // Partner accepts the pending challenge invitation. When both partners have

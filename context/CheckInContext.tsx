@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { doc, setDoc, updateDoc, onSnapshot, getDoc, serverTimestamp } from "firebase/firestore";
-import type { Unsubscribe } from "firebase/firestore";
+import { doc, setDoc, updateDoc, onSnapshot, getDoc, serverTimestamp } from "../lib/trackedListeners";
+import { deleteDoc } from "firebase/firestore";
+import type { Unsubscribe } from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 import { useNotifications } from "./NotificationsContext";
@@ -9,6 +10,15 @@ import { useStreak } from "./StreakContext";
 import { writePartnerNote } from "./PartnerNotesContext";
 import { useLocalDateKey } from "../lib/dailyCycle";
 import { askClaude } from "../lib/anthropicClient";
+import { devTodayStr } from "../lib/devClock";
+
+// This file's diagnostic logging traces user/couple IDs and, in a few spots,
+// the couple's actual check-in reflection content — real relationship data
+// that has no business reaching a production build's device logs. devLog is
+// a drop-in console.log that's a no-op outside __DEV__.
+function devLog(...args: unknown[]): void {
+  if (__DEV__) console.log(...args);
+}
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -56,8 +66,10 @@ export type PulseMessage = {
 // ── Utilities ──────────────────────────────────────────────────────────────────
 
 export function todayStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  // Routes through the Dev Clock so the whole app's notion of "today" can be
+  // shifted from the Dev Menu in development. In production the offset is always
+  // 0, so this equals the real local date.
+  return devTodayStr();
 }
 
 // ── Pulse computation ──────────────────────────────────────────────────────────
@@ -172,6 +184,10 @@ type CtxType = {
   // response, so the Home badge reappears until each has re-viewed it.
   reflectionViewed:       boolean;
   markReflectionViewed:   () => Promise<void>;
+  // Dev tooling: fully reset today's check-in for the whole couple (clears every
+  // source of truth + local state). Resolves {ok:false} on failure — never a
+  // false success.
+  resetTodayCheckIn:      () => Promise<{ ok: boolean; error?: string }>;
 };
 
 const Ctx = createContext<CtxType>({
@@ -182,6 +198,7 @@ const Ctx = createContext<CtxType>({
   setCoupleDailyQuestion: async () => {},
   reflectionViewed:       false,
   markReflectionViewed:   async () => {},
+  resetTodayCheckIn:      async () => ({ ok: false }),
 });
 
 const LOCAL_KEY = "usplus_checkin_v3";
@@ -252,10 +269,10 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
     const today   = todayStr();
     const docPath = `couples/${sharedCoupleId}/dailyReflections/${today}`;
 
-    console.log("[DailyReflection] currentUserId:", myId);
-    console.log("[DailyReflection] coupleId:", sharedCoupleId);
-    console.log("[DailyReflection] partnerUserId:", partnerId ?? "none");
-    console.log("[DailyReflection] Attaching listener →", docPath);
+    devLog("[DailyReflection] currentUserId:", myId);
+    devLog("[DailyReflection] coupleId:", sharedCoupleId);
+    devLog("[DailyReflection] partnerUserId:", partnerId ?? "none");
+    devLog("[DailyReflection] Attaching listener →", docPath);
 
     // Clear BOTH check-ins when coupleId or date changes — never carry stale state
     setMyCheckIn(null);
@@ -272,7 +289,7 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
         (snap) => {
           if (!snap.exists()) {
             // No reflection submitted yet today — both partners are "Not Started"
-            console.log("[DailyReflection] No doc for today yet — both Not Started");
+            devLog("[DailyReflection] No doc for today yet — both Not Started");
             setMyCheckIn(null);
             setPartnerCheckIn(null);
             setDailyQuestion(null);
@@ -287,8 +304,8 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
           const responses = (snapData.responses ?? {}) as Record<string, any>;
           const myCheckedIn      = !!(responses[myId]?.date === today);
           const partnerCheckedIn = !!(partnerId && responses[partnerId]?.date === today);
-          console.log("[DailyReflection] responses received:", JSON.stringify(responses));
-          console.log("[DailyReflection] currentUserCheckedIn:", myCheckedIn, "partnerCheckedIn:", partnerCheckedIn);
+          devLog("[DailyReflection] responses received:", JSON.stringify(responses));
+          devLog("[DailyReflection] currentUserCheckedIn:", myCheckedIn, "partnerCheckedIn:", partnerCheckedIn);
 
           // ── My response: status comes ONLY from today's doc ─────────────
           const myResp = responses[myId];
@@ -312,7 +329,7 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
           // ── Partner response: status comes ONLY from today's doc ─────────
           if (partnerId) {
             const pResp = responses[partnerId];
-            console.log("[DailyReflection] partner entry:", JSON.stringify(pResp ?? null));
+            devLog("[DailyReflection] partner entry:", JSON.stringify(pResp ?? null));
 
             if (pResp?.date === today) {
               const partnerCI: CheckIn = {
@@ -352,7 +369,7 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
     }
 
     return () => {
-      console.log("[DailyReflection] Detaching listener →", docPath);
+      devLog("[DailyReflection] Detaching listener →", docPath);
       unsub?.();
     };
   }, [sharedCoupleId, user?.inviteCode, partner?.inviteCode, dateKey]);
@@ -437,8 +454,8 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
     //    independently — never overwrites the partner's entry.
     if (sharedCoupleId) {
       const reflPath = `couples/${sharedCoupleId}/dailyReflections/${today}`;
-      console.log("[DailyReflection] Writing to:", reflPath);
-      console.log("[DailyReflection] userId:", userId, "coupleId:", sharedCoupleId);
+      devLog("[DailyReflection] Writing to:", reflPath);
+      devLog("[DailyReflection] userId:", userId, "coupleId:", sharedCoupleId);
 
       const myResponse = {
         userId,
@@ -463,10 +480,10 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
         // Write shared daily question to the doc if provided (first submitter wins)
         if (dailyQuestionText) updatePayload.dailyQuestion = dailyQuestionText;
         await updateDoc(doc(db, "couples", sharedCoupleId, "dailyReflections", today), updatePayload as any);
-        console.log("[DailyReflection] updateDoc succeeded");
+        devLog("[DailyReflection] updateDoc succeeded");
       } catch (err: any) {
         // Doc doesn't exist yet — create it with this user's entry
-        console.log("[DailyReflection] Doc not found, creating:", err?.code);
+        devLog("[DailyReflection] Doc not found, creating:", err?.code);
         try {
           await setDoc(
             doc(db, "couples", sharedCoupleId, "dailyReflections", today),
@@ -478,7 +495,7 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
               viewedBy:      {},
             },
           );
-          console.log("[DailyReflection] setDoc (create) succeeded");
+          devLog("[DailyReflection] setDoc (create) succeeded");
         } catch (e2: any) {
           console.error("[DailyReflection] Both writes failed:", e2?.message);
         }
@@ -532,12 +549,87 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // ── Full reset of TODAY's check-in for the whole couple (dev tooling) ────────
+  // Clears every source of truth the Home screen reads, using the SAME paths /
+  // date key the production flow writes: the shared dailyReflections doc (the
+  // authority for paired status of BOTH partners), each partner's per-user
+  // history doc, the solo AsyncStorage cache, and this provider's local state.
+  // Verifies from Firestore that the authoritative state is incomplete before
+  // reporting success. Returns {ok:false} (never a false "cleared") on failure.
+  const resetTodayCheckIn = async (): Promise<{ ok: boolean; error?: string }> => {
+    const myId = user?.inviteCode;
+    if (!myId) return { ok: false, error: "No signed-in user" };
+    const today = todayStr();
+    const partnerId = partner?.inviteCode ?? null;
+
+    // Every doc this reset touches, logged up front so the full flow is visible.
+    const reflectionPath = sharedCoupleId ? `couples/${sharedCoupleId}/dailyReflections/${today}` : null;
+    const myCheckInPath = `checkIns/${myId}_${today}`;
+    const partnerCheckInPath = partnerId ? `checkIns/${partnerId}_${today}` : null;
+    if (__DEV__) {
+      console.log("[ResetCheckIn] resetTodayCheckIn() called");
+      console.log("[ResetCheckIn] currentUser:", myId, "| partner:", partnerId ?? "(none)", "| coupleId:", sharedCoupleId ?? "(solo)");
+      console.log("[ResetCheckIn] paths:", JSON.stringify({ reflectionPath, myCheckInPath, partnerCheckInPath }));
+      console.log("[ResetCheckIn] BEFORE:", JSON.stringify({
+        myCheckedIn: myCheckIn?.date === today, partnerCheckedIn: partnerCheckIn?.date === today,
+      }));
+    }
+
+    // Best-effort delete that logs (never silently swallows) and reports whether
+    // it actually removed the doc. A single doc's failure must not abort the
+    // whole reset — the post-reset verification below is the real gate.
+    const del = async (path: string, ref: ReturnType<typeof doc>): Promise<boolean> => {
+      try {
+        await deleteDoc(ref);
+        if (__DEV__) console.log("[ResetCheckIn] deleted:", path);
+        return true;
+      } catch (e: any) {
+        console.error("[ResetCheckIn] delete FAILED:", path, "|", e?.code ?? "", e?.message ?? e, "\n", e?.stack ?? "");
+        return false;
+      }
+    };
+
+    try {
+      // 1. Shared couple reflection doc — the source of truth for paired status.
+      if (sharedCoupleId && reflectionPath) {
+        await del(reflectionPath, doc(db, "couples", sharedCoupleId, "dailyReflections", today));
+      }
+      // 2. Per-user history docs for BOTH partners (drives solo status + history).
+      await del(myCheckInPath, doc(db, "checkIns", `${myId}_${today}`));
+      if (partnerId && partnerCheckInPath) await del(partnerCheckInPath, doc(db, "checkIns", `${partnerId}_${today}`));
+      // 3. Solo AsyncStorage cache.
+      await AsyncStorage.removeItem(LOCAL_KEY).catch(() => {});
+      // 4. Optimistic local clear so the UI updates immediately (the listener
+      //    confirms the same shortly after).
+      setMyCheckIn(null);
+      setPartnerCheckIn(null);
+      setPulseMessage(null);
+      setReflectionViewed(false);
+      prevPartnerRef.current = null;
+
+      // 5. Confirm the authoritative state is now incomplete before success.
+      let incomplete = true;
+      if (sharedCoupleId) {
+        const snap = await getDoc(doc(db, "couples", sharedCoupleId, "dailyReflections", today));
+        const responses = snap.exists() ? ((snap.data() as any).responses ?? {}) : {};
+        incomplete = !(responses[myId]?.date === today) && !(partnerId && responses[partnerId]?.date === today);
+      } else {
+        incomplete = !(await getDoc(doc(db, "checkIns", `${myId}_${today}`))).exists();
+      }
+      if (__DEV__) console.log("[ResetCheckIn] AFTER: confirmedIncomplete =", incomplete, incomplete ? "→ SUCCESS" : "→ FAILURE");
+      return incomplete ? { ok: true } : { ok: false, error: "Still marked complete after reset" };
+    } catch (e: any) {
+      console.error("[ResetCheckIn] FAILED:", e?.code ?? "", e?.message ?? e, "\n", e?.stack ?? "");
+      return { ok: false, error: e?.message ?? "Reset failed" };
+    }
+  };
+
   return (
     <Ctx.Provider value={{
       myCheckIn, partnerCheckIn, submitting,
       pulseMessage, insightLoading, dailyQuestion,
       submitSoloCheckIn, submitCoupleCheckIn, setCoupleDailyQuestion,
-      reflectionViewed, markReflectionViewed,
+      reflectionViewed, markReflectionViewed, resetTodayCheckIn,
     }}>
       {children}
     </Ctx.Provider>

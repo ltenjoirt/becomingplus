@@ -4,7 +4,7 @@ import React, {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   doc, getDoc, setDoc, updateDoc, onSnapshot, type Unsubscribe,
-} from "firebase/firestore";
+} from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { askClaude } from "../lib/anthropicClient";
 import { useUser } from "./UserContext";
@@ -61,6 +61,7 @@ type DevotionalContextType = {
   submitResponse:      (text: string) => Promise<void>;
   regenerate:          () => Promise<void>;
   bothComplete:        boolean;
+  myComplete:          boolean;
 };
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -125,6 +126,7 @@ const Ctx = createContext<DevotionalContextType>({
   submitResponse:  async () => {},
   regenerate:      async () => {},
   bothComplete:    false,
+  myComplete:      false,
 });
 
 export function DevotionalProvider({ children }: { children: React.ReactNode }) {
@@ -285,13 +287,17 @@ export function DevotionalProvider({ children }: { children: React.ReactNode }) 
       ? SECTIONS.every(s => myProgress[s] && partnerProgress[s])
       : SECTIONS.every(s => myProgress[s])
   );
+  // My side fully done for the current length (length-aware). Lets the Home
+  // priority card show a partner-aware "waiting on partner" state before both
+  // finish — same source of truth, no extra Firestore reads.
+  const myComplete = devotional !== null && SECTIONS.every(s => myProgress[s]);
 
   return (
     <Ctx.Provider value={{
       devotional, loading, generating, myPlayer,
       myProgress, partnerProgress, myResponse, partnerResponse,
       length, setLength, translation, setTranslation, translationChosen,
-      markSection, submitResponse, regenerate, bothComplete,
+      markSection, submitResponse, regenerate, bothComplete, myComplete,
     }}>
       {children}
     </Ctx.Provider>

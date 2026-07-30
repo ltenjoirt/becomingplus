@@ -570,6 +570,9 @@ export function OutcomeFlow({
   const [spunConsequence, setSpunConsequence] = useState<string | null>(null);
 
   const prevPhaseRef = useRef<string | null | undefined>(undefined);
+  // Serializes the shared celebrationPhase writes so a rapid double-tap can't
+  // issue two writes / two results for the same spin.
+  const phaseWriteRef = useRef(false);
 
   // ── Identity resolution ───────────────────────────────────────────────────
   const amICreator = !!currentUserId && challenge.createdBy === currentUserId;
@@ -675,7 +678,16 @@ export function OutcomeFlow({
     setTimeout(() => haptic("success"), 400);
   };
 
-  const handleStartReveal = async () => { await onUpdatePhase("winner_spin"); transitionTo("reward_reveal"); };
+  const handleStartReveal = async () => {
+    if (!isWinner) return;                       // authorization: only the winner spins the reward
+    if (phaseWriteRef.current) return;
+    phaseWriteRef.current = true;
+    try {
+      // Don't re-write / overwrite if the shared phase has already advanced.
+      if (challenge.celebrationPhase == null) await onUpdatePhase("winner_spin");
+    } finally { phaseWriteRef.current = false; }
+    transitionTo("reward_reveal");
+  };
 
   const handleRewardLanded = (reward: string) => {
     setSpunReward(reward);
@@ -703,11 +715,20 @@ export function OutcomeFlow({
   // Reward Screen "Continue" — this is when the Firestore phase actually flips,
   // unblocking the loser's device.
   const handleContinueFromReward = async (hadLucky: boolean, donRes: string | null) => {
-    await onUpdatePhase("loser_spin", finalReward ?? challenge.reward, undefined, {
-      luckyMomentTriggered: hadLucky,
-      luckyMomentRarity:    hadLucky ? "lucky" : undefined,
-      doubleOrNothingResult: donRes ?? undefined,
-    });
+    if (!isWinner) return;                       // authorization: only the winner writes the reward result
+    if (phaseWriteRef.current) return;
+    phaseWriteRef.current = true;
+    try {
+      // Only advance from the winner_spin stage — never overwrite a reward that
+      // has already been committed to the shared doc.
+      if (challenge.celebrationPhase == null || challenge.celebrationPhase === "winner_spin") {
+        await onUpdatePhase("loser_spin", finalReward ?? challenge.reward, undefined, {
+          luckyMomentTriggered: hadLucky,
+          luckyMomentRarity:    hadLucky ? "lucky" : undefined,
+          doubleOrNothingResult: donRes ?? undefined,
+        });
+      }
+    } finally { phaseWriteRef.current = false; }
     transitionTo("waiting");
   };
 
@@ -722,7 +743,15 @@ export function OutcomeFlow({
   };
 
   const handleContinueFromConsequence = async () => {
-    await onUpdatePhase("complete", undefined, spunConsequence ?? challenge.consequence);
+    if (!isLoser) return;                        // authorization: only the loser writes the consequence result
+    if (phaseWriteRef.current) return;
+    phaseWriteRef.current = true;
+    try {
+      // Reject additional spins once the shared result is finalized.
+      if (challenge.celebrationPhase !== "complete") {
+        await onUpdatePhase("complete", undefined, spunConsequence ?? challenge.consequence);
+      }
+    } finally { phaseWriteRef.current = false; }
     transitionTo("summary");
   };
 

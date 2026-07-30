@@ -2,7 +2,7 @@ import { db } from "./firebase";
 import {
   doc, getDoc, setDoc, updateDoc, arrayUnion,
   onSnapshot, Unsubscribe,
-} from "firebase/firestore";
+} from "./trackedListeners";
 import { selectInspirationItem, selectRandomInspirationItem, InspirationItem } from "../constants/InspirationContent";
 import { localDateKey, localDayIndex } from "./dailyCycle";
 

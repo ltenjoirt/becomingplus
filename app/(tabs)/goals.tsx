@@ -4,6 +4,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { NAV_CLEARANCE } from "../../constants/navigation";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useGoals, Goal } from "../../context/GoalsContext";
@@ -279,7 +280,7 @@ export default function GoalsScreen() {
       <ScrollView
         style={{ flex: 1, backgroundColor: colors.background }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 104 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + NAV_CLEARANCE }}
       >
         {/* Top bar */}
         <View style={[S.topBar, { paddingTop: insets.top + 12 }]}>

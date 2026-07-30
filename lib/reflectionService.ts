@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   collection, doc, setDoc, updateDoc, onSnapshot, query, orderBy, limit,
-} from "firebase/firestore";
+} from "./trackedListeners";
 import { db } from "./firebase";
 import type { ReflectionPrompt } from "./reflectionContent";
 

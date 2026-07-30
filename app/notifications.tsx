@@ -21,6 +21,7 @@ const TYPE_META: Record<string, { icon: string; color: string }> = {
   anniversary:       { icon: "heart-circle",       color: "#EC4899" },
   goal_specific_reminder: { icon: "notifications",  color: "#22C55E" },
   goal_accountability:    { icon: "alert-circle",   color: "#F97316" },
+  gratitude:         { icon: "sunny",              color: "#14B8A6" },
   general:           { icon: "notifications",      color: "#6366F1" },
 };
 
@@ -150,7 +151,13 @@ export default function NotificationsScreen() {
                         i < group.items.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.border + "40" },
                         !n.read && { backgroundColor: colors.primary + "06" },
                       ]}
-                      onPress={() => markRead(n.id)}
+                      onPress={() => {
+                        markRead(n.id);
+                        // Deep-link: gratitude notifications open today's Gratitude Journey.
+                        if (n.type === "gratitude" && n.data?.challengeId) {
+                          router.push({ pathname: "/gratitude-journey", params: { challengeId: String(n.data.challengeId) } } as any);
+                        }
+                      }}
                     >
                       <View style={[S.iconCircle, { backgroundColor: meta.color + "18" }]}>
                         <Ionicons name={meta.icon as any} size={20} color={meta.color} />

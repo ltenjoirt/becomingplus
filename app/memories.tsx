@@ -12,7 +12,7 @@ import { useTheme } from "../context/ThemeContext";
 import { ThemeColors } from "../constants/Themes";
 import {
   collection, query, where, onSnapshot, doc, setDoc, deleteDoc, updateDoc,
-} from "firebase/firestore";
+} from "../lib/trackedListeners";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../lib/firebase";
 import { useUser } from "../context/UserContext";

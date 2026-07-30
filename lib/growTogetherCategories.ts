@@ -18,13 +18,17 @@ export const CATEGORY_ORDER: { key: LifeCategory; icon: string; description: str
   { key: "Faith",      icon: "book-outline",            description: "Grow closer to God together." },
   { key: "Marriage",   icon: "heart-outline",           description: "Strengthen your relationship intentionally." },
   { key: "Fitness",    icon: "barbell-outline",         description: "Build healthy habits together." },
-  { key: "Play Together", icon: "game-controller-outline", description: "Laugh, play, and create memories together." },
   { key: "Date Night", icon: "wine-outline",            description: "Make time for each other, on repeat." },
   { key: "Home",       icon: "home-outline",            description: "Create a home you're both proud of." },
   { key: "Money",      icon: "wallet-outline",          description: "Build financial confidence together." },
-  { key: "Family",     icon: "people-outline",          description: "Create meaningful moments with your family." },
   { key: "Custom",     icon: "sparkles-outline",        description: "Create your own habit together." },
 ];
+// NOTE: "Play Together" and "Family" are intentionally NOT in CATEGORY_ORDER
+// (the Grow tab's Explore navigation). Play Together is now a core Home-screen
+// experience (Today's Priorities), and Family is out of the initial release.
+// Both keys remain in `LifeCategory` + the color/activity maps below so any
+// journeys a couple already started keep rendering correctly; they simply have
+// no top-level Grow browse entry (no new ones can be created).
 
 // One consistent, theme-aware tint per category — used for icon color and
 // its subtle pastel background everywhere a category shows up. Semantic
@@ -90,11 +94,9 @@ export const CREATION_OPTIONS: CreationOption[] = [
 
   { kind: "bespoke", id: "save", label: "Save Together", icon: "wallet-outline", description: "Save toward something together.", category: "Money" },
 
-  { kind: "bespoke", id: "family_night", label: "Family Night", icon: "people-outline", description: "Swipe to discover activities you both love.", category: "Family" },
-  { kind: "generic_gt", id: "adventure", label: "Weekend Adventure", icon: "compass-outline", description: "Weekend adventures, together.", category: "Family", unit: "adventures",
-    presetGoals: [{ label: "2 adventures", value: 2 }, { label: "4 adventures", value: 4 }, { label: "6 adventures", value: 6 }] },
-  { kind: "generic_gt", id: "volunteer", label: "Volunteer Together", icon: "gift-outline", description: "Give back together.", category: "Family", unit: "sessions",
-    presetGoals: [{ label: "2 sessions", value: 2 }, { label: "4 sessions", value: 4 }, { label: "6 sessions", value: 6 }] },
+  // Family creation options (Family Night / Weekend Adventure / Volunteer
+  // Together) were removed with the Family category — Family is out of the
+  // initial release, so no new Family journeys can be started from Grow.
 
   { kind: "generic_gt", id: "custom_gt", label: "Build Your Own Journey", icon: "sparkles-outline", description: "Your own journey, your way.", category: "Custom", unit: "sessions", isCustomName: true,
     presetGoals: [{ label: "10 sessions", value: 10 }, { label: "20 sessions", value: 20 }, { label: "30 sessions", value: 30 }] },
@@ -145,28 +147,9 @@ export const COMING_SOON_ITEMS: ComingSoonItem[] = [
   // Fitness — Meal Planning / Hydration / Weight Goal moved to live directly
   // on the Fitness home page (app/fitness.tsx) instead of the category
   // browse list, since Fitness now skips straight there.
-  // Play Together — trivia lives in Challenges instead (Bible Trivia is
-  // already a real, playable Challenge; testing knowledge/earning XP fits
-  // that section, not this one). Would You Rather, This or That, Never Have
-  // I Ever, Most Likely To..., and Truth or Dare (Relationship Edition) are
-  // now real, playable games — see the "Play Together" section of
-  // app/grow-together-category.tsx. Everything below is still casual/social
-  // and not built yet, so it stays under Coming Soon until it ships.
-  { label: "Who's More Likely?",            icon: "swap-vertical-outline",   category: "Play Together" },
-  { label: "Finish the Sentence",           icon: "create-outline",          category: "Play Together" },
-  { label: "Emoji Guess",                   icon: "happy-outline",           category: "Play Together" },
-  { label: "Guess My Answer",               icon: "help-circle-outline",     category: "Play Together" },
-  { label: "One Word Story",                icon: "text-outline",            category: "Play Together" },
-  { label: "Draw Together",                 icon: "color-palette-outline",   category: "Play Together" },
-  { label: "20 Questions",                  icon: "list-circle-outline",     category: "Play Together" },
-  { label: "Hot Seat",                      icon: "flash-outline",           category: "Play Together" },
-  { label: "Rapid Fire",                    icon: "timer-outline",           category: "Play Together" },
-  { label: "Love Languages Game",           icon: "heart-half-outline",      category: "Play Together" },
-  { label: "Memory Match",                  icon: "grid-outline",            category: "Play Together" },
-  { label: "Red Flag / Green Flag",         icon: "flag-outline",            category: "Play Together" },
-  { label: "Favorites Challenge",           icon: "star-outline",            category: "Play Together" },
-  { label: "Two Truths and a Lie",          icon: "eye-outline",             category: "Play Together" },
-  { label: "Couple Charades",               icon: "body-outline",            category: "Play Together" },
+  // Play Together and Family Coming Soon items were removed with those two
+  // categories (Play Together is now a core Home experience; Family is out of
+  // the initial release).
   // Date Night — moved to live directly on the Date Wheel page
   // (app/date-wheel.tsx) instead of the category browse list, since Date
   // Night now skips straight to the wheel.
@@ -177,9 +160,6 @@ export const COMING_SOON_ITEMS: ComingSoonItem[] = [
   { label: "Budget Together",    icon: "pie-chart-outline",     category: "Money" },
   { label: "Debt Payoff",        icon: "trending-down-outline", category: "Money" },
   { label: "No Spend Challenge", icon: "ban-outline",           category: "Money" },
-  // Family
-  { label: "Kids Activities", icon: "happy-outline", category: "Family" },
-  { label: "Parenting Goals", icon: "flag-outline",  category: "Family" },
   // Custom
   { label: "Create Your Own Habit",     icon: "add-circle-outline", category: "Custom" },
   { label: "Create Your Own Challenge", icon: "flag-outline",       category: "Custom" },

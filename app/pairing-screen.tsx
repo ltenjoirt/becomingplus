@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import {
   View, Text, Pressable, TextInput, ScrollView, StyleSheet,
   Share, KeyboardAvoidingView, Platform, ActivityIndicator, Modal,
-  Animated, Image, useWindowDimensions, Easing, Alert, Keyboard,
+  Animated, Image, useWindowDimensions, Easing, Keyboard,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
@@ -10,7 +10,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useUser, PartnerProfile } from "../context/UserContext";
 import { useTheme } from "../context/ThemeContext";
-import { useTestPartner } from "../context/TestPartnerContext";
 import { PairingService } from "../lib/pairingService";
 const { updateUserPriorities, uploadProfilePhoto, updateUserPhotoUrl, generateInviteCode, registerUser } = PairingService;
 
@@ -451,7 +450,7 @@ function PairingCelebration({
 // behaviors — the boxes are only a visual overlay that tracks the value. The
 // caller gets a clean `value` string and an `onComplete` callback.
 function CodeBoxes({
-  length, value, onChange, onComplete, colors, error, editable = true,
+  length, value, onChange, onComplete, colors, error, editable = true, onFocusChange,
 }: {
   length:      number;
   value:       string;
@@ -460,15 +459,36 @@ function CodeBoxes({
   colors:      any;
   error?:      boolean;
   editable?:   boolean;
+  /** Lets the parent screen know when this input is focused, so it can
+   *  animate into its compact, keyboard-safe layout. Purely a UI signal —
+   *  no pairing logic involved. */
+  onFocusChange?: (focused: boolean) => void;
 }) {
   const ref = useRef<TextInput>(null);
   const [focused, setFocused] = useState(false);
+
+  // One scale value per box — pops the newly-active box on focus/keystroke
+  // for a smooth, lively "focus moved here" cue.
+  const boxScales = useRef(Array.from({ length }, () => new Animated.Value(1))).current;
+  const prevActiveRef = useRef(-1);
 
   // Auto-focus the first field as soon as the screen settles.
   useEffect(() => {
     const t = setTimeout(() => ref.current?.focus(), 350);
     return () => clearTimeout(t);
   }, []);
+
+  // The "active" box is the next empty one (or the last box when full).
+  const activeIndex = focused ? (value.length >= length ? length - 1 : value.length) : -1;
+
+  useEffect(() => {
+    if (activeIndex >= 0 && activeIndex !== prevActiveRef.current && activeIndex < boxScales.length) {
+      const anim = boxScales[activeIndex];
+      anim.setValue(0.88);
+      Animated.spring(anim, { toValue: 1, friction: 6, tension: 220, useNativeDriver: true }).start();
+    }
+    prevActiveRef.current = activeIndex;
+  }, [activeIndex]);
 
   const handleChange = (text: string) => {
     const digits = text.replace(/\D/g, "").slice(0, length); // also handles a full-code paste
@@ -479,16 +499,18 @@ function CodeBoxes({
     }
   };
 
+  const handleFocus = () => { setFocused(true);  onFocusChange?.(true); };
+  const handleBlur  = () => { setFocused(false); onFocusChange?.(false); };
+
   return (
-    <Pressable onPress={() => ref.current?.focus()} style={{ alignSelf: "stretch" }}>
+    <Pressable onPress={() => ref.current?.focus()} style={{ alignSelf: "stretch", paddingVertical: 6 }}>
       <View style={{ flexDirection: "row", justifyContent: "center", gap: 12 }}>
         {Array.from({ length }).map((_, i) => {
           const char     = value[i] ?? "";
           const isFilled = !!char;
-          // The "active" box is the next empty one (or the last box when full).
-          const isActive = focused && (i === value.length || (value.length >= length && i === length - 1));
+          const isActive = i === activeIndex;
           return (
-            <View
+            <Animated.View
               key={i}
               style={[
                 pairStyles.codeBox,
@@ -501,12 +523,20 @@ function CodeBoxes({
                     : isFilled
                     ? colors.primary + "55"
                     : colors.border + "80",
-                  borderWidth: isActive ? 2 : 1.5,
+                  borderWidth: isActive ? 2.5 : 1.5,
+                  transform: [{ scale: boxScales[i] }],
+                },
+                isActive && !error && {
+                  shadowColor:  colors.primary,
+                  shadowOpacity: 0.35,
+                  shadowRadius:  10,
+                  shadowOffset: { width: 0, height: 3 },
+                  elevation:     4,
                 },
               ]}
             >
               <Text style={[pairStyles.codeBoxText, { color: colors.foreground }]}>{char}</Text>
-            </View>
+            </Animated.View>
           );
         })}
       </View>
@@ -517,8 +547,8 @@ function CodeBoxes({
         ref={ref}
         value={value}
         onChangeText={handleChange}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
         keyboardType="number-pad"
         maxLength={length}
         editable={editable}
@@ -538,14 +568,34 @@ export default function PairingScreen() {
   const {
     user, partner, updateUser, completePairing, goBackToOnboarding,
     pairingComplete, pairWithPartner, incomingPartnerCelebration, clearIncomingPartnerCelebration,
-    devEnterAsTestCouple, devResetTestCouple,
   } = useUser();
-  const tp = useTestPartner();
 
   const [enteredCode,    setEnteredCode]    = useState("");
   const [pairingLoading, setPairingLoading] = useState(false);
   const [pairingError,   setPairingError]   = useState("");
   const [copied,         setCopied]         = useState(false);
+
+  // Keyboard-focus compact layout — purely visual, no pairing logic involved.
+  // Tracks whether the partner-code input is focused and animates the whole
+  // "Connect with Your Partner" body into a tighter layout so nothing needs
+  // to scroll and the Connect button always stays clear of the keyboard.
+  const [isCodeFocused, setIsCodeFocused] = useState(false);
+  const focusAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(focusAnim, {
+      toValue:        isCodeFocused ? 1 : 0,
+      duration:       260,
+      easing:         Easing.out(Easing.cubic),
+      useNativeDriver: false, // driving gap/marginTop/maxHeight alongside transform
+    }).start();
+  }, [isCodeFocused]);
+
+  const bodyGap        = focusAnim.interpolate({ inputRange: [0, 1], outputRange: [30, 14] });
+  const yourCodeGap     = focusAnim.interpolate({ inputRange: [0, 1], outputRange: [18, 8] });
+  const yourCodeShift   = focusAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -12] });
+  const codeScale       = focusAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0.82] }); // ~18% smaller
+  const footerOpacity   = focusAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
+  const footerMaxHeight = focusAnim.interpolate({ inputRange: [0, 1], outputRange: [44, 0] });
 
   // Celebration hand-off state (unchanged flow — the AirPods-style "connected"
   // moment is preserved).
@@ -553,9 +603,6 @@ export default function PairingScreen() {
   const [celebPartner,    setCelebPartner]    = useState<PartnerProfile | null>(null);
   const [celebPriorities, setCelebPriorities] = useState<string[]>([]);
   const [celebJoinMethod, setCelebJoinMethod] = useState<"createdCode" | "enteredCode" | "solo">("enteredCode");
-
-  // Dev / Test-Partner actions
-  const [devBusy, setDevBusy] = useState<null | "pair" | "reset">(null);
 
   // Self-healing / auto-generate: as soon as the screen opens for an unpaired
   // user with no invite code yet, generate one. There is no "Generate Code"
@@ -663,14 +710,6 @@ export default function PairingScreen() {
     else goBackToOnboarding();
   };
 
-  const runDev = async (kind: "pair" | "reset", fn: () => Promise<{ ok: boolean; message?: string; error?: string } | void>) => {
-    if (devBusy) return;
-    setDevBusy(kind);
-    const res = await fn();
-    setDevBusy(null);
-    if (res && res.ok === false) Alert.alert("Test Partner", res.error ?? res.message ?? "Something went wrong.");
-  };
-
   const S = makeStyles(colors);
 
   // ── Celebration screen (unchanged) ───────────────────────────────────────────
@@ -690,55 +729,6 @@ export default function PairingScreen() {
           }
         }}
       />
-    );
-  }
-
-  // ── Developer / Test-Partner Mode ─────────────────────────────────────────────
-  // When Test Partner Mode is on (dev builds only), the whole pairing flow is
-  // replaced with two one-tap actions so developers never enter codes by hand.
-  if (tp.available && tp.enabled) {
-    return (
-      <View style={[S.flex, { backgroundColor: colors.background, paddingHorizontal: 28, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 20 }]}>
-        <Pressable style={[S.backBtn, { backgroundColor: colors.card, borderColor: colors.border + "60" }]} onPress={handleBackPress} hitSlop={8}>
-          <Ionicons name="arrow-back" size={20} color={colors.foreground} />
-        </Pressable>
-
-        <View style={{ flex: 1, justifyContent: "center", gap: 14 }}>
-          <View style={{ alignItems: "center", marginBottom: 8 }}>
-            <View style={{ width: 72, height: 72, borderRadius: 22, backgroundColor: "#22C55E18", alignItems: "center", justifyContent: "center", marginBottom: 20 }}>
-              <Ionicons name="flask" size={34} color="#22C55E" />
-            </View>
-            <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>Developer Mode</Text>
-            <Text style={[S.subtitle, { color: colors.mutedForeground, textAlign: "center", marginTop: 8 }]}>
-              Test Partner Mode is on — pair a simulated partner to jump straight into the app.
-            </Text>
-          </View>
-
-          <Pressable
-            style={[S.primaryBtn, { marginTop: 8, opacity: devBusy ? 0.6 : 1 }]}
-            disabled={!!devBusy}
-            onPress={() => runDev("pair", devEnterAsTestCouple)}
-          >
-            <LinearGradient colors={colors.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.primaryBtnGrad}>
-              {devBusy === "pair"
-                ? <ActivityIndicator size="small" color="#fff" />
-                : <Ionicons name="people" size={18} color="#fff" />}
-              <Text style={S.primaryBtnText}>Pair Test Partner</Text>
-            </LinearGradient>
-          </Pressable>
-
-          <Pressable
-            style={[S.secondaryBtn, { borderColor: "#EF444455", opacity: devBusy ? 0.6 : 1 }]}
-            disabled={!!devBusy}
-            onPress={() => runDev("reset", devResetTestCouple)}
-          >
-            {devBusy === "reset"
-              ? <ActivityIndicator size="small" color="#EF4444" />
-              : <Ionicons name="refresh" size={17} color="#EF4444" />}
-            <Text style={[S.secondaryBtnText, { color: "#EF4444" }]}>Reset Test Partner</Text>
-          </Pressable>
-        </View>
-      </View>
     );
   }
 
@@ -766,22 +756,28 @@ export default function PairingScreen() {
           </Text>
         </View>
 
-        {/* Body — vertically centered, generous whitespace, no scroll */}
-        <View style={{ flex: 1, justifyContent: "center", gap: 30 }}>
+        {/* Body — vertically centered, generous whitespace, no scroll.
+            gap animates tighter while the partner-code input is focused so
+            everything (including the Connect button) stays clear of the
+            keyboard without ever needing to scroll. */}
+        <Animated.View style={{ flex: 1, justifyContent: "center", gap: bodyGap }}>
 
-          {/* YOUR CODE */}
-          <View style={{ alignItems: "center", gap: 18 }}>
+          {/* YOUR CODE — shifts up and shrinks slightly while focused, to
+              give the code-entry section below more visual priority. */}
+          <Animated.View style={{ alignItems: "center", gap: yourCodeGap, transform: [{ translateY: yourCodeShift }] }}>
             <Text style={[S.sectionLabel, { color: colors.mutedForeground }]}>YOUR CODE</Text>
-            {codeReady ? (
-              <Text style={[S.bigCode, { color: colors.foreground }]}>{user!.inviteCode}</Text>
-            ) : (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 12, height: 58 }}>
-                <ActivityIndicator size="small" color={colors.primary} />
-                <Text style={{ fontSize: 15, fontWeight: "600", color: colors.mutedForeground }}>
-                  {codeHealing ? "Creating your code…" : "Preparing your code…"}
-                </Text>
-              </View>
-            )}
+            <Animated.View style={{ transform: [{ scale: codeScale }] }}>
+              {codeReady ? (
+                <Text style={[S.bigCode, { color: colors.foreground }]}>{user!.inviteCode}</Text>
+              ) : (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 12, height: 58 }}>
+                  <ActivityIndicator size="small" color={colors.primary} />
+                  <Text style={{ fontSize: 15, fontWeight: "600", color: colors.mutedForeground }}>
+                    {codeHealing ? "Creating your code…" : "Preparing your code…"}
+                  </Text>
+                </View>
+              )}
+            </Animated.View>
 
             <View style={{ flexDirection: "row", gap: 12, alignSelf: "stretch" }}>
               <Pressable
@@ -803,7 +799,7 @@ export default function PairingScreen() {
                 <Text style={[S.secondaryBtnText, { color: colors.foreground }]}>Share Code</Text>
               </Pressable>
             </View>
-          </View>
+          </Animated.View>
 
           {/* OR divider */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
@@ -823,6 +819,7 @@ export default function PairingScreen() {
               colors={colors}
               error={!!pairingError}
               editable={!pairingLoading}
+              onFocusChange={setIsCodeFocused}
             />
 
             {!!pairingError && (
@@ -843,12 +840,16 @@ export default function PairingScreen() {
               </LinearGradient>
             </Pressable>
           </View>
-        </View>
+        </Animated.View>
 
-        {/* Bottom reassurance line */}
-        <Text style={[S.footer, { color: colors.mutedForeground }]}>
-          Once connected, your goals, tasks, memories, and progress stay perfectly in sync.
-        </Text>
+        {/* Bottom reassurance line — fades and collapses while the
+            partner-code input is focused, so it never competes with the
+            Connect button for space above the keyboard. */}
+        <Animated.View style={{ opacity: footerOpacity, maxHeight: footerMaxHeight, overflow: "hidden" }}>
+          <Text style={[S.footer, { color: colors.mutedForeground }]}>
+            Once connected, your goals, tasks, memories, and progress stay perfectly in sync.
+          </Text>
+        </Animated.View>
       </Pressable>
     </KeyboardAvoidingView>
   );
@@ -875,6 +876,6 @@ const makeStyles = (c: any) => StyleSheet.create({
 
 // Shared StyleSheet used by CodeBoxes (defined above PairingScreen).
 const pairStyles = StyleSheet.create({
-  codeBox:     { width: 62, height: 70, borderRadius: 18, alignItems: "center", justifyContent: "center" },
-  codeBoxText: { fontSize: 30, fontWeight: "800" },
+  codeBox:     { width: 64, height: 76, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  codeBoxText: { fontSize: 30, fontWeight: "900", textAlign: "center" },
 });

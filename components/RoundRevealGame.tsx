@@ -5,10 +5,12 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { GameSession, GameMode, useGameSessionActions } from "../context/GameSessionContext";
+import { useRouter } from "expo-router";
+import { GameSession } from "../context/GameSessionContext";
 import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { haptic } from "../lib/playTogetherHaptics";
-import { GameResultsComparison } from "./GameResultsComparison";
+import { GameResultsComparison, ResultsVariant } from "./GameResultsComparison";
+import { useRevealGameFlow } from "./useRevealGameFlow";
 
 export type Side = "left" | "right" | "both";
 
@@ -46,6 +48,13 @@ export interface RoundRevealGameProps {
   unitLabel?:    string; // "Round" by default; e.g. "Question" for Would You Rather
   // Most Likely To's 3-way vote — adds a "Both" choice alongside left/right.
   allowBoth?:   boolean;
+  // Tap-and-go: advance to the next prompt automatically the instant a side is
+  // picked (no Next button). Used by the quick choice games (This or That,
+  // Never Have I Ever). Off by default (pick → Next).
+  autoAdvance?: boolean;
+  // Results framing + optional conversation starters (see GameResultsComparison).
+  resultsVariant?: ResultsVariant;
+  conversationStarters?: string[];
 }
 
 // ── Public modal wrapper ──────────────────────────────────────────────────────
@@ -90,111 +99,38 @@ function RoundRevealGameContent(props: RoundRevealGameProps & { session: GameSes
   const {
     session, myCode, myName, partnerName, onClose, onGameCompleted,
     title, emoji, accentColor, accentColor2, rounds, promptPrefix, unitLabel = "Round", allowBoth,
+    autoAdvance, resultsVariant = "match", conversationStarters,
   } = props;
   const { colors } = useTheme();
   const insets      = useSafeAreaInsets();
-  const { submitAnswer, getAnswers, markParticipantComplete, finalizeSession } = useGameSessionActions();
+  const router      = useRouter();
   const S = useMemo(() => makeStyles(colors), [colors]);
 
-  const mode: GameMode = session.mode;
-  const otherCode = session.participantIds.find(id => id !== myCode);
-  const allDone = session.participantIds.every(id => session.completedBy.includes(id));
-  const questionIds = session.questionIds.length > 0 ? session.questionIds : rounds.map(r => r.id);
   const roundById = useMemo(() => new Map(rounds.map(r => [r.id, r])), [rounds]);
-  const total = questionIds.length;
 
-  const [phase, setPhase] = useState<ViewPhase>("loading");
-  const [answeringAs, setAnsweringAs] = useState(myCode);
-  const [roundIndex, setRoundIndex] = useState(0);
+  // The single shared engine flow (phase, resume, autosave/advance, handoff,
+  // finalize) — identical for every reveal game (see useRevealGameFlow). This
+  // presenter only adds the choice UI + the match-based summary.
+  const flow = useRevealGameFlow({
+    session, myCode,
+    fallbackIds: rounds.map(r => r.id),
+    unitLabel,
+    buildPairedSummary: (ids, mine, theirs) => {
+      const matches = ids.filter(qid => mine[qid] && mine[qid] === theirs[qid]).length;
+      const percent = ids.length > 0 ? Math.round((matches / ids.length) * 100) : 0;
+      return `${matches} of ${ids.length} matched (${percent}%)`;
+    },
+    onGameCompleted,
+  });
+  const {
+    phase, answeringAs, index: roundIndex, total, currentId: currentQuestionId, otherCode,
+    myAnswers, partnerAnswers, resultsLoading,
+  } = flow;
+
+  // Choice-specific UI state: the side picked for the current question. Cleared
+  // whenever we move to a new question or a new turn.
   const [selectedSide, setSelectedSide] = useState<Side | null>(null);
-
-  const [myAnswers, setMyAnswers] = useState<Record<string, string> | null>(null);
-  const [partnerAnswers, setPartnerAnswers] = useState<Record<string, string> | null>(null);
-  const [resultsLoading, setResultsLoading] = useState(false);
-
-  // ── Resolve which phase we're in and where to resume — runs whenever the
-  // live session status changes (i.e. whenever anyone finishes their part),
-  // never leaving the user staring at a stale phase. ─────────────────────────
-  useEffect(() => {
-    let cancelled = false;
-
-    async function resolve() {
-      if (allDone) { setPhase("results"); return; }
-
-      if (mode === "local") {
-        if (!session.completedBy.includes(myCode)) {
-          const mine = await getAnswers(session.id, myCode);
-          if (cancelled) return;
-          const firstUnanswered = questionIds.findIndex(qid => !(qid in mine));
-          setAnsweringAs(myCode);
-          setRoundIndex(firstUnanswered === -1 ? 0 : firstUnanswered);
-          setSelectedSide(null);
-          setPhase("playing");
-          return;
-        }
-        if (!otherCode) { setPhase("pending"); return; } // defensive — shouldn't happen for local without a partner
-        const theirs = await getAnswers(session.id, otherCode);
-        if (cancelled) return;
-        if (Object.keys(theirs).length === 0) {
-          setPhase("handoff");
-        } else {
-          const firstUnanswered = questionIds.findIndex(qid => !(qid in theirs));
-          setAnsweringAs(otherCode);
-          setRoundIndex(firstUnanswered === -1 ? 0 : firstUnanswered);
-          setSelectedSide(null);
-          setPhase("playing");
-        }
-        return;
-      }
-
-      // separate mode
-      if (session.completedBy.includes(myCode)) { setPhase("pending"); return; }
-      const mine = await getAnswers(session.id, myCode);
-      if (cancelled) return;
-      const firstUnanswered = questionIds.findIndex(qid => !(qid in mine));
-      setAnsweringAs(myCode);
-      setRoundIndex(firstUnanswered === -1 ? 0 : firstUnanswered);
-      setSelectedSide(null);
-      setPhase("playing");
-    }
-
-    setPhase("loading");
-    resolve();
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.id, session.status, mode, myCode, otherCode]);
-
-  // ── Once results are unlocked, fetch both answer sets (a one-time read,
-  // not a live listener — there's nothing left to change) and finalize the
-  // session (idempotent — see finalizeSession). ────────────────────────────
-  const finalizedRef = useRef(false);
-  useEffect(() => {
-    if (phase !== "results" || !otherCode) return;
-    let cancelled = false;
-    setResultsLoading(true);
-    Promise.all([getAnswers(session.id, myCode), getAnswers(session.id, otherCode)]).then(([mine, theirs]) => {
-      if (cancelled) return;
-      setMyAnswers(mine);
-      setPartnerAnswers(theirs);
-      setResultsLoading(false);
-      const matches = questionIds.filter(qid => mine[qid] && mine[qid] === theirs[qid]).length;
-      const percent = total > 0 ? Math.round((matches / total) * 100) : 0;
-      if (!finalizedRef.current) {
-        finalizedRef.current = true;
-        finalizeSession(session.id, `${matches} of ${total} matched (${percent}%)`).then(() => onGameCompleted?.()).catch(() => {});
-      }
-    });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, otherCode]);
-
-  // Solo (no partner) completion — no comparison possible, just a summary.
-  useEffect(() => {
-    if (phase !== "results" || otherCode || finalizedRef.current) return;
-    finalizedRef.current = true;
-    finalizeSession(session.id, `Completed all ${total} ${unitLabel.toLowerCase()}s solo`).then(() => onGameCompleted?.()).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, otherCode]);
+  useEffect(() => { setSelectedSide(null); }, [roundIndex, answeringAs]);
 
   // Card entrance per round
   const cardOpacity = useRef(new Animated.Value(1)).current;
@@ -212,36 +148,38 @@ function RoundRevealGameContent(props: RoundRevealGameProps & { session: GameSes
   }, [roundIndex, total]);
   const progressWidth = progressAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] });
 
-  const currentQuestionId = questionIds[roundIndex];
   const round = currentQuestionId ? roundById.get(currentQuestionId) : undefined;
 
+  // Tap-and-go auto-advance timer (autoAdvance mode only).
+  const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (advanceTimer.current) clearTimeout(advanceTimer.current); }, []);
+
   const chooseSide = (side: Side) => {
+    if (advanceTimer.current) return; // a pick is already committing (auto-advance) — ignore extra taps
     haptic("light");
     setSelectedSide(side);
-    if (currentQuestionId) submitAnswer(session.id, currentQuestionId, answeringAs, side).catch(() => {});
-  };
-
-  const goNext = async () => {
-    if (!selectedSide) return; // Next only ever appears once a pick is made — this is a defensive double-guard
-    haptic("medium");
-    if (roundIndex + 1 < total) {
-      setRoundIndex(i => i + 1);
-      setSelectedSide(null);
-    } else {
-      await markParticipantComplete(session.id, answeringAs);
-      // The live session listener updates completedBy/status, which
-      // re-runs the phase-resolution effect above and moves us to
-      // pending/handoff/results automatically.
+    flow.saveAnswer(side); // autosave the instant a side is picked
+    if (autoAdvance) {
+      // Brief highlight, then advance automatically (no Next button).
+      advanceTimer.current = setTimeout(() => {
+        advanceTimer.current = null;
+        if (roundIndex + 1 < total) setSelectedSide(null);
+        flow.advance();
+      }, 300);
     }
   };
 
-  const beginPartnerTurn = () => {
-    if (!otherCode) return;
+  const goNext = async () => {
+    if (!selectedSide) return; // Next only ever appears once a pick is made
     haptic("medium");
-    setAnsweringAs(otherCode);
-    setRoundIndex(0);
+    if (roundIndex + 1 < total) setSelectedSide(null); // clear in the same batch as the advance — no flash on the next card
+    await flow.advance();       // answer already saved on pick — just advance / finish
+  };
+
+  const beginPartnerTurn = () => {
+    haptic("medium");
     setSelectedSide(null);
-    setPhase("playing");
+    flow.beginPartnerTurn();
   };
 
   if (total === 0) {
@@ -287,6 +225,8 @@ function RoundRevealGameContent(props: RoundRevealGameProps & { session: GameSes
           accentColor={accentColor}
           allowBoth={allowBoth}
           unitLabel={unitLabel}
+          variant={resultsVariant}
+          conversationStarters={conversationStarters}
           onDone={onClose}
         />
       );
@@ -328,16 +268,21 @@ function RoundRevealGameContent(props: RoundRevealGameProps & { session: GameSes
         </View>
       )}
 
-      {/* ── PENDING (separate mode) — "You're all done." ── */}
+      {/* ── PENDING (separate mode) — finished first; free to leave. ── */}
       {phase === "pending" && (
         <ScrollView contentContainerStyle={S.centerWrap}>
           <Text style={{ fontSize: 56 }}>✅</Text>
-          <Text style={[S.introTitle, { color: colors.foreground }]}>You're all done</Text>
+          <Text style={[S.introTitle, { color: colors.foreground }]}>You're all done.</Text>
           <Text style={[S.introSub, { color: colors.mutedForeground, textAlign: "center" }]}>
-            Your answers are saved. We'll compare them after {partnerName} finishes.
+            Your shared results will unlock after {partnerName} finishes. We'll let you both know — no need to wait here.
           </Text>
-          <Pressable style={S.doneBtn} onPress={onClose}>
-            <Text style={[S.doneBtnTxt, { color: colors.mutedForeground }]}>Done for now</Text>
+          <Pressable style={S.primaryBtnWrap} onPress={() => router.replace("/play-together" as any)}>
+            <LinearGradient colors={[accentColor, accentColor2]} style={S.primaryBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+              <Text style={S.primaryBtnTxt}>Back to Play Together</Text>
+            </LinearGradient>
+          </Pressable>
+          <Pressable style={S.doneBtn} onPress={() => router.replace("/(tabs)" as any)}>
+            <Text style={[S.doneBtnTxt, { color: colors.mutedForeground }]}>Return Home</Text>
           </Pressable>
         </ScrollView>
       )}
@@ -422,8 +367,9 @@ function RoundRevealGameContent(props: RoundRevealGameProps & { session: GameSes
           </ScrollView>
 
           {/* Next only ever appears once a pick has been made for this
-              question — never enabled beforehand. */}
-          {selectedSide && (
+              question — never enabled beforehand. Hidden entirely in
+              auto-advance mode, where a pick advances on its own. */}
+          {selectedSide && !autoAdvance && (
             <View style={[S.footer, { paddingBottom: insets.bottom + 16 }]}>
               <Pressable style={S.nextBtnWrap} onPress={goNext}>
                 <LinearGradient colors={[accentColor, accentColor2]} style={S.nextBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>

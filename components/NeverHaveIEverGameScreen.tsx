@@ -26,6 +26,13 @@ export function NeverHaveIEverGameScreen({ session, ...rest }: Props) {
       accentColor2="#A855F7"
       rounds={NEVER_HAVE_I_EVER}
       unitLabel="Statement"
+      autoAdvance
+      resultsVariant="nhie"
+      conversationStarters={[
+        "Ask about one thing only one of you has done — how was it?",
+        "Any “I have” answers that surprised you about each other?",
+        "Pick a “never” you'd both like to try together someday.",
+      ]}
     />
   );
 }

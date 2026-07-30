@@ -5,6 +5,7 @@ import {
   Animated, LayoutAnimation, UIManager, Image, Dimensions, Keyboard,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { NAV_CLEARANCE } from "../../constants/navigation";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import Swipeable from "react-native-gesture-handler/Swipeable";
@@ -74,6 +75,17 @@ function getWeekStart(): string {
   return d.toISOString().split("T")[0];
 }
 
+// Human-readable "Mon start – Sun end" label for the CURRENT week, derived from
+// the SAME getWeekStart() the counting uses (Monday-based, local), so the shown
+// range and the counted range never diverge. Display only — no new week logic.
+function formatWeekRange(weekStart: string): string {
+  const [y, m, d] = weekStart.split("-").map(Number);
+  const start = new Date(y, m - 1, d);
+  const end   = new Date(y, m - 1, d + 6);
+  const fmt = (dt: Date) => dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `${fmt(start)} – ${fmt(end)}`;
+}
+
 async function sendTaskAssignedPush(partnerCode: string, senderName: string, taskTitle: string): Promise<void> {
   try {
     const snap = await getDoc(doc(db, "users", partnerCode));
@@ -127,33 +139,61 @@ function Avatar({ name, color, size = 24 }: { name: string; color: string; size?
 }
 
 // ── TodayProgressCard ─────────────────────────────────────────────────────────
-// The first thing users see below the Add Task button — a rolling "today"
-// view: every currently-open task, plus anything completed today (tasks
-// completed on a prior day drop out automatically once the date rolls over).
+// Household-level summary of today's shared workload — a single overall bar that
+// COMPLEMENTS the per-user sections (which show individual contribution) rather
+// than repeating them. Counts come from the same deduped task set that drives
+// the user sections, so shared ("both") tasks are never double-counted.
 
 function TodayProgressCard({ completed, total, colors }: { completed: number; total: number; colors: ThemeColors }) {
-  const pct = total === 0 ? 0 : Math.round((completed / total) * 100);
-  const remaining = total - completed;
+  const pct       = total === 0 ? 0 : Math.min(100, Math.round((completed / total) * 100)); // guard ÷0 / NaN / >100
+  const remaining = Math.max(0, total - completed);
+  const isDone    = total > 0 && completed >= total;
+
   const message =
-    total === 0        ? "Add a task to get started."
-    : remaining === 0   ? "Great teamwork today."
-    : remaining === 1   ? "Only 1 task left."
-    : `Only ${remaining} tasks left.`;
+    total === 0          ? "No tasks planned yet."
+    : completed === 0     ? "Ready when you are."
+    : isDone              ? "Everything is done for today."
+    : pct < 50            ? "You're getting started."
+    : pct < 75            ? "Good progress — keep going."
+    : `Almost there — only ${remaining} left.`;
+
+  const a11yLabel = `Today's progress: ${completed} of ${total} tasks completed, ${pct} percent. ${message}`;
 
   return (
-    <View style={{ backgroundColor: colors.card, borderRadius: 22, padding: 20, gap: 14, borderWidth: 1, borderColor: colors.border + "30" }}>
-      <Text style={{ fontSize: 12, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1.2, color: colors.mutedForeground }}>{"Today's Progress"}</Text>
-      <View style={{ gap: 9 }}>
-        <View style={{ height: 10, backgroundColor: colors.border + "35", borderRadius: 5, overflow: "hidden" }}>
-          <LinearGradient
-            colors={[colors.primary, colors.accent]}
-            start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-            style={{ height: "100%", width: `${pct}%` as any, borderRadius: 5 }}
-          />
-        </View>
-        <Text style={{ fontSize: 14, fontWeight: "700", color: colors.foreground }}>{`${completed} of ${total} tasks completed`}</Text>
+    <View
+      style={{ backgroundColor: colors.card, borderRadius: 22, padding: 20, gap: 12, borderWidth: 1, borderColor: colors.border + "30" }}
+      accessible
+      accessibilityLabel={a11yLabel}
+    >
+      {/* Top row: label + compact percentage */}
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <Text style={{ flex: 1, fontSize: 12, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1.2, color: colors.mutedForeground }}>
+          {"Today's Progress"}
+        </Text>
+        <Text style={{ fontSize: 13, fontWeight: "800", color: isDone ? colors.primary : colors.foreground }}>{`${pct}%`}</Text>
       </View>
-      <Text style={{ fontSize: 13, color: colors.mutedForeground, textAlign: "center" }}>{message}</Text>
+
+      {/* Middle: count */}
+      <Text style={{ fontSize: 15, fontWeight: "700", color: colors.foreground }}>{`${completed} of ${total} tasks completed`}</Text>
+
+      {/* Progress bar */}
+      <View
+        style={{ height: 10, backgroundColor: colors.border + "35", borderRadius: 5, overflow: "hidden" }}
+        accessibilityRole="progressbar"
+        accessibilityValue={{ min: 0, max: 100, now: pct }}
+      >
+        <LinearGradient
+          colors={[colors.primary, colors.accent]}
+          start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+          style={{ height: "100%", width: `${pct}%` as any, borderRadius: 5 }}
+        />
+      </View>
+
+      {/* Bottom: dynamic status message (wraps for large text / long copy) */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        {isDone && <Ionicons name="checkmark-circle" size={15} color={colors.primary} />}
+        <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: colors.mutedForeground }}>{message}</Text>
+      </View>
     </View>
   );
 }
@@ -161,64 +201,85 @@ function TodayProgressCard({ completed, total, colors }: { completed: number; to
 // ── WeeklyContributionCard ────────────────────────────────────────────────────
 
 function WeeklyContributionCard({
-  myName, partnerName, myCount, partnerCount, myColor, partnerColor, colors,
+  myName, partnerName, myPhoto, partnerPhoto, myCount, partnerCount, myColor, partnerColor, weekRange, colors,
 }: {
-  myName: string; partnerName: string; myCount: number; partnerCount: number;
-  myColor: string; partnerColor: string; colors: ThemeColors;
+  myName: string; partnerName: string; myPhoto?: string; partnerPhoto?: string;
+  myCount: number; partnerCount: number; myColor: string; partnerColor: string;
+  weekRange: string; colors: ThemeColors;
 }) {
-  const diff = Math.abs(myCount - partnerCount);
+  // Reuses the app's completer-credited weekly counts (see myWeeklyCount /
+  // partnerWeeklyCount). Percentages are of the household's completed tasks; the
+  // partner's is derived as 100 − mine so the two always total exactly 100.
+  const household  = myCount + partnerCount;                                    // guards below avoid ÷0 / NaN
+  const myPct      = household === 0 ? 0 : Math.round((myCount / household) * 100);
+  const partnerPct = household === 0 ? 0 : 100 - myPct;
+
+  // Neutral, supportive tone — never judgmental, no winner/behind language.
   const message =
-    diff === 0  ? "Perfect balance this week."
-    : diff <= 2 ? `Only ${diff} task${diff === 1 ? "" : "s"} apart.`
-    : `${myCount > partnerCount ? myName : partnerName} has taken on more this week.`;
+    household === 0             ? "No tasks completed this week yet."
+    : myCount === partnerCount   ? "Both of you contributed equally this week."
+    : "Shared contribution this week.";
+
+  const people = [
+    { id: "me",      name: myName,      photo: myPhoto,      count: myCount,      pct: myPct,      color: myColor      },
+    { id: "partner", name: partnerName, photo: partnerPhoto, count: partnerCount, pct: partnerPct, color: partnerColor },
+  ];
 
   return (
-    <View style={{ backgroundColor: colors.card, borderRadius: 22, padding: 20, gap: 16, borderWidth: 1, borderColor: colors.border + "30" }}>
-      <Text style={{ fontSize: 12, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1.2, color: colors.mutedForeground }}>{"Weekly Contribution"}</Text>
+    <View style={{ backgroundColor: colors.card, borderRadius: 22, padding: 20, gap: 14, borderWidth: 1, borderColor: colors.border + "30" }}>
+      {/* Heading + current-week range */}
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <Text style={{ flexShrink: 1, fontSize: 12, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1.2, color: colors.mutedForeground }}>{"Weekly Contribution"}</Text>
+        <Text style={{ fontSize: 12, fontWeight: "600", color: colors.mutedForeground }} numberOfLines={1}>{weekRange}</Text>
+      </View>
+
+      {/* Shared split comparison bar (Option A) — one bar for both, same scale.
+          Empty neutral track when nobody has completed anything this week. */}
+      <View
+        style={{ flexDirection: "row", height: 10, borderRadius: 5, overflow: "hidden", backgroundColor: colors.border + "35" }}
+        accessibilityRole="progressbar"
+        accessibilityLabel={
+          household === 0
+            ? "No tasks completed this week yet"
+            : `Shared contribution: ${myName} ${myPct} percent, ${partnerName} ${partnerPct} percent`
+        }
+      >
+        {myCount > 0      && <View style={{ flex: myCount,      backgroundColor: myColor      }} />}
+        {partnerCount > 0 && <View style={{ flex: partnerCount, backgroundColor: partnerColor }} />}
+      </View>
+
+      {/* Per-person rows: photo/avatar, name, count, percentage */}
       <View style={{ gap: 12 }}>
-        {[
-          { name: myName,      count: myCount,      color: myColor      },
-          { name: partnerName, count: partnerCount, color: partnerColor },
-        ].map(p => (
-          <View key={p.name} style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <Avatar name={p.name} color={p.color} size={32} />
+        {people.map(p => (
+          <View
+            key={p.id}
+            style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+            accessible
+            accessibilityLabel={`${p.name} completed ${p.count} of ${household} household tasks this week, ${p.pct} percent`}
+          >
+            {p.photo ? (
+              <Image
+                source={{ uri: p.photo }}
+                style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.surface }}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
+            ) : (
+              <Avatar name={p.name} color={p.color} size={32} />
+            )}
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 15, fontWeight: "800", color: colors.foreground }}>{p.name}</Text>
+              <Text style={{ fontSize: 15, fontWeight: "800", color: colors.foreground }} numberOfLines={1}>{p.name}</Text>
               <Text style={{ fontSize: 12.5, color: colors.mutedForeground, fontWeight: "600", marginTop: 1 }}>
                 {`${p.count} task${p.count === 1 ? "" : "s"} completed`}
               </Text>
             </View>
+            <Text style={{ fontSize: 15, fontWeight: "800", color: colors.foreground }}>{`${p.pct}%`}</Text>
           </View>
         ))}
       </View>
+
+      {/* Supportive summary line */}
       <Text style={{ fontSize: 13, color: colors.mutedForeground, textAlign: "center", lineHeight: 19 }}>{message}</Text>
-    </View>
-  );
-}
-
-// ── Recent Activity ───────────────────────────────────────────────────────────
-
-type ActivityEvent = { id: string; kind: "completed" | "added"; name: string; title: string; at: string };
-
-function RecentActivityCard({ events, colors }: { events: ActivityEvent[]; colors: ThemeColors }) {
-  if (events.length === 0) return null;
-  return (
-    <View style={{ backgroundColor: colors.card, borderRadius: 22, padding: 20, gap: 14, borderWidth: 1, borderColor: colors.border + "30" }}>
-      <Text style={{ fontSize: 12, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1.2, color: colors.mutedForeground }}>{"Recent Activity"}</Text>
-      <View style={{ gap: 12 }}>
-        {events.map(e => (
-          <View key={e.id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Ionicons
-              name={e.kind === "completed" ? "checkmark-circle" : "add-circle"}
-              size={17}
-              color={e.kind === "completed" ? "#22C55E" : colors.primary}
-            />
-            <Text style={{ flex: 1, fontSize: 13.5, fontWeight: "600", color: colors.foreground }} numberOfLines={1}>
-              {e.name} {e.kind === "completed" ? "completed" : "added"} {e.title}
-            </Text>
-          </View>
-        ))}
-      </View>
     </View>
   );
 }
@@ -226,22 +287,22 @@ function RecentActivityCard({ events, colors }: { events: ActivityEvent[]; color
 // ── TaskCard ──────────────────────────────────────────────────────────────────
 
 function TaskCard({
-  task, myId, myName, partnerName, myColor, partnerColor,
-  canAct, onToggle, onEdit, onSwipeDelete, colors, S,
+  task, canAct, onToggle, onEdit, onSwipeDelete, colors, S,
 }: {
-  task: Task; myId: string; myName: string; partnerName: string;
-  myColor: string; partnerColor: string;
+  task: Task;
   canAct: boolean; onToggle: () => void; onEdit: () => void;
   onSwipeDelete: () => void; colors: ThemeColors; S: ReturnType<typeof makeStyles>;
 }) {
   const swipeRef  = useRef<Swipeable>(null);
   const scaleAnim = useRef(new Animated.Value(1)).current;
 
-  const isShared      = task.assignedToUserId === "both";
-  const isMine         = task.assignedToUserId === myId;
-  const assignedName  = isShared ? "Anyone" : isMine ? myName : partnerName;
-  const assignedColor = isShared ? colors.purple : isMine ? myColor : partnerColor;
-  const dueLabel       = fmtDueLabel(task.dueDate);
+  // The owner is now shown by the section header, so the per-card "Assigned to"
+  // line is gone. Card meta = category icon (existing taskType), due date (when
+  // set), and the existing chore-challenge source — nothing invented.
+  const dueLabel = fmtDueLabel(task.dueDate);
+  const typeMeta = TASK_TYPES.find(t => t.id === task.taskType);
+  const isFromChallenge = task.source === "choreChallenge";
+  const hasMeta = !!typeMeta || !!dueLabel || isFromChallenge;
 
   const handleToggle = () => {
     if (!task.completed) {
@@ -291,39 +352,44 @@ function TaskCard({
     >
       <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
         <Pressable style={[S.taskCard, task.completed && S.taskCardDone]} onPress={handleRowPress}>
-          <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
-            <Text style={[S.taskCardTitle, task.completed && S.taskStrike]} numberOfLines={2}>{task.title}</Text>
+          <View style={S.taskRow}>
+            {/* Completion control (left) — always tappable, like the swipe "Done". */}
+            <Pressable
+              onPress={handleToggle}
+              hitSlop={10}
+              style={S.checkHit}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: task.completed }}
+              accessibilityLabel={`${task.completed ? "Completed" : "Mark complete"}: ${task.title}`}
+            >
+              {task.completed ? (
+                <LinearGradient colors={[colors.primary, colors.accent]} style={S.checkFilled}>
+                  <Ionicons name="checkmark" size={15} color="#fff" />
+                </LinearGradient>
+              ) : (
+                <View style={S.checkEmpty} />
+              )}
+            </Pressable>
+
+            {/* Task info (center) — title is the strongest element, wraps to 2 lines. */}
+            <View style={S.taskCenter}>
+              <Text style={[S.taskCardTitle, task.completed && S.taskStrike]} numberOfLines={2}>{task.title}</Text>
+              {hasMeta && (
+                <View style={S.taskMetaRow}>
+                  {typeMeta && <Ionicons name={typeMeta.icon} size={13} color={colors.mutedForeground} />}
+                  {dueLabel && <Text style={S.taskCardMeta}>{`Due ${dueLabel}`}</Text>}
+                  {isFromChallenge && <Text style={S.taskCardMeta}>{"From Chore Blitz"}</Text>}
+                </View>
+              )}
+            </View>
+
+            {/* Existing repeat indicator (right). */}
             {task.recurringSchedule && (
               <View style={S.recurringBadge}>
                 <Text style={S.recurringBadgeText}>{task.recurringSchedule}</Text>
               </View>
             )}
           </View>
-
-          <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-            <Avatar name={assignedName} color={assignedColor} size={16} />
-            <Text style={S.taskCardMeta}>{`Assigned to ${assignedName}`}</Text>
-            {dueLabel && <Text style={S.taskCardMeta}>{`·  Due ${dueLabel}`}</Text>}
-          </View>
-
-          {task.source === "choreChallenge" && (
-            <Text style={S.taskCardSource}>{"From Chore Challenge"}</Text>
-          )}
-
-          <View style={S.taskCardDivider} />
-
-          <Pressable onPress={handleToggle} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            {task.completed ? (
-              <LinearGradient colors={[colors.primary, colors.accent]} style={S.checkFilled}>
-                <Ionicons name="checkmark" size={13} color="#fff" />
-              </LinearGradient>
-            ) : (
-              <View style={S.checkEmpty} />
-            )}
-            <Text style={[S.markCompleteText, task.completed && { color: colors.mutedForeground }]}>
-              {task.completed ? "Completed" : "Mark Complete"}
-            </Text>
-          </Pressable>
         </Pressable>
       </Animated.View>
     </Swipeable>
@@ -336,7 +402,7 @@ function TaskCard({
 
 function TaskSheet({
   visible, onClose, editingTask,
-  myId, partnerId, myName, partnerName, isCouple,
+  myId, partnerId, myName, partnerName, myPhoto, partnerPhoto, isCouple,
   addTask, updateTask, onSaved,
   colors, S,
 }: {
@@ -347,6 +413,8 @@ function TaskSheet({
   partnerId:   string;
   myName:      string;
   partnerName: string;
+  myPhoto?:    string;
+  partnerPhoto?: string;
   isCouple:    boolean;
   addTask:     (input: NewTaskInput) => Promise<void>;
   updateTask:  (taskId: string, patch: TaskPatch) => Promise<void>;
@@ -364,6 +432,7 @@ function TaskSheet({
   const [assignee,     setAssignee]     = useState(myId);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [saving,       setSaving]       = useState(false);
+  const [error,        setError]        = useState<string | null>(null);
 
   // Task Name focus drives an Apple Notes/Reminders-style expand: while
   // typing, the sheet grows to fill the screen and every other control
@@ -388,6 +457,7 @@ function TaskSheet({
       setCustomDate(""); setRepeat("Never"); setAssignee(myId);
     }
     setSaving(false);
+    setError(null);
     setNameFocused(!editingTask);
   }, [visible, editingTask, myId]);
 
@@ -412,26 +482,40 @@ function TaskSheet({
   };
 
   const handleSave = async () => {
+    // Block empty / whitespace-only titles and repeated taps while saving.
     if (!title.trim() || saving) return;
     setSaving(true);
+    setError(null);
     const resolvedDue = dueOpt === "Choose Date" ? (customDate || null) : resolveDate(dueOpt);
     const recurring   = repeat === "Never" ? null : repeat;
     const assigneeName = assignee === "both" ? "Anyone" : assignee === myId ? myName : partnerName;
 
-    if (editingTask) {
-      await updateTask(editingTask.id, {
-        title: title.trim(), taskType: category, dueDate: resolvedDue,
-        recurringSchedule: recurring, assignedToUserId: assignee, assignedToName: assigneeName,
-      });
-    } else {
-      await addTask({
-        title: title.trim(), assignedToUserId: assignee, assignedToName: assigneeName,
-        taskType: category, dueDate: resolvedDue, recurringSchedule: recurring,
-      });
+    try {
+      if (editingTask) {
+        await updateTask(editingTask.id, {
+          title: title.trim(), taskType: category, dueDate: resolvedDue,
+          recurringSchedule: recurring, assignedToUserId: assignee, assignedToName: assigneeName,
+        });
+      } else {
+        await addTask({
+          title: title.trim(), assignedToUserId: assignee, assignedToName: assigneeName,
+          taskType: category, dueDate: resolvedDue, recurringSchedule: recurring,
+        });
+      }
+      // Success ONLY: notify + close. The form clears on the next open. Firestore
+      // (via the existing addTask/updateTask) is the single source — no optimistic
+      // local insert here, so the listener never yields a duplicate.
+      onSaved(title.trim(), assignee, !editingTask);
+      onClose();
+    } catch {
+      // Keep the sheet open, preserve the entered title/selections, surface a
+      // calm non-technical message, and re-enable the button (finally).
+      setError(editingTask
+        ? "We couldn't update this task. Please try again."
+        : "We couldn't add this task. Please try again.");
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
-    onSaved(title.trim(), assignee, !editingTask);
-    onClose();
   };
 
   return (
@@ -449,7 +533,7 @@ function TaskSheet({
           <View style={S.sheetHandle} />
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
             <Text style={S.formTitle}>{editingTask ? "Edit Task" : "Add Task"}</Text>
-            <Pressable onPress={onClose} hitSlop={12}>
+            <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={22} color={colors.mutedForeground} />
             </Pressable>
           </View>
@@ -461,20 +545,21 @@ function TaskSheet({
           >
             <View style={{ gap: 20, paddingTop: nameFocused ? 28 : 8, paddingBottom: 8 }}>
               <View>
-                <Text style={S.fieldLabel}>{"Task Name"}</Text>
+                <Text style={S.fieldLabel}>{"Task name"}</Text>
                 <TextInput
                   ref={titleInputRef}
                   style={S.input}
-                  placeholder="e.g. Take out trash"
+                  placeholder="What needs to get done?"
                   placeholderTextColor={colors.mutedForeground}
                   value={title}
-                  onChangeText={setTitle}
+                  onChangeText={(t) => { setTitle(t); if (error) setError(null); }}
                   autoFocus={!editingTask}
                   maxLength={80}
                   onFocus={expandNow}
                   onBlur={collapseNow}
                   returnKeyType="done"
                   onSubmitEditing={() => titleInputRef.current?.blur()}
+                  accessibilityLabel="Task name"
                 />
                 {nameFocused && (
                   <Text style={S.fieldHelper}>{"Give your task a name"}</Text>
@@ -483,21 +568,34 @@ function TaskSheet({
 
               {!nameFocused && isCouple && (
                 <View>
-                  <Text style={S.fieldLabel}>{"Assign To"}</Text>
+                  <Text style={S.fieldLabel}>{"Assign to"}</Text>
                   <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
                     {[
-                      { value: myId,      label: myName,      color: colors.secondary },
-                      { value: partnerId, label: partnerName, color: colors.primary   },
-                      { value: "both",    label: "Anyone",    color: colors.purple    },
-                    ].map(opt => (
-                      <Pressable
-                        key={opt.value}
-                        style={[S.assignBtn, assignee === opt.value && { borderColor: opt.color, backgroundColor: opt.color + "10" }]}
-                        onPress={() => setAssignee(opt.value)}
-                      >
-                        <Text style={[S.assignBtnText, assignee === opt.value && { color: opt.color }]} numberOfLines={1}>{opt.label}</Text>
-                      </Pressable>
-                    ))}
+                      { value: myId,      label: myName,      color: colors.secondary, photo: myPhoto,      shared: false },
+                      { value: partnerId, label: partnerName, color: colors.primary,   photo: partnerPhoto, shared: false },
+                      { value: "both",    label: "Anyone",    color: colors.purple,    photo: undefined,    shared: true  },
+                    ].map(opt => {
+                      const selected = assignee === opt.value;
+                      return (
+                        <Pressable
+                          key={opt.value}
+                          style={[S.assignBtn, selected && { borderColor: opt.color, backgroundColor: opt.color + "10" }]}
+                          onPress={() => setAssignee(opt.value)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          accessibilityLabel={`Assign to ${opt.label}`}
+                        >
+                          {opt.photo ? (
+                            <Image source={{ uri: opt.photo }} style={S.assignAvatar} accessibilityElementsHidden importantForAccessibility="no" />
+                          ) : opt.shared ? (
+                            <Ionicons name="people-outline" size={16} color={selected ? opt.color : colors.mutedForeground} />
+                          ) : (
+                            <Avatar name={opt.label} color={opt.color} size={20} />
+                          )}
+                          <Text style={[S.assignBtnText, selected && { color: opt.color }]} numberOfLines={1}>{opt.label}</Text>
+                        </Pressable>
+                      );
+                    })}
                   </View>
                 </View>
               )}
@@ -567,11 +665,25 @@ function TaskSheet({
             </View>
           </ScrollView>
 
+          {!nameFocused && !!error && (
+            <View style={S.formErrorRow} accessibilityLiveRegion="polite">
+              <Ionicons name="alert-circle-outline" size={16} color={colors.foreground} />
+              <Text style={[S.formErrorText, { color: colors.foreground }]}>{error}</Text>
+            </View>
+          )}
+
           {!nameFocused && (
-            <Pressable style={[S.confirmBtn, { marginTop: 16 }, !title.trim() && { opacity: 0.4 }]} onPress={handleSave} disabled={!title.trim() || saving}>
+            <Pressable
+              style={[S.confirmBtn, { marginTop: 16 }, !title.trim() && { opacity: 0.4 }]}
+              onPress={handleSave}
+              disabled={!title.trim() || saving}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !title.trim() || saving, busy: saving }}
+              accessibilityLabel={editingTask ? "Save Task" : "Add Task"}
+            >
               <LinearGradient colors={[colors.primary, colors.accent]} style={S.confirmGrad}>
                 {saving ? <ActivityIndicator color="#fff" size="small" /> : (
-                  <Text style={S.confirmBtnText}>{"Save Task"}</Text>
+                  <Text style={S.confirmBtnText}>{editingTask ? "Save Task" : "Add Task"}</Text>
                 )}
               </LinearGradient>
             </Pressable>
@@ -587,6 +699,94 @@ function TaskSheet({
         </View>
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+// ── PersonSection ─────────────────────────────────────────────────────────────
+// One task section per paired user. The header carries the person's real profile
+// name + photo (falling back to the existing initials Avatar when there's no
+// photo), so the repeated per-card "Assigned to" line is no longer needed.
+// Uncompleted tasks render first, completed at the bottom; an empty section
+// shows a simple message. All colors come from theme tokens.
+
+function PersonSection({
+  name, photo, color, tasks, canAct, onToggle, onEdit, onDelete, colors, S,
+}: {
+  name: string; photo?: string; color: string; tasks: Task[];
+  canAct: (t: Task) => boolean;
+  onToggle: (t: Task) => void; onEdit: (t: Task) => void; onDelete: (t: Task) => void;
+  colors: ThemeColors; S: ReturnType<typeof makeStyles>;
+}) {
+  const ordered = useMemo(
+    () => [...tasks.filter(t => !t.completed), ...tasks.filter(t => t.completed)],
+    [tasks],
+  );
+
+  // Per-user progress from this person's OWN assigned tasks only. Recomputed on
+  // every `tasks` change, so it updates immediately on complete/reopen and stays
+  // in sync across both devices (tasks come from the shared Firestore listener).
+  const { total, completed, pct } = useMemo(() => {
+    const t = tasks.length;
+    const c = tasks.filter(x => x.completed).length;
+    return { total: t, completed: c, pct: t === 0 ? 0 : Math.round((c / t) * 100) }; // guard ÷0 / NaN
+  }, [tasks]);
+
+  return (
+    <View style={{ gap: 12 }}>
+      {/* Compact per-user header — subtle rounded card for clear separation. */}
+      <View style={S.personHeaderCard}>
+        <View style={S.personHeaderTop}>
+          {photo ? (
+            <Image
+              source={{ uri: photo }}
+              style={S.personPhoto}
+              accessible
+              accessibilityLabel={`${name} profile photo`}
+            />
+          ) : (
+            <Avatar name={name} color={color} size={34} />
+          )}
+          <Text style={S.personName} numberOfLines={1}>{name}</Text>
+        </View>
+
+        <View style={S.personProgressRow}>
+          <Text style={S.personProgressText} numberOfLines={1}>
+            {`${completed} of ${total} completed`}
+          </Text>
+          <Text style={S.personProgressPct}>{`${pct}%`}</Text>
+        </View>
+
+        <View
+          style={S.personProgressTrack}
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel={`${name}: ${completed} of ${total} tasks completed, ${pct} percent`}
+        >
+          <LinearGradient
+            colors={[colors.primary, colors.accent]}
+            start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+            style={[S.personProgressFill, { width: `${pct}%` as any }]}
+          />
+        </View>
+      </View>
+
+      {ordered.length === 0 ? (
+        <Text style={S.personEmpty}>{"No tasks assigned yet."}</Text>
+      ) : (
+        ordered.map(t => (
+          <TaskCard
+            key={t.id}
+            task={t}
+            canAct={canAct(t)}
+            onToggle={() => onToggle(t)}
+            onEdit={() => onEdit(t)}
+            onSwipeDelete={() => onDelete(t)}
+            colors={colors}
+            S={S}
+          />
+        ))
+      )}
+    </View>
   );
 }
 
@@ -609,25 +809,41 @@ export default function WorkloadScreen() {
   const partnerId = partner?.inviteCode ?? "";
   const myName    = user?.name          ?? "Me";
   const partnerName = partner?.name     ?? "Partner";
+  const myPhoto      = user?.profilePicture;
+  const partnerPhoto = partner?.profilePicture;
 
   const myColor      = colors.primary;
   const partnerColor = colors.purple;
 
-  // Sorted task list: pending first, completed last
+  // Sorted task list: pending first, completed last (solo view / fallback).
   const sortedTasks = useMemo(() => {
     const pending = tasks.filter(t => !t.completed);
     const done    = tasks.filter(t => t.completed);
     return [...pending, ...done];
   }, [tasks]);
 
-  // Today's Progress — every open task, plus anything completed today.
-  // Tasks completed on a prior day roll off automatically once the date
-  // changes, so this always reads as "today," never a growing all-time count.
-  const { todaysCompleted, todaysTotal } = useMemo(() => {
-    const todayStr = new Date().toISOString().split("T")[0];
-    const relevant = tasks.filter(t => !t.completed || (t.completedAt ?? "").startsWith(todayStr));
-    return { todaysCompleted: relevant.filter(t => t.completed).length, todaysTotal: relevant.length };
-  }, [tasks]);
+  // Per-person groupings (couple view), by the existing assignedToUserId. Tasks
+  // assigned to "both" (Anyone) belong to either partner, so they appear in each
+  // person's section; anything not explicitly the partner's falls to the current
+  // user so no task is ever hidden. PersonSection handles pending-first ordering.
+  const myTasks = useMemo(
+    () => tasks.filter(t => t.assignedToUserId !== partnerId),
+    [tasks, partnerId],
+  );
+  const partnerTasks = useMemo(
+    () => tasks.filter(t => t.assignedToUserId === partnerId || t.assignedToUserId === "both"),
+    [tasks, partnerId],
+  );
+
+  // Household summary — the SAME deduped task set that drives the user sections.
+  // The sections' myTasks ∪ partnerTasks == `tasks`, and shared ("both") tasks
+  // appear in both sections, so counting `tasks` directly gives the correct
+  // household totals with nothing counted twice. `tasks` already excludes
+  // deleted tasks, and updates on add / complete / reopen / delete / reassign.
+  const { householdCompleted, householdTotal } = useMemo(() => ({
+    householdCompleted: tasks.filter(t => t.completed).length,
+    householdTotal:     tasks.length,
+  }), [tasks]);
 
   // Weekly Contribution — completed-task counts credited to whoever actually
   // completed the task (not who it was assigned to), so a shared/"Anyone"
@@ -641,33 +857,8 @@ export default function WorkloadScreen() {
     };
   }, [tasks, myId, partnerId]);
 
-  const resolveActorName = (id: string | null) => {
-    if (!id || id === myId) return myName;
-    if (id === partnerId) return partnerName;
-    return "Someone";
-  };
-
-  // Recent Activity — derived from the tasks themselves (completedAt for
-  // completions, createdAt for additions), no separate activity log needed.
-  const activity = useMemo((): ActivityEvent[] => {
-    const events: ActivityEvent[] = [];
-    for (const t of tasks) {
-      if (t.completed && t.completedAt) {
-        events.push({ id: `${t.id}-c`, kind: "completed", name: resolveActorName(t.completedByUserId), title: t.title, at: t.completedAt });
-      }
-      if (t.createdAt) {
-        events.push({ id: `${t.id}-a`, kind: "added", name: resolveActorName(t.createdByUserId), title: t.title, at: t.createdAt });
-      }
-    }
-    return events.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, myId, partnerId, myName, partnerName]);
-
-  // Smoothly animates new/reordered Recent Activity rows into place.
-  const activityKey = activity.map(a => a.id).join(",");
-  useEffect(() => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-  }, [activityKey]);
+  // Display label for the current week, from the same getWeekStart() the counts use.
+  const weekRange = useMemo(() => formatWeekRange(getWeekStart()), []);
 
   // ── Add/Edit Task sheet ───────────────────────────────────────────────────────
   const [showTaskSheet, setShowTaskSheet] = useState(false);
@@ -729,7 +920,7 @@ export default function WorkloadScreen() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 108 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + NAV_CLEARANCE }}
       >
         {/* Header */}
         <View style={[S.header, { paddingTop: insets.top + 16 }]}>
@@ -747,70 +938,114 @@ export default function WorkloadScreen() {
         </View>
 
         <View style={S.content}>
-          {/* Primary CTA */}
-          <Pressable onPress={openAddTask} style={S.primaryCta}>
-            <Ionicons name="add" size={20} color="#fff" />
-            <Text style={S.primaryCtaText}>{"Add Task"}</Text>
-          </Pressable>
-
-          {/* Household Chore Library — shared reusable chores (also used by
-              Chore Challenge). */}
-          <Pressable onPress={() => setShowChoreLibrary(true)} style={S.libraryBtn}>
-            <Ionicons name="albums-outline" size={17} color={colors.primary} />
-            <Text style={[S.libraryBtnText, { color: colors.primary }]}>{"Household Chore Library"}</Text>
-            <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
-          </Pressable>
-
           {loading ? (
             <View style={{ alignItems: "center", paddingVertical: 60 }}>
               <ActivityIndicator color={colors.primary} size="large" />
             </View>
-          ) : tasks.length === 0 ? (
-            <View style={S.emptyState}>
-              <Image source={EMPTY_ILLUSTRATION} style={S.emptyIllustration} resizeMode="contain" />
-              <Text style={S.emptyTitle}>{"No shared tasks yet"}</Text>
-              <Text style={S.emptyBody}>{"Create your first task to start sharing responsibilities together."}</Text>
-            </View>
           ) : (
             <>
-              <TodayProgressCard completed={todaysCompleted} total={todaysTotal} colors={colors} />
+              {/* Household summary — always visible, including the 0-of-0 empty state. */}
+              <TodayProgressCard completed={householdCompleted} total={householdTotal} colors={colors} />
 
-              {/* Today's Tasks */}
-              <View style={{ gap: 12 }}>
-                <Text style={S.sectionLabel}>{"Today's Tasks"}</Text>
-                {sortedTasks.map(t => (
-                  <TaskCard
-                    key={t.id}
-                    task={t}
-                    myId={myId}
-                    myName={myName}
-                    partnerName={partnerName}
-                    myColor={myColor}
-                    partnerColor={partnerColor}
-                    canAct={canAct(t)}
-                    onToggle={() => toggleTask(t)}
-                    onEdit={() => openEdit(t)}
-                    onSwipeDelete={() => confirmAndDelete(t)}
+              {/* Primary Add Task action (Option A) — below Today's Progress and
+                  above the user sections. One clear primary; never overlays task
+                  cards, swipe actions, or the tab bar. */}
+              <Pressable
+                onPress={openAddTask}
+                style={S.primaryCta}
+                accessibilityRole="button"
+                accessibilityLabel="Add Task"
+              >
+                <Ionicons name="add" size={20} color="#fff" />
+                <Text style={S.primaryCtaText}>{"Add Task"}</Text>
+              </Pressable>
+
+              {tasks.length === 0 ? (
+                <View style={S.emptyState}>
+                  <Image source={EMPTY_ILLUSTRATION} style={S.emptyIllustration} resizeMode="contain" />
+                  <Text style={S.emptyTitle}>{"No shared tasks yet"}</Text>
+                  <Text style={S.emptyBody}>{"Create your first task to start sharing responsibilities together."}</Text>
+                </View>
+              ) : (
+                <>
+              {/* Today's Tasks — one section per paired user (couple view), or a
+                  single flat list when solo. */}
+              {isCouple ? (
+                <>
+                  <PersonSection
+                    name={myName}
+                    photo={myPhoto}
+                    color={myColor}
+                    tasks={myTasks}
+                    canAct={canAct}
+                    onToggle={toggleTask}
+                    onEdit={openEdit}
+                    onDelete={confirmAndDelete}
                     colors={colors}
                     S={S}
                   />
-                ))}
-              </View>
+                  <PersonSection
+                    name={partnerName}
+                    photo={partnerPhoto}
+                    color={partnerColor}
+                    tasks={partnerTasks}
+                    canAct={canAct}
+                    onToggle={toggleTask}
+                    onEdit={openEdit}
+                    onDelete={confirmAndDelete}
+                    colors={colors}
+                    S={S}
+                  />
+                </>
+              ) : (
+                <View style={{ gap: 12 }}>
+                  <Text style={S.sectionLabel}>{"Today's Tasks"}</Text>
+                  {sortedTasks.map(t => (
+                    <TaskCard
+                      key={t.id}
+                      task={t}
+                      canAct={canAct(t)}
+                      onToggle={() => toggleTask(t)}
+                      onEdit={() => openEdit(t)}
+                      onSwipeDelete={() => confirmAndDelete(t)}
+                      colors={colors}
+                      S={S}
+                    />
+                  ))}
+                </View>
+              )}
 
               {/* Weekly Contribution — coupled only */}
               {isCouple && (
                 <WeeklyContributionCard
                   myName={myName}
                   partnerName={partnerName}
+                  myPhoto={myPhoto}
+                  partnerPhoto={partnerPhoto}
                   myCount={myWeeklyCount}
                   partnerCount={partnerWeeklyCount}
                   myColor={myColor}
                   partnerColor={partnerColor}
+                  weekRange={weekRange}
                   colors={colors}
                 />
               )}
 
-              <RecentActivityCard events={activity} colors={colors} />
+                </>
+              )}
+
+              {/* Household Chore Library — the final section of the page (below
+                  Weekly Contribution). Same handler / sheet — behavior unchanged. */}
+              <Pressable
+                onPress={() => setShowChoreLibrary(true)}
+                style={S.libraryBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Open Household Chore Library"
+              >
+                <Ionicons name="albums-outline" size={17} color={colors.primary} />
+                <Text style={[S.libraryBtnText, { color: colors.primary }]}>{"Household Chore Library"}</Text>
+                <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+              </Pressable>
             </>
           )}
         </View>
@@ -844,6 +1079,8 @@ export default function WorkloadScreen() {
         partnerId={partnerId}
         myName={myName}
         partnerName={partnerName}
+        myPhoto={myPhoto}
+        partnerPhoto={partnerPhoto}
         isCouple={isCouple}
         addTask={addTask}
         updateTask={updateTask}
@@ -901,23 +1138,37 @@ const makeStyles = (c: ThemeColors) => StyleSheet.create({
 
   sectionLabel: { fontSize: 12, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1.2, color: c.mutedForeground },
 
+  // Per-person section header (profile + name + progress). Theme tokens only;
+  // subtle rounded card + thin brand progress bar, matching the app's cards.
+  personHeaderCard:    { backgroundColor: c.card, borderRadius: 16, padding: 14, gap: 10, borderWidth: 1, borderColor: c.border + "25" },
+  personHeaderTop:     { flexDirection: "row", alignItems: "center", gap: 12 },
+  personPhoto:         { width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface },
+  personName:          { flex: 1, fontSize: 17, fontWeight: "800", color: c.foreground, letterSpacing: -0.2 },
+  personProgressRow:   { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  personProgressText:  { flex: 1, fontSize: 13, fontWeight: "600", color: c.mutedForeground },
+  personProgressPct:   { fontSize: 13, fontWeight: "800", color: c.foreground },
+  personProgressTrack: { height: 8, backgroundColor: c.border + "35", borderRadius: 4, overflow: "hidden" },
+  personProgressFill:  { height: "100%", borderRadius: 4 },
+  personEmpty:         { fontSize: 14, fontWeight: "600", color: c.mutedForeground, paddingVertical: 8, paddingHorizontal: 4 },
+
   // Primary CTA
   primaryCta:     { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: c.primary, borderRadius: 16, paddingVertical: 16 },
   primaryCtaText: { fontSize: 16, fontWeight: "800", color: "#fff" },
   libraryBtn:     { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: c.card, borderWidth: 1.5, borderColor: c.border + "40", borderRadius: 14, paddingVertical: 13, paddingHorizontal: 16 },
   libraryBtnText: { flex: 1, fontSize: 14.5, fontWeight: "700" },
 
-  // Task card
-  taskCard:     { backgroundColor: c.card, borderRadius: 20, padding: 18, borderWidth: 1, borderColor: c.border + "25", shadowColor: "#000", shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.05, shadowRadius: 10, elevation: 2 },
-  taskCardDone: { opacity: 0.55 },
-  taskCardTitle:{ flex: 1, fontSize: 17, fontWeight: "800", color: c.foreground, letterSpacing: -0.2 },
+  // Task card — compact horizontal layout: [checkbox] [info] [repeat badge]
+  taskCard:     { backgroundColor: c.card, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 16, borderWidth: 1, borderColor: c.border + "25", shadowColor: "#000", shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.05, shadowRadius: 10, elevation: 2 },
+  taskCardDone: { opacity: 0.6 },
+  taskRow:      { flexDirection: "row", alignItems: "center", gap: 12 },
+  checkHit:     { width: 40, height: 40, alignItems: "center", justifyContent: "center", marginLeft: -6, marginVertical: -4 },
+  checkFilled:  { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  checkEmpty:   { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: c.border },
+  taskCenter:   { flex: 1, gap: 6 },
+  taskCardTitle:{ fontSize: 16.5, fontWeight: "800", color: c.foreground, letterSpacing: -0.2, lineHeight: 21 },
+  taskMetaRow:  { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
   taskCardMeta: { fontSize: 12.5, fontWeight: "600", color: c.mutedForeground },
-  taskCardSource: { fontSize: 11.5, fontWeight: "600", color: c.mutedForeground, marginTop: 4, opacity: 0.85 },
-  taskCardDivider: { height: 1, backgroundColor: c.border + "30", marginVertical: 14 },
-  checkFilled:  { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
-  checkEmpty:   { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: c.border },
   taskStrike:   { textDecorationLine: "line-through", color: c.mutedForeground },
-  markCompleteText: { fontSize: 14, fontWeight: "700", color: c.foreground },
   recurringBadge:     { backgroundColor: c.primary + "14", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
   recurringBadgeText: { fontSize: 10, fontWeight: "800", color: c.primary, textTransform: "uppercase", letterSpacing: 0.4 },
 
@@ -956,8 +1207,11 @@ const makeStyles = (c: ThemeColors) => StyleSheet.create({
   fieldLabel: { fontSize: 11, fontWeight: "700", color: c.mutedForeground, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 8 },
   fieldHelper: { fontSize: 13, fontWeight: "500", color: c.mutedForeground, marginTop: 10, textAlign: "center" },
   input:      { backgroundColor: c.card, borderRadius: 12, padding: 14, fontSize: 15, color: c.foreground, borderWidth: 1, borderColor: c.border + "60" },
-  assignBtn:  { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, padding: 12, borderRadius: 12, borderWidth: 1.5, borderColor: c.border },
-  assignBtnText: { fontSize: 12, fontWeight: "700", color: c.mutedForeground },
+  assignBtn:  { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 12, paddingHorizontal: 8, borderRadius: 12, borderWidth: 1.5, borderColor: c.border },
+  assignBtnText: { flexShrink: 1, fontSize: 12, fontWeight: "700", color: c.mutedForeground },
+  assignAvatar: { width: 20, height: 20, borderRadius: 10, backgroundColor: c.surface },
+  formErrorRow:  { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 12, paddingHorizontal: 4 },
+  formErrorText: { flex: 1, fontSize: 13.5, fontWeight: "600" },
   confirmBtn: { borderRadius: 12, overflow: "hidden" },
   confirmGrad:{ padding: 16, alignItems: "center" },
   confirmBtnText: { fontSize: 15, fontWeight: "800", color: "#fff" },

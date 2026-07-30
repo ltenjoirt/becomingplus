@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { doc, getDoc, setDoc, onSnapshot } from "firebase/firestore";
+import { doc, getDoc, setDoc, onSnapshot } from "./trackedListeners";
 import { db } from "./firebase";
 import { PlayTogetherGameType } from "./gameHistoryService";
 

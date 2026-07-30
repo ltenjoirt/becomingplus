@@ -1,9 +1,20 @@
 import {
   doc, setDoc, getDoc, updateDoc, onSnapshot, collection,
   type Unsubscribe,
-} from "firebase/firestore";
+} from "./trackedListeners";
+import { arrayUnion } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
-import { db, storage } from "./firebase";
+import { db, storage, auth, ensureAnonymousAuth } from "./firebase";
+import { isExpectedTeardownError, isDeletionResetActive } from "./deletionState";
+
+// This file's own diagnostic logging traces pairing/invite codes at every
+// step (by design, useful for debugging the pairing flow) — those codes are
+// effectively the app's pairing credential, so none of it should reach a
+// production build's device logs. devLog is a drop-in console.log that's a
+// no-op outside __DEV__; every trace log below goes through it.
+function devLog(...args: unknown[]): void {
+  if (__DEV__) console.log(...args);
+}
 
 export function makeCoupleId(a: string, b: string): string {
   return [a, b].sort().join("_");
@@ -60,6 +71,9 @@ export function listenToPartners(
       onUpdate(snap.docs.map(d => d.data() as PartnerRecord));
     },
     (err) => {
+      // Expected when the auth session is deleted under the listener during a
+      // deliberate account deletion — stay silent for that case only.
+      if (isExpectedTeardownError(err)) return;
       console.error("[Partners] Listener error:", err.message);
     },
   );
@@ -105,6 +119,12 @@ export async function uploadProfilePhotoToStorage(
 export type FirestoreUser = {
   name:           string;
   code:           string;
+  // Added for uid-based identity (Firestore rules can't yet rely on these —
+  // see SECURITY_AUDIT.md C4). Optional because docs created before this
+  // field existed won't have it until registerUser backfills it.
+  inviteCode?:    string;
+  ownerUid?:      string | null;
+  updatedAt?:     string;
   pairedWithCode: string | null;
   pairedWithName: string | null;
   connectedSince: string | null;
@@ -117,21 +137,68 @@ export type FirestoreUser = {
   fitnessBaselines?: Record<string, number>;
 };
 
+// Reverse index — userCodes/{uid} -> { uid, inviteCode, updatedAt }. Firestore
+// rules can't query "find the doc where field X = Y", only get()/exists() by
+// exact path, so future rules need this to resolve "which code does this uid
+// own" from request.auth.uid alone. Keyed by the doc's ACTUAL ownerUid, never
+// the calling session's uid, so it can't misattribute a code to the wrong uid.
+async function upsertUserCodeIndex(uid: string, code: string, updatedAt: string): Promise<void> {
+  await setDoc(
+    doc(db, "userCodes", uid),
+    { uid, inviteCode: code, updatedAt },
+    { merge: true },
+  ).catch((err) => {
+    if (__DEV__) console.error("[InviteCode] upsertUserCodeIndex: write failed for uid " + uid, err);
+  });
+}
+
 // Register or refresh a user document on app start.
 export async function registerUser(code: string, name: string): Promise<void> {
-  console.log("[InviteCode] registerUser: writing users/" + code, { name });
+  // Phase 2 deletion-reset guard: do not recreate a profile document after an
+  // account deletion. No-op while the guard is active.
+  if (isDeletionResetActive()) return;
+
+  // Auth MUST be ready before ANY Firestore op — the live rules require
+  // request.auth != null, so a write issued before the anonymous session
+  // resolves is denied (permission-denied). ensureAnonymousAuth() waits for and
+  // coalesces the in-flight sign-in and returns a guaranteed-non-null user; we
+  // never proceed on a null uid.
+  const authedUser = await ensureAnonymousAuth();
+  const currentUid = authedUser.uid;
+  devLog("[InviteCode] registerUser: auth ready — writing users/" + code + " (uid " + currentUid + ")");
   const userRef = doc(db, "users", code);
+  const now = new Date().toISOString();
   try {
     const snap = await getDoc(userRef);
+    let ownerUid: string | null = null;
     if (!snap.exists()) {
-      await setDoc(userRef, { name, code, pairedWithCode: null, pairedWithName: null, connectedSince: null });
-      console.log("[InviteCode] registerUser: created new users/" + code + " doc");
+      await setDoc(userRef, {
+        name,
+        code,
+        inviteCode: code,
+        ownerUid: currentUid,
+        updatedAt: now,
+        pairedWithCode: null,
+        pairedWithName: null,
+        connectedSince: null,
+      });
+      ownerUid = currentUid;
+      devLog("[InviteCode] registerUser: created new users/" + code + " doc");
     } else {
-      await updateDoc(userRef, { name });
-      console.log("[InviteCode] registerUser: updated existing users/" + code + " doc");
+      // Backward-compatible backfill for docs created before ownerUid/inviteCode
+      // existed. Never overwrites an ownerUid that's already set.
+      const existing = snap.data() as FirestoreUser;
+      const patch: Partial<FirestoreUser> = { name, updatedAt: now };
+      if (!existing.ownerUid && currentUid) patch.ownerUid = currentUid;
+      if (!existing.inviteCode) patch.inviteCode = code;
+      await updateDoc(userRef, patch);
+      ownerUid = existing.ownerUid ?? patch.ownerUid ?? null;
+      devLog("[InviteCode] registerUser: updated existing users/" + code + " doc");
     }
+
+    if (ownerUid) await upsertUserCodeIndex(ownerUid, code, now);
   } catch (err) {
-    console.error("[InviteCode] registerUser: Firestore write failed for users/" + code, err);
+    if (__DEV__) console.error("[InviteCode] registerUser: Firestore write failed for users/" + code, err);
     throw err;
   }
 }
@@ -141,14 +208,14 @@ export async function registerUser(code: string, name: string): Promise<void> {
 export async function generateUniqueInviteCode(maxAttempts = 10): Promise<string> {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const code = `${Math.floor(1000 + Math.random() * 9000)}`;
-    console.log(`[InviteCode] generateUniqueInviteCode: attempt ${attempt} → checking code ${code}`);
+    devLog(`[InviteCode] generateUniqueInviteCode: attempt ${attempt} → checking code ${code}`);
     try {
       const snap = await getDoc(doc(db, "users", code));
       if (!snap.exists()) {
-        console.log(`[InviteCode] generateUniqueInviteCode: ${code} is unique — using it`);
+        devLog(`[InviteCode] generateUniqueInviteCode: ${code} is unique — using it`);
         return code;
       }
-      console.warn(`[InviteCode] generateUniqueInviteCode: ${code} already taken — retrying`);
+      if (__DEV__) console.warn(`[InviteCode] generateUniqueInviteCode: ${code} already taken — retrying`);
     } catch (err) {
       console.error("[InviteCode] generateUniqueInviteCode: Firestore read failed", err);
       throw err;
@@ -182,8 +249,8 @@ export async function pairByCodes(
   if (myCode === theirCode) throw new Error("That's your own code.");
 
   // ── Fresh Firestore reads — never rely on cached local state ───────────────
-  console.log("[pairByCodes] ═══ PAIRING ATTEMPT ═══");
-  console.log("[pairByCodes] caller:", myCode, "→ target:", theirCode);
+  devLog("[pairByCodes] ═══ PAIRING ATTEMPT ═══");
+  devLog("[pairByCodes] caller:", myCode, "→ target:", theirCode);
 
   const theirRef = doc(db, "users", theirCode);
   const myRef    = doc(db, "users", myCode);
@@ -195,13 +262,13 @@ export async function pairByCodes(
   const theirData = theirSnap.data() as FirestoreUser;
   const myData    = mySnap.exists() ? (mySnap.data() as FirestoreUser) : null;
 
-  console.log("[pairByCodes] theirDoc (users/" + theirCode + "):", {
+  devLog("[pairByCodes] theirDoc (users/" + theirCode + "):", {
     isPaired:       theirData.isPaired ?? false,
     pairedWithCode: theirData.pairedWithCode ?? null,
     coupleId:       theirData.coupleId ?? "—",
     pairedAt:       theirData.pairedAt ?? "—",
   });
-  console.log("[pairByCodes] myDoc (users/" + myCode + "):", myData ? {
+  devLog("[pairByCodes] myDoc (users/" + myCode + "):", myData ? {
     isPaired:       myData.isPaired ?? false,
     pairedWithCode: myData.pairedWithCode ?? null,
     coupleId:       myData.coupleId ?? "—",
@@ -232,20 +299,20 @@ export async function pairByCodes(
   // Only relevant if they show paired with someone OTHER than us
   if (!!theirOldPairedWith && theirOldPairedWith !== myCode) {
     const oldCoupleId = theirData.coupleId ?? makeCoupleId(theirCode, theirOldPairedWith);
-    console.log("[pairByCodes] their doc has pairedWithCode — reading couple doc:", oldCoupleId);
+    devLog("[pairByCodes] their doc has pairedWithCode — reading couple doc:", oldCoupleId);
     const oldCoupleSnap = await getDoc(doc(db, "couples", oldCoupleId));
     const coupleStatus  = oldCoupleSnap.exists()
       ? ((oldCoupleSnap.data() as any).status as string | undefined) ?? "unknown"
       : "missing";
-    console.log("[pairByCodes] their old couple status:", coupleStatus, "| isPaired:", theirData.isPaired);
+    devLog("[pairByCodes] their old couple status:", coupleStatus, "| isPaired:", theirData.isPaired);
 
     if (coupleStatus === "active") {
       // Genuine active pairing with someone else — block.
-      console.log("[pairByCodes] ✗ their account is genuinely paired with someone else (couple=active)");
+      devLog("[pairByCodes] ✗ their account is genuinely paired with someone else (couple=active)");
       throw new Error("One of these accounts is already paired.");
     }
     // Not active — stale user doc. Heal it.
-    console.log("[pairByCodes] their couple is " + coupleStatus + " — auto-healing stale user doc");
+    devLog("[pairByCodes] their couple is " + coupleStatus + " — auto-healing stale user doc");
     await setDoc(theirRef, PAIRING_CLEAR, { merge: true }).catch(e =>
       console.warn("[pairByCodes] their auto-heal write failed (continuing anyway):", e.message),
     );
@@ -259,12 +326,12 @@ export async function pairByCodes(
     const myOldPairedWith = myData.pairedWithCode;
     if (!!myOldPairedWith && myOldPairedWith !== theirCode) {
       const oldCoupleId = myData.coupleId ?? makeCoupleId(myCode, myOldPairedWith);
-      console.log("[pairByCodes] my doc has pairedWithCode — reading couple doc:", oldCoupleId);
+      devLog("[pairByCodes] my doc has pairedWithCode — reading couple doc:", oldCoupleId);
       const oldCoupleSnap = await getDoc(doc(db, "couples", oldCoupleId));
       const coupleStatus  = oldCoupleSnap.exists()
         ? ((oldCoupleSnap.data() as any).status as string | undefined) ?? "unknown"
         : "missing";
-      console.log("[pairByCodes] my old couple status:", coupleStatus, "| isPaired:", myData.isPaired);
+      devLog("[pairByCodes] my old couple status:", coupleStatus, "| isPaired:", myData.isPaired);
 
       if (coupleStatus === "active") {
         // Still shows active → the previous unpair's Firestore write failed entirely.
@@ -280,7 +347,7 @@ export async function pairByCodes(
           console.warn("[pairByCodes] force-archive write failed (will retry on next pair):", e.message),
         );
       } else {
-        console.log("[pairByCodes] my old couple is " + coupleStatus + " — stale user doc");
+        devLog("[pairByCodes] my old couple is " + coupleStatus + " — stale user doc");
       }
       // In ALL cases (active or not), clear my stale pairing fields and proceed.
       await setDoc(myRef, PAIRING_CLEAR, { merge: true }).catch(e =>
@@ -294,13 +361,31 @@ export async function pairByCodes(
   const today    = now.split("T")[0];
   const coupleId = [myCode, theirCode].sort().join("_");
 
-  console.log("[pairByCodes] validation passed — creating relationship:", coupleId);
+  devLog("[pairByCodes] validation passed — creating relationship:", coupleId);
+
+  // Resolve member uids from Firebase Auth (my own live session) and Firestore
+  // (their doc's ownerUid, stamped by registerUser — see SECURITY_AUDIT.md C4).
+  // pairByCodes takes no uid argument from the caller, so there is no user
+  // input to trust or reject here — both uids come from the platform itself.
+  const memberCodes: string[] = [myCode, theirCode].sort();
+  const myUid    = auth.currentUser?.uid ?? myData?.ownerUid ?? null;
+  const theirUid = theirData.ownerUid ?? null;
+  const memberUids: string[] = [myUid, theirUid].filter((u): u is string => !!u);
+
+  if (__DEV__ && memberUids.length < 2) {
+    console.warn(
+      "[pairByCodes] memberUids incomplete (" + memberUids.length + "/2) — " +
+      "one or both users haven't had registerUser stamp an ownerUid yet.",
+    );
+  }
 
   // Full overwrite (no merge) so every prior field is gone, not inherited
   await setDoc(doc(db, "couples", coupleId), {
-    userAId:        [myCode, theirCode].sort()[0],
-    userBId:        [myCode, theirCode].sort()[1],
+    userAId:        memberCodes[0],
+    userBId:        memberCodes[1],
     coupleId,
+    memberCodes,
+    memberUids,
     pairedAt:       now,
     connectedSince: today,
     status:         "active",
@@ -333,7 +418,7 @@ export async function pairByCodes(
     writePartnerRecord(coupleId, myCode, myName, myPhotoUrl ?? null),
   ]).catch(() => {});
 
-  console.log("[pairByCodes] ✓ paired successfully:", myCode, "↔", theirCode, "| coupleId:", coupleId);
+  devLog("[pairByCodes] ✓ paired successfully:", myCode, "↔", theirCode, "| coupleId:", coupleId);
 
   return {
     name:           theirData.name,
@@ -384,8 +469,8 @@ export async function fetchUserFitnessBaselines(code: string): Promise<Record<st
 export async function unpairByCodes(myCode: string, theirCode: string): Promise<void> {
   const coupleId = [myCode, theirCode].sort().join("_");
 
-  console.log("[unpairByCodes] ═══ UNPAIR ═══");
-  console.log("[unpairByCodes] myCode:", myCode, "| theirCode:", theirCode, "| coupleId:", coupleId);
+  devLog("[unpairByCodes] ═══ UNPAIR ═══");
+  devLog("[unpairByCodes] myCode:", myCode, "| theirCode:", theirCode, "| coupleId:", coupleId);
 
   // Archive first — this is what pairByCodes reads to confirm a pairing is
   // no longer active. Even if user doc clears fail, this is enough to unblock re-pairing.
@@ -394,7 +479,7 @@ export async function unpairByCodes(myCode: string, theirCode: string): Promise<
     archivedAt: new Date().toISOString(),
     unpairedBy: myCode,
   }, { merge: true });
-  console.log("[unpairByCodes] couple doc archived ✓");
+  devLog("[unpairByCodes] couple doc archived ✓");
 
   // Clear both user docs independently — allSettled means one failure doesn't
   // prevent the other from being cleared. A failed write is logged; pairByCodes
@@ -407,8 +492,8 @@ export async function unpairByCodes(myCode: string, theirCode: string): Promise<
   const labels = ["own doc (users/" + myCode + ")", "partner doc (users/" + theirCode + ")"];
   results.forEach((r, i) => {
     if (r.status === "fulfilled") {
-      console.log("[unpairByCodes] cleared " + labels[i] + " ✓");
-    } else {
+      devLog("[unpairByCodes] cleared " + labels[i] + " ✓");
+    } else if (__DEV__) {
       console.warn(
         "[unpairByCodes] failed to clear " + labels[i] +
         " — pairByCodes will self-heal on next attempt:",
@@ -430,9 +515,15 @@ export async function saveCoupleImprovementAreas(coupleId: string, areas: string
   }
 }
 
-// Store Expo push token so the partner can send cross-device push notifications.
+// Store Expo push token so the server can send cross-device push notifications.
+// Multi-device: accumulate into pushTokens[] (deduped by arrayUnion) while
+// keeping the legacy single expoPushToken field for backward compatibility. No
+// re-login needed; the server reads both. Invalid tokens are pruned server-side.
 export async function savePushToken(code: string, token: string): Promise<void> {
-  await updateDoc(doc(db, "users", code), { expoPushToken: token });
+  await updateDoc(doc(db, "users", code), {
+    expoPushToken: token,
+    pushTokens: arrayUnion(token),
+  });
 }
 
 // Send a cross-device push notification to any user by their invite code.
@@ -464,9 +555,18 @@ export async function sendConnectionPush(
 
 // Real-time listener — fires whenever a user's Firestore doc changes.
 export function listenToUser(code: string, onUpdate: (data: FirestoreUser) => void): Unsubscribe {
-  return onSnapshot(doc(db, "users", code), (snap) => {
-    if (snap.exists()) onUpdate(snap.data() as FirestoreUser);
-  });
+  return onSnapshot(
+    doc(db, "users", code),
+    (snap) => {
+      if (snap.exists()) onUpdate(snap.data() as FirestoreUser);
+    },
+    (err) => {
+      // Expected when auth is deleted under the listener during a deliberate
+      // account deletion — otherwise surface it.
+      if (isExpectedTeardownError(err)) return;
+      if (__DEV__) console.error("[Pairing] listenToUser error:", err.message);
+    },
+  );
 }
 
 // One-shot check: reads the user's doc, finds their couple doc, and clears stale
@@ -488,13 +588,13 @@ export async function repairStalePairingState(code: string): Promise<boolean> {
       if (coupleSnap.exists()) {
         const status = (coupleSnap.data() as any).status as string | undefined;
         if (status === "active") {
-          console.log("[repairStalePairingState] users/" + code + " is genuinely paired — no repair needed");
+          devLog("[repairStalePairingState] users/" + code + " is genuinely paired — no repair needed");
           return false;
         }
       }
     }
 
-    console.log("[repairStalePairingState] Clearing stale pairing fields on users/" + code);
+    devLog("[repairStalePairingState] Clearing stale pairing fields on users/" + code);
     await setDoc(doc(db, "users", code), PAIRING_CLEAR, { merge: true });
     return true;
   } catch (e: any) {

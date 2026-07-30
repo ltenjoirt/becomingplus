@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { FullThemeColors } from "../context/ThemeContext";
 import { msUntilNextMidnight } from "../lib/dailyCycle";
+import { useDevClock } from "../lib/devClock";
 
 // Small, secondary "new content arrives every day" reminder — used only on
 // the Today's Inspiration card. Live H:MM:SS countdown to the next local
@@ -27,12 +28,16 @@ type Props = {
 };
 
 export function DailyRefreshCountdown({ colors, style, textColor }: Props) {
+  // Subscribe to the app clock so the countdown re-baselines to the new day's
+  // remaining time the instant dev time-travel changes the simulated date.
+  const devOffset = useDevClock();
   const [msLeft, setMsLeft] = useState(msUntilNextMidnight());
 
   useEffect(() => {
+    setMsLeft(msUntilNextMidnight());
     const t = setInterval(() => setMsLeft(msUntilNextMidnight()), 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [devOffset]);
 
   return (
     <View style={style}>

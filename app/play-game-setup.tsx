@@ -7,28 +7,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../context/ThemeContext";
 import { useUser } from "../context/UserContext";
 import { useGameSessionActions, GameMode, GameSession, PlayGameType } from "../context/GameSessionContext";
-import { PLAY_GAME_META } from "../lib/playTogetherGames";
-import { WOULD_YOU_RATHER } from "../lib/playTogetherContent/wouldYouRather";
-import { THIS_OR_THAT } from "../lib/playTogetherContent/thisOrThat";
-import { NEVER_HAVE_I_EVER } from "../lib/playTogetherContent/neverHaveIEver";
-import { MOST_LIKELY_TO } from "../lib/playTogetherContent/mostLikelyTo";
+import { PLAY_GAME_META, QUESTION_ID_BANKS, ROUNDS_PER_GAME, buildSessionQuestionIds } from "../lib/playTogetherGames";
 
 // Instant, no-invitation game entry: Play Together → this screen → Answer
 // Separately or Play Together on This Phone → first question immediately.
 // No "waiting for partner to join" anywhere in this flow — the session
 // itself is created only once a mode is actually chosen, and starts
 // "in_progress" right away regardless of whether a partner is paired.
-
-// The full, fixed, ordered ID list for each answer-comparison game's
-// content bank — stored on the session at creation so both partners always
-// answer the identical questions in the identical order, never
-// regenerated when the second partner opens the game.
-const QUESTION_ID_BANKS: Partial<Record<PlayGameType, string[]>> = {
-  would_you_rather:  WOULD_YOU_RATHER.map(q => q.id),
-  this_or_that:      THIS_OR_THAT.map(q => q.id),
-  never_have_i_ever: NEVER_HAVE_I_EVER.map(q => q.id),
-  most_likely:       MOST_LIKELY_TO.map(q => q.id),
-};
 
 export default function PlayGameSetupScreen() {
   const { gameType: gameTypeParam } = useLocalSearchParams<{ gameType: string }>();
@@ -53,12 +38,17 @@ export default function PlayGameSetupScreen() {
     return () => { cancelled = true; };
   }, [gameType, findActiveSession]);
 
-  const questionIds = useMemo(() => QUESTION_ID_BANKS[gameType] ?? [], [gameType]);
+  const roundCount = useMemo(
+    () => ROUNDS_PER_GAME[gameType] ?? (QUESTION_ID_BANKS[gameType]?.length ?? meta.total),
+    [gameType, meta.total],
+  );
 
   const launch = async (mode: GameMode) => {
     if (launching) return;
     setLaunching(true);
-    const id = await startSession(gameType, meta.label, mode, questionIds);
+    // Fresh capped, shuffled set per game — persisted on the session so both
+    // partners answer the identical prompts in the identical order.
+    const id = await startSession(gameType, meta.label, mode, buildSessionQuestionIds(gameType));
     setLaunching(false);
     if (id) router.replace({ pathname: "/play-game-session", params: { sessionId: id } } as any);
   };
@@ -96,7 +86,7 @@ export default function PlayGameSetupScreen() {
         <Text style={{ fontSize: 64 }}>{meta.emoji}</Text>
         <Text style={[S.title, { color: colors.foreground }]}>{meta.label}</Text>
         <Text style={[S.desc, { color: colors.mutedForeground }]}>{meta.description}</Text>
-        <Text style={[S.rounds, { color: meta.color }]}>{meta.total} question{meta.total === 1 ? "" : "s"}</Text>
+        <Text style={[S.rounds, { color: meta.color }]}>{roundCount} question{roundCount === 1 ? "" : "s"}</Text>
 
         {activeSession ? (
           // Duplicate-session protection — an unfinished game already

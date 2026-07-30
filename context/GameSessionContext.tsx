@@ -1,11 +1,10 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import {
   collection, query, where, onSnapshot,
-  doc, getDoc, getDocs, setDoc, updateDoc, runTransaction,
-} from "firebase/firestore";
+  doc, getDoc, getDocs, setDoc, updateDoc, runTransaction, deleteField,
+} from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
-import { sendConnectionPush } from "../lib/pairingService";
 import { saveGameHistory } from "../lib/gameHistoryService";
 import { recordPlayTogetherCompletion } from "../lib/playTogetherStatsService";
 
@@ -26,9 +25,52 @@ import { recordPlayTogetherCompletion } from "../lib/playTogetherStatsService";
 // Truth or Dare doesn't have structured picks to compare (prompts are
 // completed together in the room, not answered privately) — it keeps its
 // own simpler completion-tracking flow, untouched by any of this.
-export type PlayGameType = "would_you_rather" | "this_or_that" | "never_have_i_ever" | "most_likely" | "truth_or_dare";
+export type PlayGameType =
+  | "would_you_rather" | "this_or_that" | "never_have_i_ever" | "most_likely" | "truth_or_dare"
+  // Free-text write-then-reveal games (FreeTextRevealGame engine).
+  | "finish_sentence" | "caption_this"
+  // Two-phase create → guess → reveal game (TwoTruthsGameScreen).
+  | "two_truths_a_lie"
+  // Creative media-submission games (useCreativeGameFlow).
+  | "draw_together"
+  | "photo_prompt"
+  // Turn-based board games (useTurnGameFlow) — Tic Tac Toe first; Connect Four,
+  // Dots & Boxes, etc. reuse the same engine.
+  | "tic_tac_toe"
+  | "connect_four"
+  | "dots_and_boxes"
+  // Word games (useTurnGameFlow + the Word Game Engine) — Hangman first.
+  | "hangman";
 
 export type GameMode = "separate" | "local";
+
+// ── Turn-based games (Phase 5A) ───────────────────────────────────────────────
+// A single generic, serializable blob on the session doc holds the entire live
+// board-game state, so both partners sync in near real time through the SAME
+// session listener + Firestore's offline cache (no new networking). The engine
+// (context) enforces turn ownership + race-safe moves generically; the specific
+// game supplies only its board shape + rules (see lib/turnGame.ts). One move log
+// gives replay + history for free.
+export type TurnOutcome = {
+  // "win"/"draw" are competitive; "lost" is a COOPERATIVE loss (both players —
+  // e.g. a word game where the team ran out of guesses). A cooperative WIN uses
+  // "win" with a null winner (nobody beat anybody — they solved it together).
+  status:  "playing" | "win" | "draw" | "lost";
+  winner?: string | null;   // inviteCode of the winner (null on draw / lost / cooperative win)
+  line?:   number[] | null; // winning cell indices, for the UI highlight
+};
+export type TurnMove = { by: string; at: string; data: any };
+export type TurnGameState = {
+  board:       any;      // game-defined, JSON-serializable
+  currentTurn: string;   // inviteCode whose move it is
+  startedBy:   string;   // inviteCode who moved first (randomly chosen at init)
+  moves:       TurnMove[];
+  outcome:     TurnOutcome;
+  version:     number;   // increments every committed move (ordering / dedupe)
+  startedAt:   string;
+  lastMoveAt?: string;
+};
+export type TurnMoveResult = { ok: boolean; reason?: "not-your-turn" | "game-over" | "illegal" | "not-ready" | "error" };
 
 // in_progress               → at least one participant still has unanswered questions
 // waiting_for_partner_answers → I've finished everything; at least one other participant hasn't
@@ -59,10 +101,30 @@ export type GameSession = {
   createdAt:      string;
   completedAt?:   string;
   resultSummary?: string;
+  // Reactions given on the results screen (free-text games). Flat map so it
+  // merges cleanly and syncs live to both partners via the session listener.
+  // Key: `${questionId}::${targetCode}::${fromCode}` → reaction id.
+  responseReactions?: Record<string, string>;
+  // Two Truths & a Lie — the first phase-gate: invite codes who have submitted
+  // their three statements. Guessing unlocks once BOTH are present. Lives on the
+  // session (not just the answers) so both partners' live listeners react to it
+  // (the second gate reuses the standard completedBy/status = who has guessed).
+  // Distinct from `createdBy` above (which is the session's creator).
+  twoTruthsCreatedBy?: string[];
+  // Two Truths & a Lie — each viewer's one favorited truth (self-describing so a
+  // future Memories feature can read it directly). Key: viewer invite code.
+  twoTruthsFavorites?: Record<string, { id: string; text: string; author: string }>;
+  // Creative games (Draw Together) — invite codes who have opened the shared
+  // reveal at least once. The session finalizes once BOTH have viewed.
+  revealViewedBy?:    string[];
   // Truth or Dare only — untouched legacy fields for its own (non-answer-
   // comparison) completion tracking.
   truthOrDareDone?:   Record<string, string[]>;
   truthOrDarePoints?: { p1: number; p2: number };
+  // Turn-based games (Tic Tac Toe now) — the entire live board state. Absent
+  // until the first player opens the session and the engine lazily initializes
+  // it (race-safe, random first player chosen exactly once). See TurnGameState.
+  turnState?:         TurnGameState;
 };
 
 // gameSessions/{sessionId}/answers/{userId}_{questionId} — one doc per
@@ -87,6 +149,15 @@ function answerDocId(userId: string, questionId: string) {
   return `${userId}_${questionId}`;
 }
 
+// Optional phase-accurate push copy for markParticipantComplete — lets a game
+// with a non-standard flow (Two Truths & a Lie) reuse the SAME race-safe
+// completion transaction while sending its own notification wording, instead of
+// the choice-game default ("your turn to answer the same questions").
+export type CompletePushCopy = {
+  waiting?: { title: string; body: string };
+  ready?:   { title: string; body: string };
+};
+
 type Ctx = {
   // Looks for an existing, not-yet-completed session for this couple +
   // game type — duplicate-session protection. Deliberately queries with
@@ -95,9 +166,12 @@ type Ctx = {
   // query already auto-indexes.
   findActiveSession: (gameType: PlayGameType) => Promise<GameSession | null>;
   startSession:      (gameType: PlayGameType, title: string, mode: GameMode, questionIds: string[]) => Promise<string | null>;
-  // Autosaves one answer immediately — called the instant a pick is made,
-  // not deferred to a "Next" tap.
-  submitAnswer:       (sessionId: string, questionId: string, userId: string, answer: string) => Promise<void>;
+  // Autosaves one answer immediately — called the instant a pick is made (choice
+  // games) or a response is submitted (free-text games). Returns whether the
+  // write was persisted-or-queued (Firestore commits to the durable local cache
+  // and syncs later, so offline still returns true); false only on a hard
+  // failure — the free-text flow uses this to keep the draft and offer retry.
+  submitAnswer:       (sessionId: string, questionId: string, userId: string, answer: string) => Promise<boolean>;
   // One-time fetch (not a live listener) of everything `userId` has
   // answered in this session — used both for resuming (find the first
   // unanswered question) and, once the session is ready_to_compare, for
@@ -110,24 +184,46 @@ type Ctx = {
   // "am I the only one done" result. Sends the appropriate push
   // (partner's turn, or results ready) based on the state the transaction
   // actually committed, not what the calling client assumed going in.
-  markParticipantComplete: (sessionId: string, userId: string) => Promise<void>;
+  markParticipantComplete: (sessionId: string, userId: string, pushCopy?: CompletePushCopy) => Promise<void>;
   // Records game history + Play Together stats and flips status to
   // "completed" — called once, by whichever client's results screen opens
   // first after ready_to_compare (guarded so a second call is a no-op).
   finalizeSession:    (sessionId: string, resultSummary: string) => Promise<void>;
+  // Set (or clear, when reaction is null) a viewer's reaction on one response.
+  // Merges into the session's responseReactions map; both partners see it live.
+  setResponseReaction: (sessionId: string, key: string, reaction: string | null) => Promise<void>;
+  // Two Truths & a Lie — record that a player submitted their statements (first
+  // gate) and notify the partner; and favorite one truth on the reveal screen.
+  recordTwoTruthsCreated: (sessionId: string, userId: string) => Promise<void>;
+  setTwoTruthsFavorite:   (sessionId: string, userId: string, fav: { id: string; text: string; author: string } | null) => Promise<void>;
+  // Creative reveal — record that `userId` opened the reveal; resolves to true
+  // once every participant has (→ the reveal screen then finalizes the session).
+  markRevealViewed:       (sessionId: string, userId: string) => Promise<boolean>;
   submitTruthOrDareCompletion: (sessionId: string, playerCode: string, promptId: string, points: number) => Promise<void>;
   completeTruthOrDareSession: (sessionId: string, resultSummary: string, questionsAnswered: number) => Promise<void>;
+  // Turn-based games (Tic Tac Toe now) — lazily create the shared board state on
+  // first open (race-safe; random first player once), and apply a move through a
+  // transaction that enforces turn ownership + game-over generically. The game's
+  // pure rule (place/toggle/recompute-outcome) is passed in as `reduce`.
+  initTurnState: (sessionId: string, emptyBoard: any) => Promise<void>;
+  applyTurnMove: (sessionId: string, playerCode: string, reduce: (state: TurnGameState) => TurnGameState | null) => Promise<TurnMoveResult>;
 };
 
 const GameSessionCtx = createContext<Ctx>({
   findActiveSession: async () => null,
   startSession:       async () => null,
-  submitAnswer:        async () => {},
+  submitAnswer:        async () => false,
   getAnswers:          async () => ({}),
   markParticipantComplete: async () => {},
   finalizeSession:     async () => {},
+  setResponseReaction: async () => {},
+  recordTwoTruthsCreated: async () => {},
+  setTwoTruthsFavorite: async () => {},
+  markRevealViewed: async () => false,
   submitTruthOrDareCompletion: async () => {},
   completeTruthOrDareSession: async () => {},
+  initTurnState: async () => {},
+  applyTurnMove: async () => ({ ok: false, reason: "error" }),
 });
 
 export function useGameSessionActions() {
@@ -222,9 +318,24 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
     return id;
   }, [myCode, partnerCode, coupleId]);
 
-  const submitAnswer = useCallback(async (sessionId: string, questionId: string, userId: string, answer: string) => {
+  const submitAnswer = useCallback(async (sessionId: string, questionId: string, userId: string, answer: string): Promise<boolean> => {
     const a: GameAnswer = { sessionId, userId, questionId, answer, answeredAt: new Date().toISOString() };
-    await setDoc(doc(answersCol(sessionId), answerDocId(userId, questionId)), a).catch(() => {});
+    // Deterministic doc id → re-submits/retries upsert cleanly (idempotent).
+    // setDoc resolves once written to the durable local cache (queued when
+    // offline), so a true result means "persisted or safely queued for sync".
+    try {
+      await setDoc(doc(answersCol(sessionId), answerDocId(userId, questionId)), a);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const setResponseReaction = useCallback(async (sessionId: string, key: string, reaction: string | null) => {
+    // Nested field write on the session doc — merges without touching answers.
+    await updateDoc(doc(db, "gameSessions", sessionId), {
+      [`responseReactions.${key}`]: reaction === null ? deleteField() : reaction,
+    }).catch(() => {});
   }, []);
 
   const getAnswers = useCallback(async (sessionId: string, userId: string): Promise<Record<string, string>> => {
@@ -248,7 +359,7 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
   // sees the first one's write and correctly concludes "both done," rather
   // than each client independently (and wrongly) concluding "I'm still
   // waiting" from its own stale snapshot.
-  const markParticipantComplete = useCallback(async (sessionId: string, userId: string) => {
+  const markParticipantComplete = useCallback(async (sessionId: string, userId: string, pushCopy?: CompletePushCopy) => {
     const ref = doc(db, "gameSessions", sessionId);
     let resultStatus: GameSessionStatus | null = null;
     let sessionAfter: GameSession | null = null;
@@ -267,28 +378,121 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
       });
     } catch { return; }
 
-    if (!sessionAfter) return;
-    const s = sessionAfter as GameSession;
-    const otherCode = s.participantIds.find(id => id !== userId);
-    if (!otherCode) return; // solo session — no one to notify
-
-    if (resultStatus === "waiting_for_partner_answers") {
-      const finisherName = userId === myCode ? myName : partnerName;
-      sendConnectionPush(
-        otherCode,
-        `${finisherName} finished ${s.title}. Your turn.`,
-        "Tap to answer the same questions — your picks stay private until you're both done.",
-        { type: "game_invite", sessionId: s.id, gameType: s.gameType },
-      ).catch(() => {});
-    } else if (resultStatus === "ready_to_compare") {
-      sendConnectionPush(
-        otherCode,
-        `Your ${s.title} results are ready.`,
-        "See how many you matched on.",
-        { type: "game_invite", sessionId: s.id, gameType: s.gameType },
-      ).catch(() => {});
-    }
+    // Partner notifications for the "your turn to answer" / "results ready"
+    // transitions are sent SERVER-SIDE (Phase 5): the gameSessions Firestore
+    // trigger reads the completedBy/status change committed above and delivers
+    // the push (secure, server-only, de-duplicated, presence-aware). No client
+    // push here — it would double-fire alongside the server.
+    void sessionAfter; void resultStatus; void pushCopy;
   }, [myCode, myName, partnerName]);
+
+  // ── Two Truths & a Lie — first phase gate (statements submitted) ──────────
+  // Race-safe like markParticipantComplete: adds `userId` to createdBy from a
+  // fresh read, then notifies the partner with phase-accurate copy — "add
+  // yours" while waiting, "guessing unlocked" once both have created.
+  const recordTwoTruthsCreated = useCallback(async (sessionId: string, userId: string) => {
+    const ref = doc(db, "gameSessions", sessionId);
+    let sessionAfter: GameSession | null = null;
+    let bothCreated = false;
+    try {
+      await runTransaction(db, async tx => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const s = snap.data() as GameSession;
+        const created = s.twoTruthsCreatedBy ?? [];
+        if (created.includes(userId)) { sessionAfter = s; bothCreated = s.participantIds.every(id => created.includes(id)); return; }
+        const next = [...created, userId];
+        bothCreated = s.participantIds.every(id => next.includes(id));
+        tx.update(ref, { twoTruthsCreatedBy: next });
+        sessionAfter = { ...s, twoTruthsCreatedBy: next };
+      });
+    } catch { return; }
+
+    // Two Truths create/guess-gate notifications are sent SERVER-SIDE (Phase 5)
+    // off the twoTruthsCreatedBy change committed above. No client push here.
+    void sessionAfter; void bothCreated;
+  }, [myCode, myName, partnerName]);
+
+  const setTwoTruthsFavorite = useCallback(async (sessionId: string, userId: string, fav: { id: string; text: string; author: string } | null) => {
+    await updateDoc(doc(db, "gameSessions", sessionId), {
+      [`twoTruthsFavorites.${userId}`]: fav === null ? deleteField() : fav,
+    }).catch(() => {});
+  }, []);
+
+  // Race-safe: add `userId` to revealViewedBy from a fresh read; returns whether
+  // ALL participants have now viewed (so the caller can finalize exactly once).
+  const markRevealViewed = useCallback(async (sessionId: string, userId: string): Promise<boolean> => {
+    const ref = doc(db, "gameSessions", sessionId);
+    let bothViewed = false;
+    try {
+      await runTransaction(db, async tx => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const s = snap.data() as GameSession;
+        const viewed = s.revealViewedBy ?? [];
+        const next = viewed.includes(userId) ? viewed : [...viewed, userId];
+        bothViewed = s.participantIds.every(id => next.includes(id));
+        if (!viewed.includes(userId)) tx.update(ref, { revealViewedBy: next });
+      });
+    } catch { return false; }
+    return bothViewed;
+  }, []);
+
+  // ── Turn-based engine (Phase 5A) ────────────────────────────────────────────
+  // Lazily initialize the shared board state on first open. Race-safe: if both
+  // partners open at once, only the first transaction writes turnState (the
+  // random first player is therefore chosen exactly once); the other reads the
+  // committed state. Idempotent thereafter.
+  const initTurnState = useCallback(async (sessionId: string, emptyBoard: any) => {
+    const ref = doc(db, "gameSessions", sessionId);
+    try {
+      await runTransaction(db, async tx => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const s = snap.data() as GameSession;
+        if (s.turnState) return;                      // already initialized
+        const players = s.participantIds;
+        const startIdx = players.length > 1 ? (Math.random() < 0.5 ? 0 : 1) : 0;
+        const now = new Date().toISOString();
+        const turnState: TurnGameState = {
+          board: emptyBoard, currentTurn: players[startIdx], startedBy: players[startIdx],
+          moves: [], outcome: { status: "playing", winner: null, line: null },
+          version: 0, startedAt: now,
+        };
+        tx.update(ref, { turnState });
+      });
+    } catch { /* offline / contention — a later open retries */ }
+  }, []);
+
+  // Apply one move through a transaction that generically enforces: state
+  // exists, game still in play, and it is THIS player's turn. The game-specific
+  // rule (is the target legal? place it, toggle turn, recompute the outcome) is
+  // the pure `reduce` supplied by the game's hook — so the engine owns
+  // networking + turn ownership + race safety, and games own only their rules.
+  const applyTurnMove = useCallback(async (
+    sessionId: string, playerCode: string, reduce: (state: TurnGameState) => TurnGameState | null,
+  ): Promise<TurnMoveResult> => {
+    const ref = doc(db, "gameSessions", sessionId);
+    try {
+      let result: TurnMoveResult = { ok: false, reason: "error" };
+      await runTransaction(db, async tx => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) { result = { ok: false, reason: "error" }; return; }
+        const s = snap.data() as GameSession;
+        const state = s.turnState;
+        if (!state)                              { result = { ok: false, reason: "not-ready" }; return; }
+        if (state.outcome.status !== "playing")  { result = { ok: false, reason: "game-over" }; return; }
+        if (state.currentTurn !== playerCode)    { result = { ok: false, reason: "not-your-turn" }; return; }
+        const next = reduce(state);
+        if (!next)                               { result = { ok: false, reason: "illegal" }; return; }
+        tx.update(ref, { turnState: next });
+        result = { ok: true };
+      });
+      return result;
+    } catch {
+      return { ok: false, reason: "error" };
+    }
+  }, []);
 
   // Called once, by whichever client's results screen actually opens
   // first after ready_to_compare — records history/stats and flips the
@@ -308,7 +512,7 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
     if (s.coupleId) {
       saveGameHistory(s.coupleId, {
         gameType: s.gameType, title: s.title, completedAt: new Date().toISOString(),
-        resultSummary, players: { p1Name: myName, p2Name: partnerName },
+        resultSummary, players: { p1Name: myName, p2Name: partnerName }, sessionId: s.id,
       }).catch(() => {});
       recordPlayTogetherCompletion(s.coupleId, s.gameType, s.createdAt, s.totalRounds).catch(() => {});
     }
@@ -342,7 +546,7 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
     if (s.coupleId) {
       saveGameHistory(s.coupleId, {
         gameType: s.gameType, title: s.title, completedAt: new Date().toISOString(),
-        resultSummary, players: { p1Name: myName, p2Name: partnerName },
+        resultSummary, players: { p1Name: myName, p2Name: partnerName }, sessionId: s.id,
       }).catch(() => {});
       recordPlayTogetherCompletion(s.coupleId, s.gameType, s.createdAt, questionsAnswered).catch(() => {});
     }
@@ -351,8 +555,10 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
   return (
     <GameSessionCtx.Provider value={{
       findActiveSession, startSession, submitAnswer, getAnswers,
-      markParticipantComplete, finalizeSession,
+      markParticipantComplete, finalizeSession, setResponseReaction,
+      recordTwoTruthsCreated, setTwoTruthsFavorite, markRevealViewed,
       submitTruthOrDareCompletion, completeTruthOrDareSession,
+      initTurnState, applyTurnMove,
     }}>
       {children}
     </GameSessionCtx.Provider>

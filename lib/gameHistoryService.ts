@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   collection, doc, setDoc, onSnapshot, query, orderBy, limit,
-} from "firebase/firestore";
+} from "./trackedListeners";
 import { db } from "./firebase";
 
 export type PlayTogetherGameType =
@@ -9,7 +9,16 @@ export type PlayTogetherGameType =
   | "this_or_that"
   | "never_have_i_ever"
   | "most_likely"
-  | "truth_or_dare";
+  | "truth_or_dare"
+  | "finish_sentence"
+  | "caption_this"
+  | "two_truths_a_lie"
+  | "draw_together"
+  | "photo_prompt"
+  | "tic_tac_toe"
+  | "connect_four"
+  | "dots_and_boxes"
+  | "hangman";
 
 export type GameHistoryEntry = {
   id:            string;
@@ -18,6 +27,10 @@ export type GameHistoryEntry = {
   completedAt:   string;
   resultSummary: string;
   players:       { p1Name: string; p2Name: string };
+  // The completed session's id — the ONLY field added for Play History (Phase
+  // 7A), so a history card can reopen that session's read-only results/reveal/
+  // replay. Optional: entries written before 7A won't have it (open is skipped).
+  sessionId?:    string;
 };
 
 // couples/{coupleId}/gameHistory/{sessionId} — one doc per completed Play

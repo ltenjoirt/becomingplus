@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   collection, doc, setDoc, deleteDoc, onSnapshot,
-} from "firebase/firestore";
+} from "./trackedListeners";
 import { db } from "./firebase";
 import type { ConversationQuestion } from "./deepConversationsContent";
 

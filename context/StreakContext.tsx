@@ -2,7 +2,7 @@ import React, {
   createContext, useCallback, useContext, useEffect, useRef, useState,
 } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { doc, getDoc, updateDoc, onSnapshot, type Unsubscribe } from "firebase/firestore";
+import { doc, getDoc, updateDoc, onSnapshot, type Unsubscribe } from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 

@@ -2,8 +2,8 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import {
   collection, query, where, onSnapshot,
   addDoc, updateDoc, deleteDoc, doc, getDoc, writeBatch,
-} from "firebase/firestore";
-import type { Unsubscribe } from "firebase/firestore";
+} from "../lib/trackedListeners";
+import type { Unsubscribe } from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 import { assignChoresByTime } from "../lib/choreLibrary";

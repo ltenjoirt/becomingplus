@@ -3,7 +3,7 @@ import {
   doc, getDoc, setDoc, updateDoc, deleteDoc,
   collection, onSnapshot, arrayUnion, arrayRemove,
   type Unsubscribe,
-} from "firebase/firestore";
+} from "./trackedListeners";
 import { InspirationItem } from "../constants/InspirationContent";
 
 export type SavedInspirationDoc = {

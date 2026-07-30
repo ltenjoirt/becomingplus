@@ -2,9 +2,10 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import {
   collection, onSnapshot,
   doc, setDoc, deleteDoc, updateDoc,
-} from "firebase/firestore";
-import { db } from "../lib/firebase";
+} from "../lib/trackedListeners";
+import { db, auth } from "../lib/firebase";
 import { useUser } from "./UserContext";
+import { isExpectedTeardownError } from "../lib/deletionState";
 
 export type CalEvent = {
   id:          string;
@@ -42,7 +43,7 @@ const CalendarCtx = createContext<CalendarContextType>({
 });
 
 export function CalendarProvider({ children }: { children: React.ReactNode }) {
-  const { user, partner } = useUser();
+  const { user, partner, isDeletingAccount, authInitializing } = useUser();
   const [events,  setEvents]  = useState<EventsMap>({});
   const [loading, setLoading] = useState(true);
 
@@ -57,8 +58,16 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
     : null;
 
   // ── Real-time listener: couples/{coupleId}/calendarEvents ────────────────────
+  // Gated by authReady (!authInitializing), a live session (auth.currentUser),
+  // a coupleId, and !isDeletingAccount. When any of those fail, the listener is
+  // intentionally NOT started (or is torn down) and calendar state is cleared —
+  // an intentional deletion/reset is a silent teardown, not a console error.
   useEffect(() => {
-    if (!coupleId) { setEvents({}); setLoading(false); return; }
+    if (isDeletingAccount || authInitializing || !coupleId || !auth.currentUser) {
+      setEvents({});
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     console.log(`[Calendar] Attaching listener → couples/${coupleId}/calendarEvents`);
 
@@ -93,6 +102,9 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
           setLoading(false);
         },
         err => {
+          // Swallow the expected permission-denied caused by deliberate account
+          // deletion (auth removed under the listener); log only real errors.
+          if (isExpectedTeardownError(err)) { setLoading(false); return; }
           console.error("[Calendar] Listener error:", err?.message);
           setLoading(false);
         },
@@ -102,7 +114,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
     }
     return () => { unsub?.(); };
-  }, [coupleId]);
+  }, [coupleId, isDeletingAccount, authInitializing]);
 
   // ── Add event ─────────────────────────────────────────────────────────────────
   const addEvent = async (dateKey: string, event: Omit<CalEvent, "id">): Promise<string> => {

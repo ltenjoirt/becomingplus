@@ -2,8 +2,8 @@ import React, { createContext, useContext, useEffect, useRef, useState } from "r
 import {
   doc, setDoc, updateDoc, onSnapshot, getDoc,
   arrayUnion, arrayRemove,
-} from "firebase/firestore";
-import type { Unsubscribe } from "firebase/firestore";
+} from "../lib/trackedListeners";
+import type { Unsubscribe } from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 import { useNotifications } from "./NotificationsContext";

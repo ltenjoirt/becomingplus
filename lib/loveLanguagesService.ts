@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { collection, doc, setDoc, onSnapshot } from "firebase/firestore";
+import { collection, doc, setDoc, onSnapshot } from "./trackedListeners";
 import { db } from "./firebase";
 import type { LoveLanguageId } from "./loveLanguagesContent";
 

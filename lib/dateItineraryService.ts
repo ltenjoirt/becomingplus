@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { askClaude } from "./anthropicClient";
+import { auth, authReady } from "./firebase";
 import {
   PlaceResult, PlaceCategory, EventResult,
   estimateDriveMinutes, budgetToMaxPriceLevel, budgetTagsToMaxPriceLevel,
@@ -885,6 +886,20 @@ export async function generateDateItinerary(
   _lastParams   = params;
   _lastGradient = gradientColors;
 
+  // askClaude() calls an auth-required Firebase Cloud Function — without a
+  // signed-in user it rejects with FirebaseError "Sign-in required.". Check
+  // BEFORE spending 3 retry attempts on a call that can't possibly succeed,
+  // and before any Firestore/Firebase Function reach at all. authReady is
+  // awaited first so a session that's merely still being restored from disk
+  // (auth.currentUser briefly null on cold start) is never mistaken for a
+  // permanently signed-out user — see lib/firebase.ts's authReady comment.
+  await authReady.catch(() => {});
+
+  if (!auth.currentUser) {
+    console.warn("[Itinerary] User is not authenticated. Using local fallback.");
+    return buildFallbackItinerary(params, gradientColors);
+  }
+
   const ATTEMPTS = 3;
   let lastErr: unknown;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
@@ -906,9 +921,24 @@ export async function generateDateItinerary(
 // Re-runs generation with the exact params from the last call — used by the
 // itinerary screen as a final silent retry if the backgrounded generation
 // somehow never resolved (e.g. a Fast Refresh wiped module state mid-flight).
+// Never attempts an authenticated request when there's no signed-in user —
+// goes straight to the guaranteed fallback instead.
 export async function retryLastGeneration(): Promise<DateItinerary | null> {
   if (!_lastParams) return null;
-  return generateDateItinerary(_lastParams, _lastGradient);
+
+  await authReady.catch(() => {});
+
+  if (!auth.currentUser) {
+    console.warn("[Itinerary] User is not authenticated. Using local fallback.");
+    return buildFallbackItinerary(_lastParams, _lastGradient);
+  }
+
+  try {
+    return await generateDateItinerary(_lastParams, _lastGradient);
+  } catch (error) {
+    console.warn("[Itinerary] Retry failed. Using guaranteed fallback.", error);
+    return buildFallbackItinerary(_lastParams, _lastGradient);
+  }
 }
 
 export async function replaceStop(

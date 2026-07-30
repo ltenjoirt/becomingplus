@@ -6,6 +6,7 @@ import {
 
 const { width: SW } = Dimensions.get("window");
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { NAV_CLEARANCE } from "../../constants/navigation";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -26,6 +27,7 @@ import { FitnessBaselineModal } from "../../components/FitnessBaselineModal";
 import { updateUserFitnessBaseline, fetchUserFitnessBaselines } from "../../lib/pairingService";
 import { sendConnectionPush } from "../../lib/pairingService";
 import { drawFromBag } from "../../lib/outcomeRandomizer";
+import { wheelRoleState } from "../../lib/challengeWheel";
 import { useUser } from "../../context/UserContext";
 import { useTheme, FullThemeColors } from "../../context/ThemeContext";
 import { useStreak } from "../../context/StreakContext";
@@ -123,7 +125,7 @@ const COMPETE_EXPERIENCES: ChallengeExperience[] = [
     goals: [{ label: "First to 5 verses", value: 5 }, { label: "First to 10 verses", value: 10 }, { label: "First to 20 verses", value: 20 }],
   },
   {
-    id: "chores", icon: "home-outline", name: "Chore Challenge", tagline: "Split the chores fairly — first to finish their share wins",
+    id: "chores", icon: "home-outline", name: "Chore Blitz", tagline: "Beat the clock by tackling chores together. Work as a team, complete as many as you can before time runs out, and turn housework into a quick win.",
     unit: "tasks", category: "Chores", gradient: ["#F97316","#EF4444"],
     showInBeta: true, featured: true, section: "Home",
     goals: [{ label: "First to 10 tasks", value: 10 }, { label: "First to 25 tasks", value: 25 }, { label: "First to 50 tasks", value: 50 }],
@@ -810,6 +812,11 @@ export default function ChallengesScreen() {
   // ── Celebration state ────────────────────────────────────────────────────────
   const [celebrationChallengeId, setCelebrationChallengeId] = useState<string | null>(null);
   const [showCelebration,        setShowCelebration]        = useState(false);
+  // Per-session navigation guard: challenge ids whose wheel has already been
+  // auto-opened (or manually opened, or dismissed) this session, so the shared-
+  // state auto-open effect never re-pushes the same wheel on every Firestore
+  // snapshot. Local-only; it never replaces the shared celebrationPhase.
+  const wheelHandledRef   = useRef<Set<string>>(new Set());
   const prevActiveIdsRef  = useRef<Set<string> | null>(null);
   const prevPendingIdsRef = useRef<Set<string> | null>(null);
   const myCode = user?.inviteCode ?? "";
@@ -1202,7 +1209,7 @@ export default function ChallengesScreen() {
       .map(id => choreTemplates.find(t => t.id === id))
       .filter((t): t is NonNullable<typeof t> => !!t);
     if (templates.length === 0) return;
-    const title = "Chore Challenge";
+    const title = "Chore Blitz";
     const [reward, consequence] = await Promise.all([drawChallengeReward(), drawChallengeConsequence()]);
     const newId = await startChoreChallenge({ templates, title, reward, consequence });
     recordActivity();
@@ -1214,8 +1221,8 @@ export default function ChallengesScreen() {
       if (partner?.inviteCode) {
         sendConnectionPush(
           partner.inviteCode,
-          `🧹 ${myName} started a Chore Challenge!`,
-          `Your chores are assigned — first to finish their share wins`,
+          `🧹 ${myName} started a Chore Blitz!`,
+          `Your chores are assigned — beat the clock together!`,
           { type: "challenge_invite", challengeId: newId },
         ).catch(() => {});
       }
@@ -1302,12 +1309,16 @@ export default function ChallengesScreen() {
     ]);
   };
 
-  // ── Compete celebration detection (local transition — only needed for 1v1) ─────
+  // ── Compete celebration detection (local transition — the instant path) ────────
+  // Opens the wheel on the device that WATCHED a challenge move active→completed.
+  // Fast/immediate, but device-local — the shared-state effect below is what
+  // makes the loser reliable when this transition is missed.
   useEffect(() => {
     const currentIds = new Set(activeChallenges.map(c => c.id));
     if (prevActiveIdsRef.current !== null) {
       for (const completed of completedChallenges) {
         if (prevActiveIdsRef.current.has(completed.id) && completed.mode !== "grow_together") {
+          wheelHandledRef.current.add(completed.id); // claim synchronously so the shared-state effect doesn't double-open
           // Close any open modals so their native layers don't block the celebration overlay
           setShowDetail(false);
           setLogChallengeId(null);
@@ -1320,6 +1331,33 @@ export default function ChallengesScreen() {
     }
     prevActiveIdsRef.current = currentIds;
   }, [activeChallenges, completedChallenges]);
+
+  // ── Shared-state wheel auto-open (ROOT-CAUSE FIX for the loser) ─────────────────
+  // Reacts to the SHARED Firestore state, not a local transition: any completed
+  // competitive challenge with a real winner whose wheel isn't finalized yet
+  // (wheelPending) opens the wheel — for winner AND loser — even on a fresh
+  // launch, after backgrounding, or when the challenge completed on another tab
+  // (e.g. a Chore Challenge finished on the Workload tab). This is what the loser
+  // was missing. Idempotent: guarded by showCelebration, skips wheels already
+  // handled this session (wheelHandledRef), and never fires once the wheel is
+  // complete — so it can't loop on snapshot refreshes or reopen a finished wheel.
+  useEffect(() => {
+    if (showCelebration) return;
+    // Pick the MOST-RECENTLY-completed pending wheel not yet handled this session,
+    // so a freshly finished challenge wins over any older unresolved backlog.
+    let target: Challenge | null = null;
+    for (const c of completedChallenges) {
+      if (wheelHandledRef.current.has(c.id)) continue;
+      if (!wheelRoleState(c, myCode).wheelPending) continue;
+      if (!target || (c.completedAt ?? "") > (target.completedAt ?? "")) target = c;
+    }
+    if (!target) return;
+    wheelHandledRef.current.add(target.id);
+    setShowDetail(false);
+    setLogChallengeId(null);
+    setCelebrationChallengeId(target.id);
+    setShowCelebration(true);
+  }, [completedChallenges, showCelebration, myCode]);
 
   // Delay unmounting CelebrationFlow until the native Modal slide-out animation
   // has fully completed. Clearing celebrationChallengeId synchronously after
@@ -1431,6 +1469,24 @@ export default function ChallengesScreen() {
     // celebrationChallengeId is cleared by the useEffect above after Modal dismisses
   };
 
+  // Failsafe: the loser's "View Wheel" button. Always opens the SHARED wheel for
+  // this challenge (bypasses the auto-open session guard, but marks the id handled
+  // so auto-open doesn't also fire). OutcomeFlow then resumes from the shared
+  // celebrationPhase — the waiting screen if the winner hasn't spun, or the stored
+  // result immediately if it's already finished. Never creates a new wheel session.
+  const openWheelManually = (id: string) => {
+    const exists = [...activeChallenges, ...completedChallenges].some(c => c.id === id);
+    if (!exists) {
+      Alert.alert("Couldn't open the wheel", "We couldn't open the wheel. Please try again.");
+      return;
+    }
+    wheelHandledRef.current.add(id);
+    setShowDetail(false);
+    setLogChallengeId(null);
+    setCelebrationChallengeId(id);
+    setShowCelebration(true);
+  };
+
   const handleAcceptInvitation = async (challengeId: string) => {
     const c = pendingChallenges.find(x => x.id === challengeId);
     await acceptChallenge(challengeId);
@@ -1496,7 +1552,7 @@ export default function ChallengesScreen() {
       <ScrollView
         style={{ flex: 1, backgroundColor: colors.background }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 104 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + NAV_CLEARANCE }}
       >
         <View style={[S.header, { paddingTop: insets.top + 16 }]}>
           <View style={{ flex: 1 }}>
@@ -1715,19 +1771,36 @@ export default function ChallengesScreen() {
                       : c.winner === "p1" ? (iAmCreatorRC ? myName : partnerName)
                       :                     (iAmCreatorRC ? partnerName : myName);
                     const rcTie = c.winner === "tie";
+                    // Failsafe: while the shared wheel for this challenge hasn't been
+                    // finalized, offer a reliable manual way into it (primarily for the
+                    // loser, if their auto-open was missed; also lets the winner reopen).
+                    const wheel = wheelRoleState(c, myCode);
                     return (
-                      <View key={c.id} style={[S.recentResultRow, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
-                        <Text style={{ fontSize: 24, minWidth: 34, textAlign: "center" }}>{rcTie ? "❤️" : "🥇"}</Text>
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ fontSize: 14, fontWeight: "700", color: colors.foreground }} numberOfLines={1}>{c.title}</Text>
-                          <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                            {rcWinner ? `${rcWinner} ${rcTie ? "tied" : "won"}` : "Completed"}
-                          </Text>
-                        </View>
-                        {!rcTie && rcWinner && (
-                          <View style={[S.recentWinnerBadge, { backgroundColor: "#F59E0B14", borderColor: "#F59E0B30" }]}>
-                            <Text style={{ fontSize: 11, fontWeight: "800", color: "#F59E0B" }}>{rcWinner}</Text>
+                      <View key={c.id} style={{ gap: 8 }}>
+                        <View style={[S.recentResultRow, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
+                          <Text style={{ fontSize: 24, minWidth: 34, textAlign: "center" }}>{rcTie ? "❤️" : "🥇"}</Text>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 14, fontWeight: "700", color: colors.foreground }} numberOfLines={1}>{c.title}</Text>
+                            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                              {rcWinner ? `${rcWinner} ${rcTie ? "tied" : "won"}` : "Completed"}
+                            </Text>
                           </View>
+                          {!rcTie && rcWinner && (
+                            <View style={[S.recentWinnerBadge, { backgroundColor: "#F59E0B14", borderColor: "#F59E0B30" }]}>
+                              <Text style={{ fontSize: 11, fontWeight: "800", color: "#F59E0B" }}>{rcWinner}</Text>
+                            </View>
+                          )}
+                        </View>
+                        {wheel.wheelPending && (wheel.isLoser || wheel.isWinner) && (
+                          <Pressable
+                            onPress={() => openWheelManually(c.id)}
+                            style={({ pressed }) => [S.viewWheelBtn, { borderColor: colors.primary, opacity: pressed ? 0.7 : 1 }]}
+                            accessibilityRole="button"
+                            accessibilityLabel={`View Wheel for ${c.title}`}
+                          >
+                            <Ionicons name="disc-outline" size={15} color={colors.primary} />
+                            <Text style={{ fontSize: 13, fontWeight: "800", color: colors.primary }}>View Wheel</Text>
+                          </Pressable>
                         )}
                       </View>
                     );
@@ -2654,6 +2727,7 @@ const makeStyles = (c: ThemeColors) => StyleSheet.create({
   // Recent results
   recentResultRow:   { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 14, borderWidth: 1 },
   recentWinnerBadge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 9, borderWidth: 1 },
+  viewWheelBtn:      { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 12, borderRadius: 12, borderWidth: 1.5, minHeight: 44 },
 
   // New challenge row
   newChallengeRow:  { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 14, padding: 14, borderWidth: 1 },

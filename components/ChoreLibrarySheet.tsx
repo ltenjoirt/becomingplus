@@ -69,7 +69,7 @@ export function ChoreLibrarySheet({ visible, colors, onClose }: Props) {
         </View>
 
         <Text style={[S.subCopy, { color: colors.mutedForeground }]}>
-          Reusable chores you both share. These power Chore Challenge too.
+          Reusable chores you both share. These power Chore Blitz too.
         </Text>
 
         <ScrollView contentContainerStyle={S.scroll} keyboardShouldPersistTaps="handled">
