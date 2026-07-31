@@ -1211,8 +1211,6 @@ function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerNam
     if (mood) onSubmit(mood, true, currentQ);
   };
 
-  const totalDots = step === 3 ? 3 : 2;
-
   return (
     <Modal visible={visible} animationType="none" transparent statusBarTranslucent onRequestClose={runClose}>
       {/* Backdrop — blur + darken the Home screen so the card floats above it.
@@ -1267,32 +1265,12 @@ function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerNam
               </Pressable>
             </View>
 
-            {/* Center: overlapping couple photos with a soft glow behind them */}
-            <View style={{ alignItems: "center", marginTop: 10, marginBottom: 2 }} accessibilityLabel={`You and ${partnerName || "your partner"}`}>
-              <View pointerEvents="none" style={{ position: "absolute", top: 4, width: 150, height: 72, borderRadius: 40, backgroundColor: colors.primary + "2E" }} />
-              <View style={{ flexDirection: "row" }} importantForAccessibility="no-hide-descendants">
-                <View style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 2.5, borderColor: colors.card, overflow: "hidden", backgroundColor: colors.card, zIndex: 2 }}>
-                  <Avatar uri={user?.profilePicture ?? undefined} name={user?.name ?? "You"} textSize={22} textColor="#fff" />
-                </View>
-                <View style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 2.5, borderColor: colors.card, overflow: "hidden", backgroundColor: colors.card, marginLeft: -20 }}>
-                  <Avatar uri={partner?.profilePicture ?? undefined} name={partnerName || "Partner"} textSize={22} textColor="#fff" />
-                </View>
-              </View>
-            </View>
-
-            {/* Step dots */}
-            <View style={[S.rciStepRow, { marginTop: 14 }]} importantForAccessibility="no-hide-descendants">
-              {Array.from({ length: totalDots }, (_, i) => i + 1).map(n => (
-                <View key={n} style={[S.rciStepDot, step >= n && S.rciStepDotActive]} />
-              ))}
-            </View>
-
             {/* Body */}
             <View style={{ flex: 1, paddingHorizontal: 26, paddingTop: 8, paddingBottom: 22 }}>
               {/* ── Step 1: Today's Question ── */}
               {step === 1 && (
                 <>
-                  <View style={{ flex: 1, justifyContent: "center", gap: 22 }}>
+                  <View style={{ flex: 1, justifyContent: "flex-start", paddingTop: 24, gap: 24 }}>
                     <Text style={{ fontSize: 13, fontWeight: "800", letterSpacing: 1.8, textAlign: "center", color: colors.primary }}>
                       TODAY'S QUESTION
                     </Text>
@@ -1303,23 +1281,23 @@ function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerNam
                       </View>
                     ) : (
                       <Animated.Text
-                        style={{ fontSize: 27, lineHeight: 36, fontWeight: "800", letterSpacing: -0.4, textAlign: "center", color: colors.foreground, opacity: contentOpacity }}
+                        style={{ fontSize: 30, lineHeight: 40, fontWeight: "900", letterSpacing: -0.5, textAlign: "center", color: colors.foreground, opacity: contentOpacity }}
                         accessibilityRole="header"
                       >
                         {currentQ}
                       </Animated.Text>
                     )}
 
-                    {/* Decorative divider */}
+                    {/* Subtle glowing divider */}
                     <View style={{ alignItems: "center" }} importantForAccessibility="no-hide-descendants">
                       <LinearGradient
-                        colors={["transparent", colors.primary + "99", "transparent"]}
+                        colors={["transparent", colors.primary + "B3", "transparent"]}
                         start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-                        style={{ width: 120, height: 2, borderRadius: 1 }}
+                        style={{ width: 156, height: 2, borderRadius: 1 }}
                       />
                     </View>
 
-                    <Animated.Text style={{ fontSize: 15, lineHeight: 22, fontWeight: "500", textAlign: "center", color: colors.foreground + "80", opacity: contentOpacity }}>
+                    <Animated.Text style={{ fontSize: 15, lineHeight: 22, fontWeight: "500", textAlign: "center", color: colors.foreground + "A6", opacity: contentOpacity }}>
                       There isn't a right answer.{"\n"}Honest conversations build stronger relationships.
                     </Animated.Text>
                   </View>

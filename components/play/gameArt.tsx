@@ -183,6 +183,27 @@ const SCENES: Record<string, (t: Tones) => React.ReactNode> = {
       <Rect x={57} y={66} width={11} height={2.6} rx={1.3} fill={t.light} opacity={0.6} />
     </G>
   </>),
+
+  // How Well Do You Know Your Partner? — a heart with brain "gyri" inside,
+  // plus a small spark. Reads as head + heart: knowing your partner.
+  "know-your-partner": t => (<>
+    {shadow(t, 50, 80, 26, 5)}
+    <Path d="M50 72 C 24 55 20 40 32 32 C 41 26 49 31 50 40 C 51 31 59 26 68 32 C 80 40 76 55 50 72 Z" fill={t.accent} opacity={0.95} />
+    {/* brain gyri — soft light curves suggesting thought inside the heart */}
+    <G stroke={t.light} strokeWidth={2} fill="none" strokeLinecap="round" opacity={0.82}>
+      <Path d="M50 40 C 50 47 50 54 49 61" />
+      <Path d="M43 41 C 38 45 42 49 39 53" />
+      <Path d="M57 41 C 62 45 58 49 61 53" />
+      <Path d="M45 49 C 47 51 49 51 50 50" />
+      <Path d="M55 49 C 53 51 51 51 50 50" />
+    </G>
+    {/* spark of insight */}
+    <G stroke={t.light} strokeWidth={2} strokeLinecap="round" opacity={0.9}>
+      <Line x1={70} y1={30} x2={70} y2={24} />
+      <Line x1={67} y1={27} x2={73} y2={27} />
+    </G>
+    <Circle cx={32} cy={30} r={2} fill={t.light} opacity={0.7} />
+  </>),
 };
 
 const CATEGORY_SCENE: Record<GameCategory, (t: Tones) => React.ReactNode> = {

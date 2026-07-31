@@ -10,6 +10,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useUser } from "../context/UserContext";
 import { useSavedInspirations } from "../context/SavedInspirationsContext";
 import { SavedInspirationDoc } from "../lib/savedInspirationsService";
+import { stripInspirationEmoji } from "../constants/InspirationContent";
 import { ThemeColors } from "../constants/Themes";
 import { InspirationItemType } from "../constants/InspirationContent";
 import { CATEGORY_CONFIG, getCategoryTheme } from "../constants/inspirationCategories";
@@ -96,9 +97,9 @@ function SavedCard({
         numberOfLines={expanded ? undefined : 4}
         onPress={() => setExpanded(e => !e)}
       >
-        "{doc.content}"
+        "{stripInspirationEmoji(doc.content)}"
       </Text>
-      <Text style={[S.cardRef, { color: colors.mutedForeground }]}>{doc.reference}</Text>
+      <Text style={[S.cardRef, { color: colors.mutedForeground }]}>{stripInspirationEmoji(doc.reference)}</Text>
 
       {/* Question hint */}
       <TouchableOpacity
@@ -108,7 +109,7 @@ function SavedCard({
       >
         <Ionicons name="chatbubble-ellipses-outline" size={13} color={cfg.accentColor} />
         <Text style={[S.questionText, { color: colors.mutedForeground }]} numberOfLines={2}>
-          {doc.question}
+          {stripInspirationEmoji(doc.question)}
         </Text>
       </TouchableOpacity>
 

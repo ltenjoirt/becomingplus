@@ -233,6 +233,21 @@ service cloud.firestore {
       }
     }
 
+    // ── partnerQuizMatches/{id} — "How Well Do You Know Your Partner?" ─────────
+    // Participant-scoped, same shape as sketchGuessMatches: only the two paired
+    // members can read/create/update their match; matches are never deleted by
+    // the client (a rematch resets the same doc). No secret subcollection — each
+    // round's picks are compared only after both partners have submitted.
+    match /partnerQuizMatches/{id} {
+      allow read: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+        && myCode() in resource.data.participants;
+      allow create: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+        && myCode() in request.resource.data.participants;
+      allow update: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+        && myCode() in resource.data.participants;
+      allow delete: if false;
+    }
+
     // ── checkIns/{userId}_{date} — owner always; partner ONLY when the doc is
     // couple-mode and actually carries coupleId (context/CheckInContext.tsx's
     // CheckIn.coupleId is OPTIONAL — solo check-ins omit it entirely). The

@@ -5,7 +5,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Share } from "react-native";
 import { useUser }          from "./UserContext";
 import { useNotifications } from "./NotificationsContext";
-import { InspirationItem }  from "../constants/InspirationContent";
+import { InspirationItem, stripInspirationEmoji }  from "../constants/InspirationContent";
 import {
   InspirationRecord, InspirationReaction,
   ensureTodayInspiration, listenToTodayInspiration,
@@ -104,10 +104,10 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
           if (cached.date === dateKey) {
             setItem({
               type:        cached.record.type,
-              content:     cached.record.content,
-              reference:   cached.record.reference,
-              fullPassage: cached.record.fullPassage ?? undefined,
-              question:    cached.record.question,
+              content:     stripInspirationEmoji(cached.record.content),
+              reference:   stripInspirationEmoji(cached.record.reference),
+              fullPassage: cached.record.fullPassage != null ? stripInspirationEmoji(cached.record.fullPassage) : undefined,
+              question:    stripInspirationEmoji(cached.record.question),
             });
             setRecord(cached.record);
             setLoading(false);
@@ -162,7 +162,13 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
         if (raw) {
           const cached = JSON.parse(raw) as { date: string; used: boolean; item?: InspirationItem };
           if (cached.date === dateKey && cached.used && cached.item) {
-            setItem(cached.item);
+            setItem({
+              ...cached.item,
+              content:   stripInspirationEmoji(cached.item.content),
+              reference: stripInspirationEmoji(cached.item.reference),
+              question:  stripInspirationEmoji(cached.item.question),
+              fullPassage: cached.item.fullPassage != null ? stripInspirationEmoji(cached.item.fullPassage) : cached.item.fullPassage,
+            });
             setSoloRefreshUsed(true);
             setLoading(false);
             dlog("solo: restored manual-refresh from CACHE", { appDate: dateKey, source: "cache" });

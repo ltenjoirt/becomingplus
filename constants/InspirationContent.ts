@@ -22,25 +22,25 @@
 // ──────────────────────────────────────────────────────────────────────────────
 
 export type InspirationItemType =
-  | "verse"          // 📖 Bible Verse
-  | "quote"          // ❤️ Relationship Quotes
-  | "fact"           // 💡 Couple Facts
-  | "growth"         // 🌱 Growth
-  | "humor"          // 😂 Couple Humor
-  | "psychology"     // 🧠 Relationship Psychology
-  | "love_tip"       // 💕 Love Tips
-  | "kindness"       // 🎲 Random Act of Kindness
-  | "date_night"     // 🎉 Date Night Inspiration
-  | "wisdom"         // 📚 Marriage Wisdom
-  | "love_language"  // ❤️ Love Languages
-  | "win"            // 🏆 Relationship Wins
-  | "this_or_that"   // 💭 This or That
-  | "communication"  // 🤝 Communication Tip
-  | "mission"        // 🎯 Weekly Mini Mission
-  | "prayer"         // 🙏 Prayer Prompt (faith couples only)
-  | "gratitude"      // 🌟 Gratitude Prompt
-  | "conflict"       // 🕊️ Conflict Resolution Tip
-  | "seasonal";      // 🎄 Seasonal Inspiration
+  | "verse"          // Bible Verse
+  | "quote"          // Relationship Quotes
+  | "fact"           // Couple Facts
+  | "growth"         // Growth
+  | "humor"          // Couple Humor
+  | "psychology"     // Relationship Psychology
+  | "love_tip"       // Love Tips
+  | "kindness"       // Random Act of Kindness
+  | "date_night"     // Date Night Inspiration
+  | "wisdom"         // Marriage Wisdom
+  | "love_language"  // Love Languages
+  | "win"            // Relationship Wins
+  | "this_or_that"   // This or That
+  | "communication"  // Communication Tip
+  | "mission"        // Weekly Mini Mission
+  | "prayer"         // Prayer Prompt (faith couples only)
+  | "gratitude"      // Gratitude Prompt
+  | "conflict"       // Conflict Resolution Tip
+  | "seasonal";      // Seasonal Inspiration
 
 export type InspirationItem = {
   type:          InspirationItemType;
@@ -53,6 +53,41 @@ export type InspirationItem = {
 export type SeasonalItem = InspirationItem & {
   season: "christmas" | "valentines" | "easter" | "newyear";
 };
+
+// ── Emoji-free copy (GLOBAL RULE) ─────────────────────────────────────────────
+// Today's Inspiration is intentionally emoji-free — emphasis comes from
+// typography, spacing, bold text and clean punctuation, never decorative emoji
+// (timeless/premium, not social-media). This sanitizer is the single
+// enforcement point: every generator return AND every read path routes content
+// through it, so no quote, prompt, reflection, question or scripture can ever
+// surface an emoji — including future content and any legacy Firestore/saved
+// records. Typographic punctuation (— – “ ” ‘ ’ …) is preserved; only
+// pictographic/symbol emoji, variation selectors, ZWJ and skin-tone modifiers
+// are removed, then the spacing left behind is repaired.
+const INSPIRATION_EMOJI_RE =
+  /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{2190}-\u{21FF}\u{1F1E6}-\u{1F1FF}\u{FE00}-\u{FE0F}\u{1F3FB}-\u{1F3FF}\u{200D}\u{20E3}\u{FE0F}\u{203C}\u{2049}]/gu;
+
+export function stripInspirationEmoji(s: string): string {
+  if (!s) return s;
+  return s
+    .replace(INSPIRATION_EMOJI_RE, "")
+    .replace(/[ \t]{2,}/g, " ")       // collapse the gap left where an emoji sat
+    .replace(/ +([,.;:!?])/g, "$1")   // never a space before punctuation
+    .replace(/[ \t]+$/gm, "")          // trailing spaces per line
+    .trim();
+}
+
+// Return a copy of an item with every user-facing text field emoji-free.
+export function sanitizeInspirationItem<T extends InspirationItem>(item: T): T {
+  const cleaned: T = {
+    ...item,
+    content:   stripInspirationEmoji(item.content),
+    reference: stripInspirationEmoji(item.reference),
+    question:  stripInspirationEmoji(item.question),
+  };
+  if (item.fullPassage != null) cleaned.fullPassage = stripInspirationEmoji(item.fullPassage);
+  return cleaned;
+}
 
 // ── Bible Verses ───────────────────────────────────────────────────────────────
 
@@ -813,18 +848,18 @@ export const WINS: InspirationItem[] = [
 // ── This or That ──────────────────────────────────────────────────────────────
 
 export const THIS_OR_THAT: InspirationItem[] = [
-  { type: "this_or_that", content: "This or That: Weekend trip somewhere new 🗺️ OR a perfect stay-at-home weekend with no obligations? No wrong answer — but your answers might reveal something.", reference: "— Couples Connection Game", question: "Are you more energized by adventure or by rest right now? Is that different from how your partner recharges?" },
-  { type: "this_or_that", content: "This or That: Surprise planned entirely by your partner 🎁 OR plan your own perfect date together? Knowing which you'd prefer says something about how you like to receive love.", reference: "— Love Languages Game", question: "Would you rather be surprised or have a say? Does your answer reflect how you usually like to be loved?" },
-  { type: "this_or_that", content: "This or That: Long, slow romantic dinner 🕯️ OR spontaneous adventurous activity neither of you has tried? Which sounds more like fun — or more like love — to you right now?", reference: "— Date Style Game", question: "Is your 'ideal date' the same as your partner's? Have you ever asked?" },
-  { type: "this_or_that", content: "This or That: Knowing exactly how the story ends (security) 📖 OR not knowing but being together for the adventure (mystery) 🎭? This one often reveals how partners handle uncertainty.", reference: "— Attachment & Relationship Game", question: "Do you lean toward needing security or embracing uncertainty in your relationship? Are you and your partner the same?" },
-  { type: "this_or_that", content: "This or That: Partner who challenges you to grow 💪 OR partner who accepts you exactly as you are right now? The healthiest answer might be: both. But which do you need more right now?", reference: "— Growth vs. Acceptance Game", question: "Do you feel your partner challenges you to grow, accepts you as you are — or ideally, both?" },
-  { type: "this_or_that", content: "This or That: Rich inner life, quiet moments, deep conversations 🌙 OR full social calendar, friends, experiences, energy 🌟? Neither is better — but mismatched needs here can create tension.", reference: "— Introvert vs. Extrovert Game", question: "How similar are you and your partner in how much social energy you need? How do you navigate the difference?" },
-  { type: "this_or_that", content: "This or That: Knowing your partner's phone password (total transparency) 📱 OR complete privacy for both of you? Where do you each stand — and are you on the same page?", reference: "— Privacy & Trust Game", question: "What level of transparency feels right in your relationship? Have you ever explicitly talked about it?" },
-  { type: "this_or_that", content: "This or That: Partner who remembers every detail of your early relationship 📷 OR partner who's fully present in the current chapter and rarely looks back? Which matters more to you?", reference: "— Memory & Presence Game", question: "Are you more sentimental about the past or focused on the present and future of your relationship?" },
-  { type: "this_or_that", content: "This or That: Celebrating your anniversary with a big trip or dinner every year 🥂 OR creating small rituals throughout the year that mark your love without waiting for one date?", reference: "— Celebration Style Game", question: "How do you prefer to celebrate your relationship — big moments or ongoing rituals?" },
-  { type: "this_or_that", content: "This or That: Partner reads your mind and just knows what you need 🔮 OR partner who always asks and wants to be told exactly what would help? One feels magical; the other is actually more reliable.", reference: "— Communication Style Game", question: "Do you prefer to be asked what you need, or do you want your partner to intuit it? Which is more realistic?" },
-  { type: "this_or_that", content: "This or That: Coffee in bed Sunday morning ☕ OR a brisk morning walk before the world wakes up 🌅? The answer tells you something about what each of you finds restorative.", reference: "— Couple Morning Rituals", question: "What does an ideal Sunday morning look like to each of you? Are your answers compatible?" },
-  { type: "this_or_that", content: "This or That: Living in the city with walking distance to everything 🌆 OR a quiet home with space, nature, and room to breathe 🌿? This one has started many important conversations.", reference: "— Lifestyle Compatibility Game", question: "Where do you want to live long-term — and are you and your partner truly aligned on what that looks like?" },
+  { type: "this_or_that", content: "This or That: Weekend trip somewhere new OR a perfect stay-at-home weekend with no obligations? No wrong answer — but your answers might reveal something.", reference: "— Couples Connection Game", question: "Are you more energized by adventure or by rest right now? Is that different from how your partner recharges?" },
+  { type: "this_or_that", content: "This or That: Surprise planned entirely by your partner OR plan your own perfect date together? Knowing which you'd prefer says something about how you like to receive love.", reference: "— Love Languages Game", question: "Would you rather be surprised or have a say? Does your answer reflect how you usually like to be loved?" },
+  { type: "this_or_that", content: "This or That: Long, slow romantic dinner OR spontaneous adventurous activity neither of you has tried? Which sounds more like fun — or more like love — to you right now?", reference: "— Date Style Game", question: "Is your 'ideal date' the same as your partner's? Have you ever asked?" },
+  { type: "this_or_that", content: "This or That: Knowing exactly how the story ends (security) OR not knowing but being together for the adventure (mystery)? This one often reveals how partners handle uncertainty.", reference: "— Attachment & Relationship Game", question: "Do you lean toward needing security or embracing uncertainty in your relationship? Are you and your partner the same?" },
+  { type: "this_or_that", content: "This or That: Partner who challenges you to grow OR partner who accepts you exactly as you are right now? The healthiest answer might be: both. But which do you need more right now?", reference: "— Growth vs. Acceptance Game", question: "Do you feel your partner challenges you to grow, accepts you as you are — or ideally, both?" },
+  { type: "this_or_that", content: "This or That: Rich inner life, quiet moments, deep conversations OR full social calendar, friends, experiences, energy? Neither is better — but mismatched needs here can create tension.", reference: "— Introvert vs. Extrovert Game", question: "How similar are you and your partner in how much social energy you need? How do you navigate the difference?" },
+  { type: "this_or_that", content: "This or That: Knowing your partner's phone password (total transparency) OR complete privacy for both of you? Where do you each stand — and are you on the same page?", reference: "— Privacy & Trust Game", question: "What level of transparency feels right in your relationship? Have you ever explicitly talked about it?" },
+  { type: "this_or_that", content: "This or That: Partner who remembers every detail of your early relationship OR partner who's fully present in the current chapter and rarely looks back? Which matters more to you?", reference: "— Memory & Presence Game", question: "Are you more sentimental about the past or focused on the present and future of your relationship?" },
+  { type: "this_or_that", content: "This or That: Celebrating your anniversary with a big trip or dinner every year OR creating small rituals throughout the year that mark your love without waiting for one date?", reference: "— Celebration Style Game", question: "How do you prefer to celebrate your relationship — big moments or ongoing rituals?" },
+  { type: "this_or_that", content: "This or That: Partner reads your mind and just knows what you need OR partner who always asks and wants to be told exactly what would help? One feels magical; the other is actually more reliable.", reference: "— Communication Style Game", question: "Do you prefer to be asked what you need, or do you want your partner to intuit it? Which is more realistic?" },
+  { type: "this_or_that", content: "This or That: Coffee in bed Sunday morning OR a brisk morning walk before the world wakes up? The answer tells you something about what each of you finds restorative.", reference: "— Couple Morning Rituals", question: "What does an ideal Sunday morning look like to each of you? Are your answers compatible?" },
+  { type: "this_or_that", content: "This or That: Living in the city with walking distance to everything OR a quiet home with space, nature, and room to breathe? This one has started many important conversations.", reference: "— Lifestyle Compatibility Game", question: "Where do you want to live long-term — and are you and your partner truly aligned on what that looks like?" },
   { type: "this_or_that", content: "What's one thing I did this week that made you feel most appreciated?", reference: "— Conversation Starter", question: "Take turns answering honestly." },
   { type: "this_or_that", content: "When do you feel closest to me?", reference: "— Conversation Starter", question: "Share whatever comes to mind first." },
   { type: "this_or_that", content: "What's a small thing I could do more often that would mean a lot to you?", reference: "— Conversation Starter", question: "Be specific — it makes it easier to act on." },
@@ -1071,7 +1106,7 @@ function getActiveSeasonalItem(date: Date, epochDay: number): InspirationItem | 
  * different types. A seasonal item overrides the regular rotation when today
  * falls in a holiday window (Christmas, New Year, Valentine's, Easter).
  */
-// Deterministic 32-bit integer hash. Same input → same output on every device,
+// Deterministic 32-bit integer hash. Same input same output on every device,
 // so both partners compute the identical "random-feeling" daily pick with no
 // shared state to synchronize.
 function hashInt(n: number): number {
@@ -1102,7 +1137,7 @@ export function selectInspirationItem(
   now: Date = new Date(),
 ): InspirationItem {
   const seasonal = getActiveSeasonalItem(now, epochDay);
-  if (seasonal) return seasonal;
+  if (seasonal) return sanitizeInspirationItem(seasonal);
 
   const base       = faithCouple ? FAITH_CYCLE : NON_FAITH_CYCLE;
   const cycle      = personalizeCycle(base, priorities);
@@ -1111,7 +1146,7 @@ export function selectInspirationItem(
   const pool       = POOLS[type];
   // Independent seed for the item index so it isn't correlated with the
   // category index — keeps content feeling fresh even within a category.
-  return pool[hashInt(epochDay * 31 + 7) % pool.length];
+  return sanitizeInspirationItem(pool[hashInt(epochDay * 31 + 7) % pool.length]);
 }
 
 /**
@@ -1134,5 +1169,5 @@ export function selectRandomInspirationItem(
 
   const type = pool[Math.floor(Math.random() * pool.length)];
   const items = POOLS[type];
-  return items[Math.floor(Math.random() * items.length)];
+  return sanitizeInspirationItem(items[Math.floor(Math.random() * items.length)]);
 }

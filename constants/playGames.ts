@@ -62,6 +62,7 @@ export const PLAY_GAMES: Game[] = [
   g("two-truths-a-lie",   "Two Truths and a Lie", "Spot the lie hidden between two truths.",           "Conversation", "shuffle-outline",           "3 min",   "3 min",  "Easy"),
   g("finish-sentence",    "Finish the Sentence",  "Complete each other's thoughts and compare.",       "Conversation", "chatbubble-ellipses-outline","5 min",  "5 min",  "Easy"),
   g("twenty-questions",   "20 Questions",         "Guess what they're thinking in twenty or less.",    "Conversation", "help-circle-outline",       "Popular", "10 min", "Medium"),
+  g("know-your-partner",  "How Well Do You Know Your Partner?", "Guess what your partner will choose before they answer.", "Conversation", "heart-half-outline", "New", "5 min", "Easy"),
 
   // ── Competition ──
   g("tic-tac-toe",        "Tic Tac Toe",          "The classic three-in-a-row duel.",                  "Competition", "grid-outline",               "2 min",   "2 min",  "Easy"),

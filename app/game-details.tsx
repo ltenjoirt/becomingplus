@@ -80,6 +80,9 @@ export default function GameDetailsScreen() {
     // Sketch & Guess has its OWN navigation + match model (not the shared
     // gameSessions flow), so it routes to its dedicated screen.
     if (game.id === "sketch-and-guess") { router.push("/sketch-guess" as any); return; }
+    // How Well Do You Know Your Partner? — its OWN module + match model
+    // (partnerQuizMatches), not the shared gameSessions flow.
+    if (game.id === "know-your-partner") { router.push("/partner-quiz" as any); return; }
     if (!gameType) { showNote("Coming soon"); return; }
     setLaunching(true);
     let existing: GameSession | null = null;

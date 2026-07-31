@@ -3,8 +3,22 @@ import {
   doc, getDoc, setDoc, updateDoc, arrayUnion,
   onSnapshot, Unsubscribe,
 } from "./trackedListeners";
-import { selectInspirationItem, selectRandomInspirationItem, InspirationItem } from "../constants/InspirationContent";
+import { selectInspirationItem, selectRandomInspirationItem, InspirationItem, stripInspirationEmoji } from "../constants/InspirationContent";
 import { localDateKey, localDayIndex } from "./dailyCycle";
+
+// Emoji-free guard for records READ from Firestore — new writes are already
+// clean (the generator sanitizes every pick), but a doc written before the
+// no-emoji rule must still render clean on the card. Only text fields are
+// touched; reactions (❤️ 🙏 😊 💬) and other metadata are left untouched.
+function sanitizeRecord(rec: InspirationRecord): InspirationRecord {
+  return {
+    ...rec,
+    content:   stripInspirationEmoji(rec.content),
+    reference: stripInspirationEmoji(rec.reference),
+    question:  stripInspirationEmoji(rec.question),
+    fullPassage: rec.fullPassage != null ? stripInspirationEmoji(rec.fullPassage) : rec.fullPassage,
+  };
+}
 
 export type InspirationReaction = "❤️" | "🙏" | "😊" | "💬";
 
@@ -41,7 +55,7 @@ export async function ensureTodayInspiration(
   const ref   = coupleRef(coupleId, date);
   const snap  = await getDoc(ref);
 
-  if (snap.exists()) return snap.data() as InspirationRecord;
+  if (snap.exists()) return sanitizeRecord(snap.data() as InspirationRecord);
 
   const item: InspirationItem = selectInspirationItem(localDayIndex(), faithCouple, priorities);
   const record: InspirationRecord = {
@@ -94,7 +108,7 @@ export function listenToTodayInspiration(
 ): Unsubscribe {
   const ref = coupleRef(coupleId, todayStr());
   return onSnapshot(ref, snap => {
-    onUpdate(snap.exists() ? (snap.data() as InspirationRecord) : null);
+    onUpdate(snap.exists() ? sanitizeRecord(snap.data() as InspirationRecord) : null);
   });
 }
 
