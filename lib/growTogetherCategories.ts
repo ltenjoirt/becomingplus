@@ -136,10 +136,8 @@ export const GROW_ACTIVITY_META: Record<string, { icon: string; description: str
 export type ComingSoonItem = { label: string; icon: string; category: LifeCategory };
 
 export const COMING_SOON_ITEMS: ComingSoonItem[] = [
-  // Faith
-  { label: "Bible Reading",       icon: "book-outline",             category: "Faith" },
-  { label: "Bible Trivia",        icon: "help-circle-outline",      category: "Faith" },
-  { label: "Marriage Devotional", icon: "heart-outline",            category: "Faith" },
+  // Faith has only its two live experiences (Daily Devotional, Gratitude
+  // Journey) — no "Coming Soon" placeholders, so its section is hidden entirely.
   // Marriage — Deep Conversations, Reflection, Communication Exercises,
   // Conflict Resolution, and Love Languages are now real features (see the
   // cat === "Marriage" special case in app/grow-together-category.tsx).

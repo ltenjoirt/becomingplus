@@ -9,7 +9,7 @@ import { useTheme } from "../../context/ThemeContext";
 // connected. Reusable by any multiplayer lobby. Presentational only.
 // ──────────────────────────────────────────────────────────────────────────────
 
-export type LobbyPlayer = { name: string; photo?: string | null; online: boolean; isYou?: boolean };
+export type LobbyPlayer = { name: string; photo?: string | null; online: boolean; ready?: boolean; isYou?: boolean };
 
 export function PlayerConnectionRow({ me, partner, accent }: { me: LobbyPlayer; partner: LobbyPlayer; accent: string }) {
   const { colors } = useTheme();
@@ -28,12 +28,14 @@ export function PlayerConnectionRow({ me, partner, accent }: { me: LobbyPlayer; 
 
   const Player = ({ p }: { p: LobbyPlayer }) => (
     <View style={S.player}>
-      <View style={[S.ring, { borderColor: p.online ? accent : colors.border + "70" }]}>
+      <View style={[S.ring, { borderColor: p.online ? (p.ready ? accent : "#34C759") : colors.border + "70" }]}>
         <Avatar uri={p.photo ?? undefined} name={p.name} textSize={24} textColor="#fff" />
-        <View style={[S.dot, { backgroundColor: p.online ? "#34C759" : colors.mutedForeground, borderColor: colors.background }]} />
+        <View style={[S.dot, { backgroundColor: p.online ? (p.ready ? accent : "#34C759") : colors.mutedForeground, borderColor: colors.background }]} />
       </View>
       <Text style={[S.name, { color: colors.foreground }]} numberOfLines={1}>{p.isYou ? "You" : p.name}</Text>
-      <Text style={[S.status, { color: p.online ? "#34C759" : colors.mutedForeground }]}>{p.online ? "Ready" : "Connecting…"}</Text>
+      <Text style={[S.status, { color: !p.online ? colors.mutedForeground : p.ready ? accent : "#34C759" }]}>
+        {!p.online ? "Connecting…" : p.ready ? "Ready ✓" : "Joined"}
+      </Text>
     </View>
   );
 

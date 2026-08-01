@@ -1,7 +1,6 @@
 import { PlayGameType } from "../context/GameSessionContext";
 import { WOULD_YOU_RATHER } from "./playTogetherContent/wouldYouRather";
 import { THIS_OR_THAT } from "./playTogetherContent/thisOrThat";
-import { NEVER_HAVE_I_EVER } from "./playTogetherContent/neverHaveIEver";
 import { MOST_LIKELY_TO } from "./playTogetherContent/mostLikelyTo";
 import { FINISH_THE_SENTENCE } from "./playTogetherContent/finishTheSentence";
 import { CAPTION_THIS } from "./playTogetherContent/captionThis";
@@ -31,11 +30,6 @@ export const PLAY_GAME_META: Record<PlayGameType, {
     label: "This or That", icon: "swap-horizontal-outline", emoji: "⚡️", color: "#F97316",
     total: THIS_OR_THAT.length, hasComparison: true,
     description: "Quick-fire picks — see how many of your instincts match.",
-  },
-  never_have_i_ever: {
-    label: "Never Have I Ever", icon: "hand-right-outline", emoji: "🙊", color: "#EC4899",
-    total: NEVER_HAVE_I_EVER.length, hasComparison: true,
-    description: "Answer honestly, then compare what you have — and haven't — done.",
   },
   most_likely: {
     label: "Most Likely To...", icon: "podium-outline", emoji: "🏆", color: "#22C55E",
@@ -94,7 +88,7 @@ export const PLAY_GAME_META: Record<PlayGameType, {
   },
 };
 
-export const PLAY_GAME_ORDER: PlayGameType[] = ["would_you_rather", "this_or_that", "never_have_i_ever", "most_likely", "truth_or_dare"];
+export const PLAY_GAME_ORDER: PlayGameType[] = ["would_you_rather", "this_or_that", "most_likely", "truth_or_dare"];
 
 // The full, fixed, ordered question-id list per answer game — stored on a
 // session at creation so BOTH partners always answer the identical prompts in
@@ -104,7 +98,6 @@ export const PLAY_GAME_ORDER: PlayGameType[] = ["would_you_rather", "this_or_tha
 export const QUESTION_ID_BANKS: Partial<Record<PlayGameType, string[]>> = {
   would_you_rather:  WOULD_YOU_RATHER.map(q => q.id),
   this_or_that:      THIS_OR_THAT.map(q => q.id),
-  never_have_i_ever: NEVER_HAVE_I_EVER.map(q => q.id),
   most_likely:       MOST_LIKELY_TO.map(q => q.id),
   finish_sentence:   FINISH_THE_SENTENCE.map(q => q.id),
   caption_this:      CAPTION_THIS.map(q => q.id),
@@ -124,7 +117,6 @@ export const QUESTION_ID_BANKS: Partial<Record<PlayGameType, string[]>> = {
 // on the details screen. Adding a future game = one entry here + its content.
 export const CATALOG_GAME_TYPE: Record<string, PlayGameType> = {
   "this-or-that":      "this_or_that",
-  "never-have-i-ever": "never_have_i_ever",
   "finish-sentence":   "finish_sentence",
   "caption-this":      "caption_this",
   "two-truths-a-lie":  "two_truths_a_lie",
@@ -141,7 +133,6 @@ export const CATALOG_GAME_TYPE: Record<string, PlayGameType> = {
 // Games without an entry use their full bank.
 export const ROUNDS_PER_GAME: Partial<Record<PlayGameType, number>> = {
   this_or_that:      10,
-  never_have_i_ever: 10,
   finish_sentence:   10,
   caption_this:      5,
   draw_together:     1, // one shared prompt per session

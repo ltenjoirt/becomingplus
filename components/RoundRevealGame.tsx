@@ -9,7 +9,7 @@ import { useRouter } from "expo-router";
 import { GameSession } from "../context/GameSessionContext";
 import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { haptic } from "../lib/playTogetherHaptics";
-import { GameResultsComparison, ResultsVariant } from "./GameResultsComparison";
+import { GameResultsComparison } from "./GameResultsComparison";
 import { useRevealGameFlow } from "./useRevealGameFlow";
 
 export type Side = "left" | "right" | "both";
@@ -49,17 +49,16 @@ export interface RoundRevealGameProps {
   // Most Likely To's 3-way vote — adds a "Both" choice alongside left/right.
   allowBoth?:   boolean;
   // Tap-and-go: advance to the next prompt automatically the instant a side is
-  // picked (no Next button). Used by the quick choice games (This or That,
-  // Never Have I Ever). Off by default (pick → Next).
+  // picked (no Next button). Used by the quick choice games (e.g. This or That).
+  // Off by default (pick → Next).
   autoAdvance?: boolean;
-  // Results framing + optional conversation starters (see GameResultsComparison).
-  resultsVariant?: ResultsVariant;
+  // Optional conversation starters (see GameResultsComparison).
   conversationStarters?: string[];
 }
 
 // ── Public modal wrapper ──────────────────────────────────────────────────────
 // Shared engine for every answer-comparison Play Together game (Would You
-// Rather, This or That, Never Have I Ever, Most Likely To). Each game is a
+// Rather, This or That, Most Likely To). Each game is a
 // thin content/copy wrapper around this. Instant, asynchronous play: no
 // waiting room, no invitation — a session is already "in_progress" the
 // moment this ever renders (created by app/play-game-setup.tsx). Each
@@ -99,7 +98,7 @@ function RoundRevealGameContent(props: RoundRevealGameProps & { session: GameSes
   const {
     session, myCode, myName, partnerName, onClose, onGameCompleted,
     title, emoji, accentColor, accentColor2, rounds, promptPrefix, unitLabel = "Round", allowBoth,
-    autoAdvance, resultsVariant = "match", conversationStarters,
+    autoAdvance, conversationStarters,
   } = props;
   const { colors } = useTheme();
   const insets      = useSafeAreaInsets();
@@ -225,7 +224,6 @@ function RoundRevealGameContent(props: RoundRevealGameProps & { session: GameSes
           accentColor={accentColor}
           allowBoth={allowBoth}
           unitLabel={unitLabel}
-          variant={resultsVariant}
           conversationStarters={conversationStarters}
           onDone={onClose}
         />

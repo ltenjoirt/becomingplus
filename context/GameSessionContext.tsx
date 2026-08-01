@@ -26,7 +26,7 @@ import { recordPlayTogetherCompletion } from "../lib/playTogetherStatsService";
 // completed together in the room, not answered privately) — it keeps its
 // own simpler completion-tracking flow, untouched by any of this.
 export type PlayGameType =
-  | "would_you_rather" | "this_or_that" | "never_have_i_ever" | "most_likely" | "truth_or_dare"
+  | "would_you_rather" | "this_or_that" | "most_likely" | "truth_or_dare"
   // Free-text write-then-reveal games (FreeTextRevealGame engine).
   | "finish_sentence" | "caption_this"
   // Two-phase create → guess → reveal game (TwoTruthsGameScreen).
@@ -101,6 +101,11 @@ export type GameSession = {
   createdAt:      string;
   completedAt?:   string;
   resultSummary?: string;
+  // Set when a session is discarded via "Start Over": the old session is marked
+  // terminal (so findActiveSession skips it — never blocks a new game) and the
+  // partner still inside it is bounced to the new one via `replacedBy`.
+  abandoned?:     boolean;
+  replacedBy?:    string | null;
   // Reactions given on the results screen (free-text games). Flat map so it
   // merges cleanly and syncs live to both partners via the session listener.
   // Key: `${questionId}::${targetCode}::${fromCode}` → reaction id.
@@ -166,6 +171,10 @@ type Ctx = {
   // query already auto-indexes.
   findActiveSession: (gameType: PlayGameType) => Promise<GameSession | null>;
   startSession:      (gameType: PlayGameType, title: string, mode: GameMode, questionIds: string[]) => Promise<string | null>;
+  // "Start Over": discard a session for BOTH players. Marks it terminal (so
+  // findActiveSession skips it) and records the replacement so the partner still
+  // inside it can hop straight to the fresh game. No ghost, no blocking.
+  abandonSession:    (sessionId: string, replacedBy?: string | null) => Promise<void>;
   // Autosaves one answer immediately — called the instant a pick is made (choice
   // games) or a response is submitted (free-text games). Returns whether the
   // write was persisted-or-queued (Firestore commits to the durable local cache
@@ -212,6 +221,7 @@ type Ctx = {
 const GameSessionCtx = createContext<Ctx>({
   findActiveSession: async () => null,
   startSession:       async () => null,
+  abandonSession:     async () => {},
   submitAnswer:        async () => false,
   getAnswers:          async () => ({}),
   markParticipantComplete: async () => {},
@@ -293,10 +303,21 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
     if (!snap) return null;
     const active = snap.docs
       .map(d => d.data() as GameSession)
-      .filter(s => s.status !== "completed")
+      .filter(s => s.status !== "completed" && !s.abandoned)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return active[0] ?? null;
   }, [myCode, coupleId]);
+
+  // Discard a session for BOTH players (Start Over). Marked terminal so it can
+  // never be resumed or block a new game; `replacedBy` lets the partner still
+  // inside it jump to the fresh session. Delete isn't used (rules forbid it and
+  // it would orphan the answers subcollection — a worse ghost).
+  const abandonSession = useCallback(async (sessionId: string, replacedBy?: string | null): Promise<void> => {
+    await updateDoc(doc(db, "gameSessions", sessionId), {
+      status: "completed", abandoned: true, replacedBy: replacedBy ?? null,
+      completedAt: new Date().toISOString(),
+    }).catch(() => {});
+  }, []);
 
   const startSession = useCallback(async (
     gameType: PlayGameType, title: string, mode: GameMode, questionIds: string[],
@@ -554,7 +575,7 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
 
   return (
     <GameSessionCtx.Provider value={{
-      findActiveSession, startSession, submitAnswer, getAnswers,
+      findActiveSession, startSession, abandonSession, submitAnswer, getAnswers,
       markParticipantComplete, finalizeSession, setResponseReaction,
       recordTwoTruthsCreated, setTwoTruthsFavorite, markRevealViewed,
       submitTruthOrDareCompletion, completeTruthOrDareSession,

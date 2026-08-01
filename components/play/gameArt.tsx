@@ -67,7 +67,9 @@ const SCENES: Record<string, (t: Tones) => React.ReactNode> = {
     <SvgText x={50} y={55.5} fontSize={8} fontWeight="900" fill={t.accent} textAnchor="middle">VS</SvgText>
   </>),
 
-  "never-have-i-ever": t => (<>
+  // Generic "conversation" scene — the Conversation-category + universal
+  // fallback art (a speech bubble). Not tied to any specific game.
+  "conversation-fallback": t => (<>
     {shadow(t, 48, 80, 26, 5)}
     <Path d={BUBBLE} fill={t.paper} stroke={t.mid} strokeWidth={1.5} />
     <Circle cx={38} cy={49} r={4} fill={t.accent} />
@@ -207,13 +209,13 @@ const SCENES: Record<string, (t: Tones) => React.ReactNode> = {
 };
 
 const CATEGORY_SCENE: Record<GameCategory, (t: Tones) => React.ReactNode> = {
-  Conversation: SCENES["never-have-i-ever"],
+  Conversation: SCENES["conversation-fallback"],
   Competition: SCENES["tic-tac-toe"],
   Creative: SCENES["draw-together"],
 };
 
 export function GameScene({ gameId, category, tones }: { gameId?: string; category?: GameCategory; tones: Tones }) {
-  const scene = (gameId && SCENES[gameId]) || (category && CATEGORY_SCENE[category]) || SCENES["never-have-i-ever"];
+  const scene = (gameId && SCENES[gameId]) || (category && CATEGORY_SCENE[category]) || SCENES["conversation-fallback"];
   return <>{scene(tones)}</>;
 }
 

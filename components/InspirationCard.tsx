@@ -21,10 +21,24 @@ const triggerHaptic = () => {
   } catch {}
 };
 
-// Fixed card height — both sides always occupy exactly this space. Taller than
-// before for the redesigned, more spacious "featured" layout (bigger text +
-// generous padding). Both flip faces share this height.
-const CARD_HEIGHT = 292;
+// The card height is now DYNAMIC: it measures both flip faces and grows to fit
+// the FULL text (never truncated). MIN_CARD_H keeps very short inspirations from
+// looking cramped; CARD_HEIGHT is only the loading-skeleton placeholder size.
+const MIN_CARD_H  = 208;
+const CARD_HEIGHT = 240;
+
+// Safety net (Requirement #3): the curated library is short, but if unusually
+// long content ever arrives, keep the card from becoming excessively tall by
+// trimming to whole sentences within a word budget — WITHOUT ever adding an
+// ellipsis or cutting mid-word.
+function capWords(text: string, maxWords = 180): string {
+  if (!text) return text;
+  const words = text.trim().split(/\s+/);
+  if (words.length <= maxWords) return text;
+  const clipped = words.slice(0, maxWords).join(" ");
+  const lastStop = Math.max(clipped.lastIndexOf("."), clipped.lastIndexOf("!"), clipped.lastIndexOf("?"));
+  return lastStop > 40 ? clipped.slice(0, lastStop + 1) : clipped;
+}
 
 // The card surface is theme-aware (see the homeCard* tokens in
 // constants/semanticTokens.ts):
@@ -110,6 +124,13 @@ export default function InspirationCard() {
   // ── Flip animation ────────────────────────────────────────────────────────
   const flipAnim  = useRef(new Animated.Value(0)).current;
   const [flipped, setFlipped] = useState(false);
+
+  // Dynamic card height — measured from each flip face's natural content height,
+  // so the card grows to show the FULL inspiration with no truncation. Both faces
+  // share the taller height so the flip stays clean.
+  const [frontH, setFrontH] = useState(0);
+  const [backH, setBackH]   = useState(0);
+  const cardH = Math.max(frontH, backH, MIN_CARD_H);
 
   const frontRotate = flipAnim.interpolate({
     inputRange:  [0, 180],
@@ -277,7 +298,7 @@ export default function InspirationCard() {
        * Fixed-height container: both sides are absolutely positioned within it.
        * This prevents the feed from jumping as content length varies.
        */}
-      <View style={styles.perspectiveContainer}>
+      <View style={[styles.perspectiveContainer, { height: cardH }]}>
 
         {/* ── FRONT SIDE ── the card's surface is always this one fixed,
             premium dark charcoal — category no longer recolors the whole
@@ -307,6 +328,7 @@ export default function InspirationCard() {
               onLongPress={openSheet}
               delayLongPress={400}
               style={styles.cardContent}
+              onLayout={e => setFrontH(e.nativeEvent.layout.height)}
               accessibilityRole="button"
               accessibilityLabel={`${config.label}. ${item_.content}${isQuoteLike && item_.reference ? `. ${item_.reference}` : ""}`}
               accessibilityHint="Shows a question to talk about together"
@@ -352,20 +374,12 @@ export default function InspirationCard() {
                     as a clean bold statement/prompt. Capped lines (a touch higher now
                     the in-card label is gone); ellipsis signals long-press for more. */}
                 {isQuoteLike ? (
-                  <Text
-                    style={[styles.contentText, { color: TEXT_PRIMARY }]}
-                    numberOfLines={5}
-                    ellipsizeMode="tail"
-                  >
-                    {item_.content}
+                  <Text style={[styles.contentText, { color: TEXT_PRIMARY }]}>
+                    {capWords(item_.content)}
                   </Text>
                 ) : (
-                  <Text
-                    style={[styles.statementText, { color: TEXT_PRIMARY }]}
-                    numberOfLines={5}
-                    ellipsizeMode="tail"
-                  >
-                    {item_.content}
+                  <Text style={[styles.statementText, { color: TEXT_PRIMARY }]}>
+                    {capWords(item_.content)}
                   </Text>
                 )}
 
@@ -411,6 +425,7 @@ export default function InspirationCard() {
             onLongPress={openSheet}
             delayLongPress={400}
             style={styles.backCardContent}
+            onLayout={e => setBackH(e.nativeEvent.layout.height)}
           >
             {/* Header */}
             <View style={styles.header}>
@@ -446,13 +461,9 @@ export default function InspirationCard() {
               </Pressable>
             </View>
 
-            {/* Vertically centered: icon + question — fills remaining height */}
+            {/* Discussion prompt — full text, never truncated. */}
             <View style={styles.backCenter}>
-              <Text
-                style={[styles.questionText, { color: TEXT_PRIMARY }]}
-                numberOfLines={3}
-                ellipsizeMode="tail"
-              >
+              <Text style={[styles.questionText, { color: TEXT_PRIMARY }]}>
                 {item_.question}
               </Text>
               <Text style={[styles.questionHint, { color: TEXT_SECONDARY }]}>
@@ -638,9 +649,9 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     marginBottom: 10,
   },
-  // Fixed-height container so both card sides always occupy the same vertical space
+  // Dynamic-height container (height set inline from the measured faces) so both
+  // sides always occupy the same vertical space and the full text is never clipped.
   perspectiveContainer: {
-    height: CARD_HEIGHT,
     position: "relative",
   },
   // Both sides are absolutely positioned — they fill the container identically
@@ -656,26 +667,24 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     elevation: 5,
   },
-  // Front content: space-between pushes the bottom group to the bottom regardless of quote length
+  // Front content: natural flow (no fixed height) — the card grows to fit the
+  // full text; the countdown sits just beneath the message.
   cardContent: {
-    flex: 1,
     padding: 22,
-    paddingBottom: 20,
-    justifyContent: "space-between",
+    paddingBottom: 18,
+    gap: 18,
   },
-  // Back content: header at top, centered body, hint at bottom
+  // Back content: natural flow — header, full question, hint, then countdown.
   backCardContent: {
-    flex: 1,
     paddingTop: 18,
     paddingHorizontal: 20,
-    paddingBottom: 12,
-    justifyContent: "space-between",
+    paddingBottom: 16,
+    gap: 14,
   },
   backCenter: {
-    flex: 1,
-    justifyContent: "center",
     alignItems: "center",
     paddingHorizontal: 4,
+    gap: 6,
   },
   header: {
     flexDirection: "row",
@@ -751,7 +760,7 @@ const styles = StyleSheet.create({
   contentText: {
     fontSize: 19,
     fontWeight: "600",
-    lineHeight: 28,
+    lineHeight: 30,
     fontStyle: "italic",
     letterSpacing: -0.2,
     paddingRight: 6,
@@ -762,7 +771,7 @@ const styles = StyleSheet.create({
   statementText: {
     fontSize: 20,
     fontWeight: "700",
-    lineHeight: 29,
+    lineHeight: 31,
     letterSpacing: -0.3,
     paddingRight: 6,
     marginBottom: 10,
@@ -774,9 +783,9 @@ const styles = StyleSheet.create({
   questionText: {
     fontSize: 17,
     fontWeight: "600",
-    lineHeight: 27,
+    lineHeight: 29,
     textAlign: "center",
-    marginBottom: 10,
+    marginBottom: 4,
   },
   questionHint: {
     fontSize: 12,

@@ -7,16 +7,11 @@ import { haptic } from "../lib/playTogetherHaptics";
 import { RoundPrompt } from "./RoundRevealGame";
 
 const MATCH_COLOR     = "#14B8A6"; // teal/green — matches / shared
-const DIFFERENT_COLOR = "#C026D3"; // purple/pink — differences / only-one
-const NEUTRAL_COLOR   = "#94A3B8"; // slate — "neither" (NHIE)
+const DIFFERENT_COLOR = "#C026D3"; // purple/pink — differences
 
-// Results variant. "match" = agreement framing (This or That): matched vs
-// different vs %. "nhie" = experience framing (Never Have I Ever): both have
-// done it vs only one has vs neither — never correct/incorrect.
-export type ResultsVariant = "match" | "nhie";
-
-// Per-item category, derived from the two answers by variant.
-type Cat = "match" | "diff" | "both" | "one" | "neither";
+// Per-item category: agreement framing (matched vs different vs %). It's a
+// comparison, never correct/incorrect.
+type Cat = "match" | "diff";
 
 interface GameResultsComparisonProps {
   rounds:         RoundPrompt[];
@@ -27,7 +22,6 @@ interface GameResultsComparisonProps {
   accentColor:    string;
   allowBoth?:     boolean;
   unitLabel?:     string;
-  variant?:       ResultsVariant;
   conversationStarters?: string[];
   onDone:         () => void;
 }
@@ -40,19 +34,12 @@ function labelFor(round: RoundPrompt, value: string | undefined, allowBoth?: boo
   return "—";
 }
 
-function categorize(variant: ResultsVariant, mine: string, theirs: string): Cat {
-  if (variant === "nhie") {
-    if (mine === "left" && theirs === "left") return "both";      // both "I Have"
-    if (mine === "right" && theirs === "right") return "neither"; // both "Never"
-    return "one";                                                 // only one has
-  }
+function categorize(mine: string, theirs: string): Cat {
   return mine === theirs ? "match" : "diff";
 }
 
 function catColor(cat: Cat): string {
-  if (cat === "match" || cat === "both") return MATCH_COLOR;
-  if (cat === "neither") return NEUTRAL_COLOR;
-  return DIFFERENT_COLOR;
+  return cat === "match" ? MATCH_COLOR : DIFFERENT_COLOR;
 }
 
 function initial(name: string): string {
@@ -62,7 +49,7 @@ function initial(name: string): string {
 export function GameResultsComparison(props: GameResultsComparisonProps) {
   const {
     rounds, myAnswers, partnerAnswers, myName, partnerName, accentColor,
-    allowBoth, unitLabel = "Round", variant = "match", conversationStarters = [], onDone,
+    allowBoth, unitLabel = "Round", conversationStarters = [], onDone,
   } = props;
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -73,59 +60,42 @@ export function GameResultsComparison(props: GameResultsComparisonProps) {
       .map(round => {
         const mine = myAnswers[round.id];
         const theirs = partnerAnswers[round.id];
-        return { round, mine, theirs, cat: (mine && theirs) ? categorize(variant, mine, theirs) : ("diff" as Cat) };
+        return { round, mine, theirs, cat: (mine && theirs) ? categorize(mine, theirs) : ("diff" as Cat) };
       })
       .filter(i => i.mine && i.theirs);
-  }, [rounds, myAnswers, partnerAnswers, variant]);
+  }, [rounds, myAnswers, partnerAnswers]);
 
   const total = items.length;
   const counts = {
-    match:   items.filter(i => i.cat === "match").length,
-    diff:    items.filter(i => i.cat === "diff").length,
-    both:    items.filter(i => i.cat === "both").length,
-    one:     items.filter(i => i.cat === "one").length,
-    neither: items.filter(i => i.cat === "neither").length,
+    match: items.filter(i => i.cat === "match").length,
+    diff:  items.filter(i => i.cat === "diff").length,
   };
   const percent = total > 0 ? Math.round((counts.match / total) * 100) : 0;
 
-  // Stat cards depend on the variant.
-  const stats = variant === "nhie"
-    ? [
-        { value: `${counts.both}`,    label: "Both have", color: MATCH_COLOR },
-        { value: `${counts.one}`,     label: "Just one",  color: DIFFERENT_COLOR },
-        { value: `${counts.neither}`, label: "Neither",   color: NEUTRAL_COLOR },
-      ]
-    : [
-        { value: `${counts.match}`, label: "Matches",   color: MATCH_COLOR },
-        { value: `${counts.diff}`,  label: "Different", color: DIFFERENT_COLOR },
-        { value: `${percent}%`,     label: "In sync",   color: accentColor },
-      ];
+  const stats = [
+    { value: `${counts.match}`, label: "Matches",   color: MATCH_COLOR },
+    { value: `${counts.diff}`,  label: "Different", color: DIFFERENT_COLOR },
+    { value: `${percent}%`,     label: "In sync",   color: accentColor },
+  ];
 
-  // The "difference" bucket this variant highlights + lets you filter to.
-  const diffCat: Cat = variant === "nhie" ? "one" : "diff";
-  const diffCount = variant === "nhie" ? counts.one : counts.diff;
-  const highlightLabel = variant === "nhie" ? "FUN DISCOVERY" : "MOST SURPRISING ANSWER";
-  const discussLabel   = variant === "nhie" ? "See Where You Differ" : "Discuss Your Differences";
-  const highlight = items.find(i => i.cat === diffCat);
+  // The "difference" bucket the results highlight + let you filter to.
+  const diffCount = counts.diff;
+  const highlightLabel = "MOST SURPRISING ANSWER";
+  const discussLabel   = "Discuss Your Differences";
+  const highlight = items.find(i => i.cat === "diff");
 
-  const filters: { key: string; label: string; test: (c: Cat) => boolean }[] = variant === "nhie"
-    ? [
-        { key: "all",  label: "All",       test: () => true },
-        { key: "both", label: "Both have", test: c => c === "both" },
-        { key: "one",  label: "Just one",  test: c => c === "one" },
-      ]
-    : [
-        { key: "all",   label: "All",       test: () => true },
-        { key: "match", label: "Matches",   test: c => c === "match" },
-        { key: "diff",  label: "Different", test: c => c === "diff" },
-      ];
+  const filters: { key: string; label: string; test: (c: Cat) => boolean }[] = [
+    { key: "all",   label: "All",       test: () => true },
+    { key: "match", label: "Matches",   test: c => c === "match" },
+    { key: "diff",  label: "Different", test: c => c === "diff" },
+  ];
   const [filterKey, setFilterKey] = useState("all");
   const activeFilter = filters.find(f => f.key === filterKey) ?? filters[0];
   const filtered = items.filter(i => activeFilter.test(i.cat));
 
   const showDifferences = () => {
     haptic("medium");
-    setFilterKey(variant === "nhie" ? "one" : "diff");
+    setFilterKey("diff");
   };
 
   return (

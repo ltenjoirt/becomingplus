@@ -36,7 +36,6 @@ type Meta = {
 const META: Record<PlayTogetherGameType, Meta> = {
   would_you_rather:  { label: "Would You Rather",  filter: "Conversation" },
   this_or_that:      { label: "This or That",      filter: "Conversation", sceneId: "this-or-that" },
-  never_have_i_ever: { label: "Never Have I Ever", filter: "Conversation", sceneId: "never-have-i-ever" },
   most_likely:       { label: "Most Likely To",    filter: "Conversation" },
   truth_or_dare:     { label: "Truth or Dare",     filter: "Conversation" },
   finish_sentence:   { label: "Finish the Sentence", filter: "Conversation", sceneId: "finish-sentence" },

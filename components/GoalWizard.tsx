@@ -48,26 +48,26 @@ const CONSEQUENCE_OPTIONS: WagerOption[] = [
 
 const PRESET_PACKS: PresetPack[] = [
   { id: "coffee",    label: "Coffee Lovers",  icon: "cafe-outline",            color: "#B45309",
-    rewards:      [{ id: "p-latte",      label: "Fancy Latte Date",   icon: "cafe-outline"            }],
-    consequences: [{ id: "p-boba",       label: "Buy Boba",           icon: "cafe-outline"            }] },
+    rewards:      [{ id: "p-latte",      label: "Coffee of Your Choice", icon: "cafe-outline"          }],
+    consequences: [{ id: "p-buy-coffee", label: "Buy Coffee",          icon: "cafe-outline"            }] },
   { id: "household", label: "Household",     icon: "home-outline",            color: "#06B6D4",
-    rewards:      [{ id: "p-no-chores",  label: "No Chores Week",     icon: "home-outline"            }],
-    consequences: [{ id: "p-deep-clean", label: "Deep Clean Room",    icon: "home-outline"            }] },
+    rewards:      [{ id: "p-chore-pass", label: "One Free Chore Pass", icon: "checkmark-done-outline"  }],
+    consequences: [{ id: "p-deep-clean", label: "Deep Clean One Room", icon: "home-outline"            }] },
   { id: "romance",   label: "Romance",       icon: "heart-outline",           color: "#F0427A",
-    rewards:      [{ id: "p-massage",    label: "Foot Massage",       icon: "heart-outline"           }],
-    consequences: [{ id: "p-love-note",  label: "Write Love Note",    icon: "mail-outline"            }] },
-  { id: "fitness",   label: "Fitness",       icon: "barbell-outline",         color: "#6366F1",
-    rewards:      [{ id: "p-rest-day",   label: "Rest Day",           icon: "barbell-outline"         }],
-    consequences: [{ id: "p-burpees",    label: "50 Burpees",         icon: "barbell-outline"         }] },
-  { id: "money",     label: "Money",         icon: "cash-outline",            color: "#22C55E",
-    rewards:      [{ id: "p-fun-money",  label: "Fun Money ($20)",    icon: "cash-outline"            }],
-    consequences: [{ id: "p-jar",        label: "Pay the Jar",        icon: "cash-outline"            }] },
+    rewards:      [{ id: "p-massage",    label: "Back Massage",        icon: "hand-left-outline"       }],
+    consequences: [{ id: "p-love-note",  label: "Write a Love Note",   icon: "mail-outline"            }] },
+  { id: "money",     label: "Treats",        icon: "gift-outline",            color: "#22C55E",
+    rewards:      [{ id: "p-treat",      label: "Surprise Gift (Under $25)", icon: "gift-outline"      }],
+    consequences: [{ id: "p-date-night", label: "Pay for Date Night",  icon: "card-outline"            }] },
+  { id: "funny",     label: "Funny",         icon: "happy-outline",           color: "#EC4899",
+    rewards:      [{ id: "p-passenger",  label: "Passenger Princess/King", icon: "car-sport-outline"   }],
+    consequences: [{ id: "p-goofy-hat",  label: "Wear the Goofy Hat",  icon: "happy-outline"           }] },
   { id: "faith",     label: "Faith",         icon: "book-outline",            color: "#8B5CF6",
-    rewards:      [{ id: "p-devotional", label: "Lead Devotional",    icon: "book-outline"            }],
-    consequences: [{ id: "p-serve",      label: "Serve Week",         icon: "book-outline"            }] },
+    rewards:      [{ id: "p-devotional", label: "Lead Devotional Tonight", icon: "book-outline"        }],
+    consequences: [{ id: "p-pray",       label: "Pray Together Tonight", icon: "book-outline"          }] },
   { id: "games",     label: "Fun & Games",   icon: "game-controller-outline", color: "#F59E0B",
-    rewards:      [{ id: "p-game-night", label: "Pick Game Night",    icon: "game-controller-outline" }],
-    consequences: [{ id: "p-team-blue",  label: "Team Blue Always",   icon: "game-controller-outline" }] },
+    rewards:      [{ id: "p-game-night", label: "Pick Game Night",     icon: "game-controller-outline" }],
+    consequences: [{ id: "p-winner-picks", label: "Winner Picks the Game", icon: "game-controller-outline" }] },
 ];
 
 const WK = {
@@ -279,6 +279,11 @@ export function GoalWizard({ visible, onClose, initialCategoryId, initialTemplat
     const sorted = [...base.filter(o => consFavs.includes(o.id)), ...base.filter(o => !consFavs.includes(o.id))];
     return [...sorted, CONSEQUENCE_OPTIONS.find(o => o.isCustom)!];
   }, [consFavs, enabledPresets, customCons]);
+
+  // Helper text for the selected option — surfaces the "winner chooses" options'
+  // agree-together description right where the couple picks it.
+  const selectedRewardDesc = useMemo(() => allRewardOpts.find(o => o.id === rewardId)?.description, [allRewardOpts, rewardId]);
+  const selectedConsDesc   = useMemo(() => allConsOpts.find(o => o.id === consequenceId)?.description, [allConsOpts, consequenceId]);
 
   // ── Wager persistence ─────────────────────────────────────────────────────────
   useEffect(() => {
@@ -990,6 +995,13 @@ export function GoalWizard({ visible, onClose, initialCategoryId, initialTemplat
                 ) : null}
               </Pressable>
 
+              {selectedRewardDesc ? (
+                <View style={S.wagerHintRow}>
+                  <Ionicons name="information-circle-outline" size={13} color={colors.mutedForeground} />
+                  <Text style={[S.wagerHint, { color: colors.mutedForeground }]}>{selectedRewardDesc}</Text>
+                </View>
+              ) : null}
+
               {/* LOSER MUST */}
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
                 <Text style={[S.wagerSectionLabel, { color: colors.foreground }]}>{"😈 Loser's Challenge"}</Text>
@@ -1073,6 +1085,21 @@ export function GoalWizard({ visible, onClose, initialCategoryId, initialTemplat
                   </View>
                 ) : null}
               </Pressable>
+
+              {selectedConsDesc ? (
+                <View style={S.wagerHintRow}>
+                  <Ionicons name="information-circle-outline" size={13} color={colors.mutedForeground} />
+                  <Text style={[S.wagerHint, { color: colors.mutedForeground }]}>{selectedConsDesc}</Text>
+                </View>
+              ) : null}
+
+              {/* Both partners should agree on any open-ended / custom stakes */}
+              <View style={S.wagerHintRow}>
+                <Ionicons name="people-outline" size={13} color={colors.mutedForeground} />
+                <Text style={[S.wagerHint, { color: colors.mutedForeground }]}>
+                  Winner's-choice and custom rewards or consequences should be agreed on by both partners — keep them lighthearted and respectful.
+                </Text>
+              </View>
 
               {/* COUPLE PRESETS */}
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
@@ -1362,6 +1389,8 @@ const makeStyles = (c: ThemeColors) => StyleSheet.create({
   wagerGrid:    { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   wagerCard:    { width: "47%", borderRadius: 16, padding: 13, minHeight: 82, shadowOffset: { width: 0, height: 3 }, shadowRadius: 8 },
   wagerCardLabel: { fontSize: 12, fontWeight: "700", lineHeight: 16 },
+  wagerHintRow: { flexDirection: "row", alignItems: "flex-start", gap: 6, marginTop: -2 },
+  wagerHint:    { flex: 1, fontSize: 12, fontWeight: "600", lineHeight: 17 },
   surpriseBtn:  { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 14, paddingVertical: 13, borderWidth: 1.5 },
   surpriseBtnText: { fontSize: 14, fontWeight: "700" },
   surprisePill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, maxWidth: 110 },

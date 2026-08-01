@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View,
+  ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
@@ -31,10 +31,11 @@ interface Props {
   partnerName: string;
   onClose:     () => void;
   onSessionSubmitted?: () => void;
+  onCancel?:   () => void;
   autoStart?: boolean;
 }
 
-export function VerseDuelGameScreen({ visible, challenge, myCode, myName, partnerName, onClose, onSessionSubmitted, autoStart }: Props) {
+export function VerseDuelGameScreen({ visible, challenge, myCode, myName, partnerName, onClose, onSessionSubmitted, onCancel, autoStart }: Props) {
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} presentationStyle="fullScreen">
       {challenge && (
@@ -45,6 +46,7 @@ export function VerseDuelGameScreen({ visible, challenge, myCode, myName, partne
           partnerName={partnerName}
           onClose={onClose}
           onSessionSubmitted={onSessionSubmitted}
+          onCancel={onCancel}
           autoStart={autoStart}
         />
       )}
@@ -61,11 +63,30 @@ interface ContentProps {
   partnerName: string;
   onClose:     () => void;
   onSessionSubmitted?: () => void;
+  onCancel?:   () => void;
   autoStart?: boolean;
 }
 
+// Re-renders on an interval so the countdown ticks and the verse reveals the
+// instant the shared challengeStartsAt is reached, without any user action.
+// Stops itself once `until` passes, so the memorize screen isn't re-rendered
+// forever after the reveal.
+function useNow(active: boolean, until?: number | null, intervalMs = 250): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active || (until != null && Date.now() >= until)) { setNow(Date.now()); return; }
+    const id = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      if (until != null && t >= until) clearInterval(id);
+    }, intervalMs);
+    return () => clearInterval(id);
+  }, [active, until, intervalMs]);
+  return now;
+}
+
 function VerseDuelContent({
-  challenge, myCode, myName, partnerName, onClose, onSessionSubmitted, autoStart,
+  challenge, myCode, myName, partnerName, onClose, onSessionSubmitted, onCancel, autoStart,
 }: ContentProps) {
   const { colors } = useTheme();
   const insets     = useSafeAreaInsets();
@@ -73,6 +94,43 @@ function VerseDuelContent({
   const S = useMemo(() => makeStyles(colors), [colors]);
 
   const difficulty = challenge.verseDifficulty ?? "easy";
+
+  // ── Lifecycle phase, derived purely from the shared challenge doc ───────────
+  // Both partners compute the same phase from the same Firestore state, so the
+  // waiting → countdown → active flow stays in lockstep and survives any
+  // close/reopen (the correct phase is always re-derived on mount).
+  const status    = challenge.status;
+  const startsAt  = challenge.challengeStartsAt ?? null;
+  const isCreator = challenge.createdBy === myCode;
+  const isDeclined = status === "declined";
+  const isWaiting  = status === "pending" || status === "accepted_confirmation";
+  // Tick only during the pre-reveal countdown; auto-stops the moment it reveals.
+  const now        = useNow(status === "active" && startsAt != null, startsAt);
+  const isCountingDown = status === "active" && startsAt != null && now < startsAt;
+  // The verse is revealed (and the memorize race is live) only once the shared
+  // start instant has passed — or for an already-finished challenge.
+  const isRevealed = (status === "active" && (startsAt == null || now >= startsAt))
+    || status === "completed" || status === "expired";
+
+  // 3-2-1 digit for the synchronized pre-reveal countdown, with a small pop.
+  const countInt = isCountingDown && startsAt != null
+    ? Math.min(3, Math.max(1, Math.ceil((startsAt - now) / 1000)))
+    : 0;
+  const countScale = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!isCountingDown) return;
+    countScale.setValue(1.35);
+    Animated.spring(countScale, { toValue: 1, speed: 20, bounciness: 10, useNativeDriver: true }).start();
+  }, [countInt, isCountingDown]);
+
+  // Gentle haptic the instant the verse reveals — fires in sync on both phones.
+  const revealedRef = useRef(isRevealed);
+  useEffect(() => {
+    if (isRevealed && !revealedRef.current) {
+      try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+    }
+    revealedRef.current = isRevealed;
+  }, [isRevealed]);
 
   // Fixed verse chosen at send time; fall back to a fresh pick if the
   // challenge predates that field so the screen still works standalone.
@@ -98,6 +156,11 @@ function VerseDuelContent({
   }, []);
 
   const markComplete = async () => {
+    // Button protection: never claim completion unless the challenge is active,
+    // both accepted, and the shared start time has actually been reached. This
+    // guards the UI path; submitVerseSession re-checks the same rules.
+    if (!isRevealed || status !== "active") return;
+    if (startsAt != null && Date.now() < startsAt) return;
     if (mySession || submitting) return;
     setSubmitting(true);
     const session = { completedAt: new Date().toISOString() };
@@ -141,12 +204,69 @@ function VerseDuelContent({
         <Text style={[S.navTitle, { color: colors.foreground }]} numberOfLines={1}>
           {challenge.title || "Verse Duel"}
         </Text>
-        <View style={[S.themeBadge, { backgroundColor: themeMeta.color + "18", borderColor: themeMeta.color + "35" }]}>
-          <Ionicons name={themeMeta.icon} size={12} color={themeMeta.color} />
-          <Text style={[S.themeBadgeTxt, { color: themeMeta.color }]}>{verse.theme}</Text>
-        </View>
+        {/* Theme badge hints at the verse — kept hidden until it's revealed. */}
+        {isRevealed ? (
+          <View style={[S.themeBadge, { backgroundColor: themeMeta.color + "18", borderColor: themeMeta.color + "35" }]}>
+            <Ionicons name={themeMeta.icon} size={12} color={themeMeta.color} />
+            <Text style={[S.themeBadgeTxt, { color: themeMeta.color }]}>{verse.theme}</Text>
+          </View>
+        ) : (
+          <View style={S.navBtn} />
+        )}
       </View>
 
+      {isDeclined ? (
+        /* ── Declined ── */
+        <View style={S.centerPane}>
+          <View style={[S.phaseIconWrap, { backgroundColor: colors.mutedForeground + "14" }]}>
+            <Ionicons name="close-circle-outline" size={40} color={colors.mutedForeground} />
+          </View>
+          <Text style={[S.phaseTitle, { color: colors.foreground }]}>Challenge Declined</Text>
+          <Text style={[S.phaseSub, { color: colors.mutedForeground }]}>{partnerName} declined the Verse Duel.</Text>
+          <Pressable style={S.primaryBtnWrap} onPress={onClose}>
+            <LinearGradient colors={[colors.primary, colors.accent]} style={S.primaryBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+              <Text style={S.primaryBtnTxt}>Close</Text>
+            </LinearGradient>
+          </Pressable>
+        </View>
+      ) : isWaiting ? (
+        /* ── Waiting for partner to accept (verse stays hidden) ── */
+        <View style={S.centerPane}>
+          <View style={[S.phaseIconWrap, { backgroundColor: colors.primary + "14" }]}>
+            <Ionicons name={isCreator ? "paper-plane-outline" : "hourglass-outline"} size={38} color={colors.primary} />
+          </View>
+          <Text style={[S.phaseTitle, { color: colors.foreground }]}>{isCreator ? "Challenge Sent" : "Verse Duel"}</Text>
+          <Text style={[S.phaseSub, { color: colors.mutedForeground }]}>
+            {isCreator
+              ? `Waiting for ${partnerName} to accept the Verse Duel.`
+              : "Get ready — the Verse Duel is about to begin."}
+          </Text>
+          <View style={[S.statusPill, { backgroundColor: "#F59E0B14", borderColor: "#F59E0B35" }]}>
+            <ActivityIndicator size="small" color="#F59E0B" />
+            <Text style={[S.statusPillTxt, { color: "#F59E0B" }]}>Waiting for partner…</Text>
+          </View>
+          {isCreator && !!onCancel && (
+            <Pressable style={[S.cancelBtn, { borderColor: colors.border }]} onPress={onCancel}>
+              <Ionicons name="close-circle-outline" size={18} color={colors.mutedForeground} />
+              <Text style={[S.cancelBtnTxt, { color: colors.foreground }]}>Cancel Challenge</Text>
+            </Pressable>
+          )}
+          <Pressable style={S.textBtn} onPress={onClose} hitSlop={10}>
+            <Text style={[S.textBtnTxt, { color: colors.mutedForeground }]}>Back</Text>
+          </Pressable>
+        </View>
+      ) : isCountingDown ? (
+        /* ── Synchronized countdown (verse still hidden, button unavailable) ── */
+        <View style={S.centerPane}>
+          <Text style={[S.countLabel, { color: colors.mutedForeground }]}>Memorize together in…</Text>
+          <Animated.Text style={[S.countNum, { color: colors.primary, transform: [{ scale: countScale }] }]}>
+            {countInt}
+          </Animated.Text>
+          <Text style={[S.phaseSub, { color: colors.mutedForeground }]}>
+            The verse reveals for both of you at the same moment.
+          </Text>
+        </View>
+      ) : (
       <ScrollView contentContainerStyle={S.scroll}>
         <Text style={[S.eyebrow, { color: colors.mutedForeground }]}>
           {difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} · Who can memorize it first?
@@ -219,6 +339,7 @@ function VerseDuelContent({
           </Pressable>
         )}
       </ScrollView>
+      )}
     </Animated.View>
   );
 }
@@ -274,4 +395,18 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
     borderRadius: 12, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 10,
   },
   waitingTxt: { fontSize: 13, fontWeight: "700" },
+
+  // ── Waiting / countdown / declined phases ──
+  centerPane:    { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32, gap: 16 },
+  phaseIconWrap: { width: 84, height: 84, borderRadius: 42, alignItems: "center", justifyContent: "center", marginBottom: 4 },
+  phaseTitle:    { fontSize: 26, fontWeight: "900", textAlign: "center", letterSpacing: -0.4 },
+  phaseSub:      { fontSize: 15, fontWeight: "600", textAlign: "center", lineHeight: 22 },
+  statusPill:    { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 999, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 10, marginTop: 4 },
+  statusPillTxt: { fontSize: 13, fontWeight: "800" },
+  cancelBtn:     { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 16, borderWidth: 1.5, paddingVertical: 15, paddingHorizontal: 24, marginTop: 12, width: "100%" },
+  cancelBtnTxt:  { fontSize: 15, fontWeight: "800" },
+  textBtn:       { paddingVertical: 10, paddingHorizontal: 16 },
+  textBtnTxt:    { fontSize: 14, fontWeight: "700" },
+  countLabel:    { fontSize: 15, fontWeight: "700", textAlign: "center" },
+  countNum:      { fontSize: 96, fontWeight: "900", lineHeight: 104, textAlign: "center" },
 });

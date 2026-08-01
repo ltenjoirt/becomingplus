@@ -20,11 +20,12 @@ export const SG_TOTAL_ROUNDS = 6;   // 3 draws each
 export const SG_ROUND_SECONDS = 60;
 
 export type SketchGuessStatus =
-  | "lobby"        // created; waiting for both partners to be present
-  | "choosing"     // artist is picking one of three prompts
-  | "drawing"      // artist draws; guesser guesses live
-  | "round_result" // round solved / timed out; showing the outcome
-  | "completed";   // all rounds done → results
+  | "lobby"           // created; waiting for both partners to be present
+  | "category_select" // both here → choosing which categories to play (game-level)
+  | "choosing"        // per round: the round's prompt is being assigned to the artist
+  | "drawing"         // artist draws; guesser guesses live
+  | "round_result"    // round solved / timed out; showing the outcome
+  | "completed";      // all rounds done → results
 
 // A single freehand stroke. Points are normalized 0..1 so any canvas size
 // renders identically on both devices.
@@ -56,6 +57,15 @@ export type SketchGuessMatch = {
   firstArtist:   string | null;  // randomly chosen once; roles alternate from here
   artistCode:    string | null;
   presence:      Record<string, string>;  // inviteCode → last-seen ISO (lobby/connection)
+  ready:         Record<string, boolean>; // inviteCode → tapped "I'm Ready" (lobby gate)
+  // Lobby "Remind Again" trigger — the client bumps remindSeq; a Cloud Function
+  // pushes the OTHER participant (server-side, since a client can't read the
+  // partner's push token under the owner-only users/{code} rule).
+  remindSeq?:    number;
+  remindBy?:     string;
+  // Selected prompt categories for the whole game (public + synced). Empty or
+  // ["random"] → any category. Chosen on the Category Selection screen.
+  categories:    string[];
   // Current round (secret prompt is only meaningful to the artist / server):
   promptChoices: string[];   // the three options offered to the artist
   prompt:        string | null;
@@ -84,7 +94,7 @@ export async function createSketchGuessMatch(
   const now = new Date().toISOString();
   const match: SketchGuessMatch = {
     id, coupleId, participants, createdBy,
-    status: "lobby", totalRounds: SG_TOTAL_ROUNDS, round: 0, firstArtist: null, artistCode: null, presence: {},
+    status: "lobby", totalRounds: SG_TOTAL_ROUNDS, round: 0, firstArtist: null, artistCode: null, presence: {}, ready: {}, categories: [],
     promptChoices: [], prompt: null, category: null, strokes: [], liveStroke: null, guesses: [],
     roundStartedAt: null, solvedAt: null, scoreTotal: 0, results: [], createdAt: now, updatedAt: now,
   };
@@ -111,7 +121,27 @@ export async function beginSketchGuessMatch(matchId: string): Promise<void> {
     const m = snap.data() as SketchGuessMatch;
     if (m.status !== "lobby") return;                    // already started elsewhere
     const first = m.participants[Math.random() < 0.5 ? 0 : 1] ?? m.participants[0];
-    tx.update(ref, { status: "choosing", round: 1, firstArtist: first, artistCode: first, updatedAt: new Date().toISOString() });
+    // Both partners ready → pick categories together before round 1.
+    tx.update(ref, { status: "category_select", round: 0, firstArtist: first, artistCode: first, updatedAt: new Date().toISOString() });
+  }).catch(() => {});
+}
+
+// Category Selection (game-level, synced). Either partner toggles; both see the
+// same live selection. Empty / ["random"] = any category.
+export async function setSketchCategories(matchId: string, categories: string[]): Promise<void> {
+  await updateDoc(matchRef(matchId), { categories, updatedAt: new Date().toISOString() }).catch(() => {});
+}
+
+// Confirm the categories and start round 1 (→ the artist is auto-assigned a
+// prompt from the selection). Race-safe so either partner can tap "Start".
+export async function startSketchRounds(matchId: string, categories: string[]): Promise<void> {
+  const ref = matchRef(matchId);
+  await runTransaction(db, async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const m = snap.data() as SketchGuessMatch;
+    if (m.status !== "category_select") return;
+    tx.update(ref, { status: "choosing", round: 1, categories, category: null, updatedAt: new Date().toISOString() });
   }).catch(() => {});
 }
 
@@ -123,11 +153,25 @@ export async function rematchSketchGuess(matchId: string): Promise<void> {
     const snap = await tx.get(ref);
     if (!snap.exists()) return;
     tx.update(ref, {
-      status: "lobby", round: 0, firstArtist: null, artistCode: null,
+      status: "lobby", round: 0, firstArtist: null, artistCode: null, ready: {},
       promptChoices: [], prompt: null, category: null, strokes: [], guesses: [],
       roundStartedAt: null, scoreTotal: 0, results: [], updatedAt: new Date().toISOString(),
     });
   }).catch(() => {});
+}
+
+// Lobby ready-gate: flip a player's "I'm Ready" flag. The game only begins once
+// BOTH participants are ready (see the lobby countdown). Reusable pattern for
+// any future multiplayer lobby that needs an explicit both-ready handshake.
+export async function setSketchReady(matchId: string, code: string, isReady: boolean): Promise<void> {
+  await updateDoc(matchRef(matchId), { [`ready.${code}`]: isReady, updatedAt: new Date().toISOString() }).catch(() => {});
+}
+
+// "Remind Again" — bump a sequence the sketchGuessLobbyRemind Cloud Function
+// reacts to, pushing the partner who hasn't joined yet. Server-side send is the
+// only reliable path (the client can't read the partner's token).
+export async function remindSketchPartner(matchId: string, byCode: string): Promise<void> {
+  await updateDoc(matchRef(matchId), { remindSeq: Date.now(), remindBy: byCode, updatedAt: new Date().toISOString() }).catch(() => {});
 }
 
 // The couple's most recent unfinished match, if any (duplicate-match guard).
@@ -275,14 +319,15 @@ export async function prepareSketchChoices(matchId: string, round: number, choic
   await setDoc(secretRef(matchId, round), { choices, prompt: null, category: null }, { merge: true });
 }
 
-// The Artist picks a prompt: record it in the secret doc and start drawing.
+// Assign the round's prompt and start drawing. The PROMPT (the answer) goes ONLY
+// to the artist-only secret doc, so the Guesser can never fetch it. The CATEGORY
+// is written to the PUBLIC match doc so BOTH players see "Category: X" — a fair
+// hint, never the answer. Called automatically by the artist's device each round
+// with a random prompt drawn from the game's selected categories.
 export async function chooseSketchPrompt(matchId: string, round: number, choice: SketchSecretChoice): Promise<void> {
-  // Prompt + category go ONLY to the artist-only secret doc. The public match
-  // doc (which the Guesser reads) gets no prompt/category hint — it just moves
-  // to "drawing". The answer becomes public only at the reveal.
   await setDoc(secretRef(matchId, round), { prompt: choice.text, category: choice.category }, { merge: true });
   await updateDoc(matchRef(matchId), {
-    status: "drawing", strokes: [], liveStroke: null, guesses: [], solvedAt: null,
+    status: "drawing", category: choice.category, strokes: [], liveStroke: null, guesses: [], solvedAt: null,
     roundStartedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   });
 }

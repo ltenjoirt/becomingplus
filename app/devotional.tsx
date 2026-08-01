@@ -20,7 +20,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { ScriptureBackdrop } from "../components/ScriptureBackdrop";
 import { ReflectionBackdrop } from "../components/ReflectionBackdrop";
 import { PrayerBackdrop } from "../components/PrayerBackdrop";
-import { MissionArtwork } from "../components/MissionArtwork";
+import { CardScene } from "../components/CardScene";
 import { ClosingPrayerBackdrop } from "../components/ClosingPrayerBackdrop";
 import { useReducedMotion } from "../lib/useReducedMotion";
 import { useRouter, useLocalSearchParams } from "expo-router";
@@ -61,8 +61,8 @@ const SECTION_LABELS: Record<SectionKey, string> = {
   verse:          "Scripture",
   reflection:     "Reflection",
   conversation:   "Talk Together",
-  challenge:      "❤️ Couple Challenge",
-  closing_prayer: "🙏 Closing Prayer",
+  challenge:      "Couple Challenge",
+  closing_prayer: "Closing Prayer",
 };
 
 function getCompletionMessages(theme: string | undefined): { title: string; subtitle: string } {
@@ -1032,26 +1032,65 @@ export default function DevotionalScreen() {
   }, []);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
+  // ── Auto-advance (premium guided flow) ──────────────────────────────────────
+  // After a step is completed, glide to the next slide automatically — no manual
+  // swipe or "Next". Advancement is driven ONLY by user completion actions (mark
+  // a section / share a response), never by loaded progress, so reopening a
+  // partly-done devotional never auto-jumps. The guards below (a) stop a
+  // double-tap from skipping more than one slide, and (b) never yank a user who
+  // has swiped back to review during the short transition beat.
+  const currentPageRef  = useRef(0);
+  useEffect(() => { currentPageRef.current = currentPage; }, [currentPage]);
+  const markedRef       = useRef<Set<SectionKey>>(new Set()); // sync guard: acted-on this session
+  const advancingRef    = useRef(false);                      // one advance per completion
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current); }, []);
+
+  // Final step → the existing premium completion state (communicates success and
+  // returns Home). Earlier steps → the next slide, via the same animated pager.
+  const finishDevotional = useCallback(() => { setShowCompletionModal(true); }, []);
+
+  const scheduleAdvance = useCallback((fromSection: SectionKey) => {
+    if (advancingRef.current) return;
+    const idx = SECTION_PAGES.indexOf(fromSection);
+    if (idx < 0) return;
+    advancingRef.current = true;
+    if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
+    // Short beat lets the "Complete!" state show before the slide glides in.
+    advanceTimerRef.current = setTimeout(() => {
+      advancingRef.current = false;
+      if (currentPageRef.current !== idx) return; // swiped away to review — don't yank forward
+      if (idx < SECTION_PAGES.length - 1) goToPage(idx + 1);
+      else finishDevotional();
+    }, reducedMotion ? 260 : 480);
+  }, [SECTION_PAGES, goToPage, finishDevotional, reducedMotion]);
+
   const handleMark = useCallback((section: SectionKey) => {
-    if (!myProgress[section]) {
-      markSection(section);
-      addXP("devotional-section");
-      Vibration.vibrate(50);
-      // Auto-update any matching goals — idempotent, safe to call every section
-      if (section === "prayer" || section === "closing_prayer") {
-        trackActivity("prayer");
-      }
-      trackActivity("devotional");
+    if (myProgress[section] || markedRef.current.has(section)) return; // sync double-tap guard
+    markedRef.current.add(section);
+    markSection(section);
+    addXP("devotional-section");
+    Vibration.vibrate(50);
+    // Auto-update any matching goals — idempotent, safe to call every section
+    if (section === "prayer" || section === "closing_prayer") {
+      trackActivity("prayer");
     }
-  }, [myProgress, markSection, addXP, trackActivity]);
+    trackActivity("devotional");
+    scheduleAdvance(section);   // glide to the next step automatically
+  }, [myProgress, markSection, addXP, trackActivity, scheduleAdvance]);
 
   const handleSubmitResponse = useCallback(async () => {
     if (!responseText.trim() || submittingResp) return;   // prevents duplicate submissions
     setSubmittingResp(true);
-    await submitResponse(responseText.trim());
+    await submitResponse(responseText.trim());             // marks conversation complete
     Vibration.vibrate(50);
     setSubmittingResp(false);
-  }, [responseText, submitResponse, submittingResp]);
+    // Sharing the reflection completes the discussion step → advance automatically.
+    if (!markedRef.current.has("conversation")) {
+      markedRef.current.add("conversation");
+      scheduleAdvance("conversation");
+    }
+  }, [responseText, submitResponse, submittingResp, scheduleAdvance]);
 
   const toggleSpeech = useCallback(() => {
     if (!devotional) return;
@@ -1658,35 +1697,26 @@ export default function DevotionalScreen() {
               </SoftFadeIn>
             )}
 
-            {/* ── Completion CTA — preserved progression/navigation ── */}
-            {iDone && (
-              <View style={{ gap: 12 }}>
-                <PageCTA
-                  done={true}
-                  onMark={() => {}}
-                  onContinue={() => goToPage(currentPage + 1)}
-                  markLabel=""
-                  colors={colors}
-                  accentColor={ACCENT}
-                  isLast={true}
-                />
-                {length === "2min" && (
-                  <Pressable
-                    style={{ borderRadius: 18, overflow: "hidden" }}
-                    onPress={() => setShowCompletionModal(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Finish devotional"
-                  >
-                    <LinearGradient
-                      colors={[colors.purple, PINK] as [string, string]}
-                      style={{ paddingVertical: 18, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8 }}
-                      start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-                    >
-                      <Text style={{ fontSize: 17, fontWeight: "800", color: "#fff" }}>Finish Devotional</Text>
-                    </LinearGradient>
-                  </Pressable>
-                )}
-              </View>
+            {/* Discussion is the LAST step on the 2-minute plan → keep a finish
+                affordance (also a fallback when reopening an already-complete
+                devotional). Fresh completion auto-opens the same completion
+                state; on 5/10-min plans the flow auto-advances to the next step,
+                so no manual "Continue" is shown. */}
+            {iDone && length === "2min" && (
+              <Pressable
+                style={{ borderRadius: 18, overflow: "hidden" }}
+                onPress={() => setShowCompletionModal(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Finish devotional"
+              >
+                <LinearGradient
+                  colors={[colors.purple, PINK] as [string, string]}
+                  style={{ paddingVertical: 18, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8 }}
+                  start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                >
+                  <Text style={{ fontSize: 17, fontWeight: "800", color: "#fff" }}>Finish Devotional</Text>
+                </LinearGradient>
+              </Pressable>
             )}
           </Animated.View>
         </ScrollView>
@@ -1720,12 +1750,10 @@ export default function DevotionalScreen() {
           <Animated.View style={{ opacity: challengeFade, gap: 16 }}>
             {/* ── Mission card ── */}
             <View style={{ borderRadius: 22, overflow: "hidden", backgroundColor: colors.card, borderWidth: 1, borderColor: GOLD + "3A" }}>
-              {/* soft gold wash + artwork band along the bottom */}
+              {/* soft gold wash + premium edge-to-edge scene fading into the card */}
               <LinearGradient pointerEvents="none" colors={[GOLD + (darkMode ? "1E" : "16"), "transparent"] as [string, string]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-              <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 92, opacity: darkMode ? 0.5 : 0.42 }}>
-                <MissionArtwork darkMode={darkMode} />
-              </View>
-              <View style={{ padding: 20, paddingBottom: 84, gap: 12 }}>
+              <CardScene darkMode={darkMode} surface={colors.card} seed={devotional?.content?.reference ?? "mission"} height={118} />
+              <View style={{ padding: 20, paddingBottom: 92, gap: 12 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                   <View style={{ width: 34, height: 34, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: GOLD + "22" }}>
                     <Ionicons name="flag-outline" size={18} color={GOLD} />

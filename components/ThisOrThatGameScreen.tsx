@@ -27,7 +27,6 @@ export function ThisOrThatGameScreen({ session, ...rest }: Props) {
       rounds={THIS_OR_THAT}
       unitLabel="Prompt"
       autoAdvance
-      resultsVariant="match"
       conversationStarters={[
         "For the ones you picked differently — which surprised you most?",
         "Pick a difference and take turns defending your choice.",

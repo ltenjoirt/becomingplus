@@ -9,7 +9,8 @@
 
 import {setGlobalOptions} from "firebase-functions";
 import {onCall, HttpsError} from "firebase-functions/https";
-import {onDocumentUpdated} from "firebase-functions/firestore";
+import {onDocumentUpdated, onDocumentCreated}
+  from "firebase-functions/firestore";
 import {defineSecret} from "firebase-functions/params";
 import * as logger from "firebase-functions/logger";
 import * as admin from "firebase-admin";
@@ -372,7 +373,10 @@ interface SketchMatch {
   status?: string;
   round?: number;
   artistCode?: string | null;
+  createdBy?: string;
   presence?: Record<string, string>;
+  remindSeq?: number;
+  remindBy?: string;
 }
 
 export const sketchGuessNotifications = onDocumentUpdated(
@@ -468,5 +472,120 @@ export const sketchGuessNotifications = onDocumentUpdated(
           {}),
       }).catch((e) => logger.error("[sketchNotify] token prune failed", e));
     }
+  },
+);
+
+// Sketch & Guess lobby: invite Player 2 the instant Player 1 starts.
+// Fires on match creation (status "lobby") and pushes the non-creator to join.
+// Server-side so it works despite the owner-only users/{code} read rule.
+export const sketchGuessLobbyInvite = onDocumentCreated(
+  "sketchGuessMatches/{matchId}",
+  async (event) => {
+    const m = event.data?.data() as SketchMatch | undefined;
+    if (!m || m.status !== "lobby") return;
+
+    const matchId = event.params.matchId;
+    const recipient = (m.participants ?? []).find((p) => p !== m.createdBy);
+    if (!recipient) return;
+
+    const db = admin.firestore();
+    const notifId = `sketch_guess_${matchId}_invite`;
+    const logRef = db.doc(`notificationLog/${notifId}`);
+    const claimed = await db.runTransaction(async (tx) => {
+      const s = await tx.get(logRef);
+      if (s.exists) return false;
+      tx.set(logRef, {
+        gameType: "sketch_guess",
+        matchId,
+        eventType: "lobby_invite",
+        recipient,
+        sentAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      return true;
+    });
+    if (!claimed) return;
+
+    const recipSnap = await db.doc(`users/${recipient}`).get();
+    if (!recipSnap.exists) return;
+    const tokens = collectTokens(
+      recipSnap.data() as FirebaseFirestore.DocumentData,
+    );
+    if (!tokens.length) return;
+
+    const payload = {
+      type: "sketchGuessTurn",
+      eventType: "lobby_invite",
+      gameType: "sketch_guess",
+      matchId,
+    };
+    await sendExpoPush(
+      tokens,
+      "✏️ Your partner wants to play Sketch & Guess!",
+      "Tap to join Round 1.",
+      payload,
+    );
+    logger.log(`[sketchNotify] lobby invite · ${matchId} → ${recipient}`);
+  },
+);
+
+// Sketch & Guess lobby: "Remind Again" nudges a partner who hasn't joined.
+// Fires when the client bumps remindSeq; pushes the OTHER participant.
+export const sketchGuessLobbyRemind = onDocumentUpdated(
+  "sketchGuessMatches/{matchId}",
+  async (event) => {
+    const after = event.data?.after.data() as SketchMatch | undefined;
+    if (!after) return;
+    const before = event.data?.before.data() as SketchMatch | undefined;
+
+    const seq = after.remindSeq;
+    if (!seq || seq === before?.remindSeq) return; // fresh remind only
+    if (after.status !== "lobby") return;
+
+    const matchId = event.params.matchId;
+    const recipient = (after.participants ?? [])
+      .find((p) => p !== after.remindBy);
+    if (!recipient) return;
+
+    // Skip if they've since joined (fresh presence heartbeat).
+    const ts = after.presence?.[recipient];
+    if (!!ts && Date.now() - Date.parse(ts) < PRESENCE_TTL_MS) return;
+
+    const db = admin.firestore();
+    const notifId = `sketch_guess_${matchId}_remind_${seq}`;
+    const logRef = db.doc(`notificationLog/${notifId}`);
+    const claimed = await db.runTransaction(async (tx) => {
+      const s = await tx.get(logRef);
+      if (s.exists) return false;
+      tx.set(logRef, {
+        gameType: "sketch_guess",
+        matchId,
+        eventType: "lobby_remind",
+        recipient,
+        sentAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      return true;
+    });
+    if (!claimed) return;
+
+    const recipSnap = await db.doc(`users/${recipient}`).get();
+    if (!recipSnap.exists) return;
+    const tokens = collectTokens(
+      recipSnap.data() as FirebaseFirestore.DocumentData,
+    );
+    if (!tokens.length) return;
+
+    const payload = {
+      type: "sketchGuessTurn",
+      eventType: "lobby_remind",
+      gameType: "sketch_guess",
+      matchId,
+    };
+    await sendExpoPush(
+      tokens,
+      "🎨 Your partner is waiting!",
+      "Join Sketch & Guess and start playing together.",
+      payload,
+    );
+    logger.log(`[sketchNotify] lobby remind · ${matchId} seq=${seq}`);
   },
 );

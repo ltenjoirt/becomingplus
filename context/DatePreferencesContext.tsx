@@ -6,6 +6,7 @@ import {
   DatePreferences, FavoriteRestaurant, PriceLevel,
   MAX_RESTAURANTS, MAX_ACTIVITIES, makeId,
 } from "../constants/dateActivities";
+import { deriveWheelCategoriesFromActivities } from "../lib/dateCategoryPrefs";
 
 // ── Date Preferences — shared couple profile ─────────────────────────────────
 // Stores the couple's Date Night personalization (favorite restaurants +
@@ -32,6 +33,10 @@ type DatePreferencesContextType = {
   moveActivity:      (id: string, dir: -1 | 1) => Promise<void>;
   // Record that the couple did a recommended date idea today.
   markRecommendationDone: (id: string) => Promise<void>;
+  // Save THIS partner's Date Night Wheel category preferences (WheelCategory
+  // ids). Only touches this user's slot in wheelCategoriesByUser — never the
+  // partner's — so both individual selections are preserved and synced.
+  setMyWheelCategories: (categories: string[]) => Promise<void>;
 };
 
 const EMPTY: DatePreferences = {};
@@ -49,6 +54,7 @@ const Ctx = createContext<DatePreferencesContextType>({
   removeActivity: async () => {},
   moveActivity: async () => {},
   markRecommendationDone: async () => {},
+  setMyWheelCategories: async () => {},
 });
 
 // Local YYYY-MM-DD (matches the app's day-boundary conventions).
@@ -114,6 +120,32 @@ export function DatePreferencesProvider({ children }: { children: React.ReactNod
       void updateDatePreferences({ activities: mine.slice(0, MAX_ACTIVITIES) });
     }
   }, [coupleId, loading, user?.favoriteActivities, prefs, updateDatePreferences]);
+
+  // ── Seed THIS partner's wheel category preferences ONCE from their onboarding
+  // activity picks, so the Date Night Wheel is personalized the moment onboarding
+  // ends — without ever overwriting a category selection they later made
+  // themselves (only seeds when this user's slot is still empty).
+  const catSeededRef = useRef(false);
+  useEffect(() => {
+    if (!coupleId || !userId || loading || catSeededRef.current) return;
+    const mine = user?.favoriteActivities ?? [];
+    const existing = prefsRef.current.wheelCategoriesByUser?.[userId];
+    if ((existing === undefined || existing.length === 0) && mine.length > 0) {
+      const derived = deriveWheelCategoriesFromActivities(mine);
+      if (derived.length > 0) {
+        catSeededRef.current = true;
+        void updateDatePreferences({
+          wheelCategoriesByUser: { ...(prefsRef.current.wheelCategoriesByUser ?? {}), [userId]: derived },
+        });
+      }
+    }
+  }, [coupleId, userId, loading, user?.favoriteActivities, prefs, updateDatePreferences]);
+
+  const setMyWheelCategories: DatePreferencesContextType["setMyWheelCategories"] = useCallback(async (categories) => {
+    if (!userId) return;
+    const map = { ...(prefsRef.current.wheelCategoriesByUser ?? {}), [userId]: categories };
+    await updateDatePreferences({ wheelCategoriesByUser: map });
+  }, [userId, updateDatePreferences]);
 
   // ── Restaurant helpers ─────────────────────────────────────────────────────
   const addRestaurant: DatePreferencesContextType["addRestaurant"] = useCallback(async (r) => {
@@ -203,7 +235,7 @@ export function DatePreferencesProvider({ children }: { children: React.ReactNod
       datePreferences: prefs, loading, updateDatePreferences,
       addRestaurant, updateRestaurant, removeRestaurant, moveRestaurant,
       toggleActivity, addCustomActivity, removeActivity, moveActivity,
-      markRecommendationDone,
+      markRecommendationDone, setMyWheelCategories,
     }}>
       {children}
     </Ctx.Provider>

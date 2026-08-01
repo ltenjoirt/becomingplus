@@ -9,8 +9,15 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../context/ThemeContext";
 import { useUser } from "../context/UserContext";
 import { useChallenges } from "../context/ChallengesContext";
-import { GratitudeHistoryModal } from "../components/GratitudeHistoryModal";
+import { GratitudeHistoryList } from "../components/GratitudeHistoryModal";
 import { gratitudeDayKey } from "../lib/gratitudeDay";
+
+type GratitudeTab = "today" | "history";
+
+// Remembers the selected segment per challenge for the app session, so the tab
+// state is restored when the user navigates away and comes back to this screen
+// (useState alone resets on each fresh mount).
+const rememberedTab: Record<string, GratitudeTab> = {};
 
 // Gratitude Journey's dedicated screen — deliberately NOT the generic Grow
 // Together dashboard (no hero/ring/streak/XP chrome). Less dashboard, more
@@ -33,8 +40,14 @@ export default function GratitudeJourneyScreen() {
 
   const [draft, setDraft]         = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
   const [navigating, setNavigating] = useState(false);
+
+  // Segmented control: Today vs Previous Entries. First Journey never shows
+  // history, so it's pinned to "today" there. Restored from rememberedTab so
+  // the choice survives navigating back to this screen.
+  const tabKey = challengeId ?? "gratitude";
+  const [tab, setTab] = useState<GratitudeTab>(() => (isFirstJourney ? "today" : rememberedTab[tabKey] ?? "today"));
+  const selectTab = (t: GratitudeTab) => { rememberedTab[tabKey] = t; setTab(t); };
 
   React.useEffect(() => {
     if (__DEV__ && isFirstJourney) {
@@ -116,6 +129,40 @@ export default function GratitudeJourneyScreen() {
         <View style={S.navBtn} />
       </View>
 
+      {/* Segmented control — the ONLY way to switch Today ⇄ Previous Entries.
+          Hidden during First Journey (no history to review on the guided day). */}
+      {!isFirstJourney && (
+        <View style={[S.segWrap, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
+          {(["today", "history"] as GratitudeTab[]).map(t => {
+            const active = tab === t;
+            return (
+              <Pressable
+                key={t}
+                onPress={() => selectTab(t)}
+                style={[S.seg, active && { backgroundColor: colors.primary + "18" }]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[S.segText, { color: active ? colors.primary : colors.mutedForeground }]}>
+                  {t === "today" ? "Today" : "Previous Entries"}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
+      {tab === "history" && !isFirstJourney ? (
+        <GratitudeHistoryList
+          colors={colors}
+          challenge={challenge}
+          isP1={isP1}
+          partnerName={partnerName}
+          hasPartner={hasPartner}
+          todayKey={today}
+          contentContainerStyle={{ paddingBottom: insets.bottom + 30 }}
+        />
+      ) : (
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={S.body} keyboardShouldPersistTaps="handled">
           {!myEntry ? (
@@ -158,11 +205,6 @@ export default function GratitudeJourneyScreen() {
                 <Text style={[S.entryText, { color: colors.foreground }]}>{myEntry}</Text>
               </View>
 
-              <View style={[S.confirmRow]}>
-                <Ionicons name="checkmark-circle" size={16} color="#22C55E" />
-                <Text style={S.confirmText}>Today's gratitude completed</Text>
-              </View>
-
               {hasPartner && (
                 revealed ? (
                   <View style={[S.entryCard, { backgroundColor: (colors.gold ?? "#F59E0B") + "14", borderColor: (colors.gold ?? "#F59E0B") + "35", marginTop: 14 }]}>
@@ -176,6 +218,12 @@ export default function GratitudeJourneyScreen() {
                   </View>
                 )
               )}
+
+              {/* Completion confirmation — beneath both gratitude cards. */}
+              <View style={[S.confirmRow]}>
+                <Ionicons name="checkmark-circle" size={16} color="#22C55E" />
+                <Text style={S.confirmText}>Today's gratitude completed</Text>
+              </View>
 
               {/* First Journey ONLY: explicit forward navigation to the
                   devotional — the screen stays usable and this stays enabled
@@ -197,26 +245,6 @@ export default function GratitudeJourneyScreen() {
           )}
         </ScrollView>
       </KeyboardAvoidingView>
-
-      {/* Previous Entries — hidden during First Journey (no history to review on
-          the very first guided day). Normal mode keeps it exactly as before. */}
-      {!isFirstJourney && (
-        <>
-          <Pressable onPress={() => setShowHistory(true)} style={S.historyLink}>
-            <Ionicons name="time-outline" size={14} color={colors.mutedForeground} />
-            <Text style={[S.historyLinkText, { color: colors.mutedForeground }]}>Previous Entries</Text>
-          </Pressable>
-
-          <GratitudeHistoryModal
-            visible={showHistory}
-            colors={colors}
-            challenge={challenge}
-            isP1={isP1}
-            partnerName={partnerName}
-            hasPartner={hasPartner}
-            onClose={() => setShowHistory(false)}
-          />
-        </>
       )}
     </View>
   );
@@ -228,6 +256,11 @@ const makeStyles = (c: ReturnType<typeof useTheme>["colors"]) => StyleSheet.crea
   navBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   headerTitle: { fontSize: 17, fontWeight: "800" },
   headerSub: { fontSize: 12.5, fontWeight: "600", marginTop: 2 },
+
+  // Segmented control (Today / Previous Entries)
+  segWrap: { flexDirection: "row", marginHorizontal: 24, marginBottom: 4, borderRadius: 14, padding: 4, borderWidth: 1 },
+  seg:     { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 9, borderRadius: 10 },
+  segText: { fontSize: 13.5, fontWeight: "700" },
 
   body: { flexGrow: 1, padding: 24, paddingTop: 20, justifyContent: "center" },
 
@@ -247,7 +280,4 @@ const makeStyles = (c: ReturnType<typeof useTheme>["colors"]) => StyleSheet.crea
 
   partnerStatusRow: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14, marginBottom: 16 },
   partnerStatusText: { flex: 1, fontSize: 13.5, fontWeight: "600", lineHeight: 19 },
-
-  historyLink: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 18 },
-  historyLinkText: { fontSize: 13, fontWeight: "700" },
 });

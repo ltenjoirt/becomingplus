@@ -29,7 +29,7 @@ export default function GameDetailsScreen() {
   const { colors, darkMode } = useTheme();
   const { gameId } = useLocalSearchParams<{ gameId?: string }>();
   const game = getGameById(gameId);
-  const { findActiveSession, startSession } = useGameSessionActions();
+  const { findActiveSession, startSession, abandonSession } = useGameSessionActions();
   const { user } = useUser();
   const [launching, setLaunching] = useState(false);
   const [activeSession, setActiveSession] = useState<GameSession | null>(null);
@@ -106,7 +106,19 @@ export default function GameDetailsScreen() {
       if (gameType === "draw_together") await deleteDraft(user.inviteCode, activeSession.id).catch(() => {});
       if (gameType === "photo_prompt")  await deletePhotoDraft(user.inviteCode, activeSession.id).catch(() => {});
     }
-    await launchNew();
+    if (!gameType) return;
+    setLaunching(true);
+    try {
+      // Create the fresh session FIRST, then discard the old one for BOTH players
+      // (marking it terminal + pointing it at the replacement). This guarantees
+      // the old game can never block or be reopened, and the partner still inside
+      // it is bounced straight to the new game.
+      const newId = await startSession(gameType, PLAY_GAME_META[gameType].label, "separate", buildSessionQuestionIds(gameType));
+      if (activeSession) await abandonSession(activeSession.id, newId ?? null);
+      if (newId) router.push({ pathname: "/play-game-session", params: { sessionId: newId } } as any);
+    } finally {
+      setLaunching(false);
+    }
   };
 
   if (!game) {
@@ -222,17 +234,17 @@ export default function GameDetailsScreen() {
       <Modal visible={confirmStartOver} transparent animationType="fade" onRequestClose={() => setConfirmStartOver(false)}>
         <View style={S.resumeOverlay}>
           <View style={[S.resumeCard, { backgroundColor: colors.card }]}>
-            <Text style={[S.resumeTitle, { color: colors.foreground }]}>Start over?</Text>
+            <Text style={[S.resumeTitle, { color: colors.foreground }]}>Start a new game?</Text>
             <Text style={[S.resumeSub, { color: colors.mutedForeground }]}>
-              This begins a fresh {game.title} with new prompts. Your current game will be left behind.
+              This will permanently end the current {game.title} game for both players and cannot be undone.
             </Text>
             <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
               <Pressable style={[S.resumeSecondary, { flex: 1, borderColor: colors.border + "80" }]} onPress={() => setConfirmStartOver(false)}>
-                <Text style={[S.resumeSecondaryText, { color: colors.foreground }]}>Cancel</Text>
+                <Text style={[S.resumeSecondaryText, { color: colors.foreground }]}>Keep Current Game</Text>
               </Pressable>
               <Pressable style={[S.resumePrimary, { flex: 1 }]} onPress={doStartOver}>
                 <LinearGradient colors={colors.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.resumePrimaryInner}>
-                  <Text style={S.resumePrimaryText}>Start Over</Text>
+                  <Text style={S.resumePrimaryText}>Start New Game</Text>
                 </LinearGradient>
               </Pressable>
             </View>

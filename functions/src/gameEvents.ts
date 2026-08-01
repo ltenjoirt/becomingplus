@@ -53,7 +53,7 @@ export const TURN_GAMES = new Set<string>([
 // the completedBy/status model (markParticipantComplete). Two Truths also uses
 // it for its guessing gate (its create gate is resolved separately).
 export const COMPLETION_GAMES = new Set<string>([
-  "would_you_rather", "this_or_that", "never_have_i_ever", "most_likely",
+  "would_you_rather", "this_or_that", "most_likely",
   "finish_sentence", "caption_this", "draw_together", "photo_prompt",
   "two_truths_a_lie",
 ]);
@@ -201,7 +201,6 @@ export const GAME_LABELS: Record<string, string> = {
   finish_sentence: "Finish the Sentence",
   caption_this: "Caption This",
   this_or_that: "This or That",
-  never_have_i_ever: "Never Have I Ever",
   would_you_rather: "Would You Rather",
   most_likely: "Most Likely To",
   truth_or_dare: "Truth or Dare",

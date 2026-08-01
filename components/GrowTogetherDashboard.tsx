@@ -8,7 +8,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import Svg, { Circle } from "react-native-svg";
 import { Challenge, LogEntry, CHALLENGE_CATEGORIES, useChallenges } from "../context/ChallengesContext";
-import { FullThemeColors } from "../context/ThemeContext";
+import { FullThemeColors, useTheme } from "../context/ThemeContext";
+import { CardScene } from "./CardScene";
 import { usePlannedDates, PlannedDate } from "../context/PlannedDatesContext";
 import { useDevotional } from "../context/DevotionalContext";
 import { useUser } from "../context/UserContext";
@@ -143,6 +144,7 @@ interface ContentProps {
 
 function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: ContentProps) {
   const insets = useSafeAreaInsets();
+  const { darkMode } = useTheme();
   const S = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
   const isDateNight  = c.growActivity === "datenight";
@@ -219,8 +221,10 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={S.scroll}>
 
         {/* ── Hero ── */}
-        <View style={[S.heroCard, { overflow: "hidden" }]}>
+        <View style={[S.heroCard, { overflow: "hidden", paddingBottom: 72 }]}>
           <LinearGradient colors={[colors.primary + "22", colors.purple + "12", "transparent"]} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
+          {/* Premium edge-to-edge scene fading into the card (per Grow Together journey) */}
+          <CardScene darkMode={darkMode} surface={colors.background} seed={c.id} height={96} />
           <View style={[S.heroIconTile, { backgroundColor: colors.primary + "18" }]}>
             <Ionicons name={(catMeta?.icon as any) ?? "heart-outline"} size={30} color={colors.primary} />
           </View>

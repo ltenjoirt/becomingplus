@@ -21,15 +21,15 @@ type IconName = React.ComponentProps<typeof Ionicons>["name"];
 const LUCKY_MOMENT_CHANCE = 0.15;
 
 const REWARD_WHEEL_ITEMS = [
-  "Plan a Date Night", "Movie Night Pick",   "Pick Dinner",
-  "Full Body Massage", "Breakfast in Bed",   "Sleep In",
-  "Chore-Free Night",  "Dessert Run",        "Surprise Gift",
+  "Movie Night Pick",  "Breakfast in Bed",   "Back Massage",
+  "Control the TV Remote", "DJ for the Next Drive", "Sleep In Tomorrow",
+  "Winner Chooses Dessert", "Passenger Princess/King", "Choose the Next Adventure",
 ];
 
 const CONSEQUENCE_WHEEL_ITEMS = [
-  "Solo Grocery Run", "Dishes for a Week", "All Laundry",
-  "Deep Clean a Room", "Cook Dinner",      "Foot Massage",
-  "Scrub Bathrooms",   "Embarrassing Post", "Karaoke Solo",
+  "Do All the Dishes", "Cook Dinner Tonight", "Fold the Laundry",
+  "Take Out the Trash", "Buy Your Partner Coffee", "Buy Dessert",
+  "Wear the Goofy Hat", "Compliment the Winner 10x", "Give a 5-Minute Massage",
 ];
 
 const DON_WHEEL_ITEMS = ["Jackpot", "Super Reward", "Bonus XP", "Mystery Bonus", "No Reward", "Ultimate Prize"];
@@ -67,6 +67,37 @@ const KEYWORD_ICON_MAP: [string, IconName][] = [
   ["ice cream",       "ice-cream-outline"],
   ["surprise gift",   "gift-outline"],
   ["gift",            "gift-outline"],
+  ["passenger",       "car-sport-outline"],
+  ["remote",          "tv-outline"],
+  ["tv",              "tv-outline"],
+  ["dj",              "musical-notes-outline"],
+  ["adventure",       "compass-outline"],
+  ["choose your reward",     "sparkles-outline"],
+  ["chooses the consequence", "trophy-outline"],
+  ["goofy",           "happy-outline"],
+  ["hat",             "happy-outline"],
+  ["lunch",           "fast-food-outline"],
+  ["drink",           "wine-outline"],
+  ["pay",             "card-outline"],
+  ["bedtime",         "moon-outline"],
+  ["side of the bed", "bed-outline"],
+  ["bed",             "bed-outline"],
+  ["playlist",        "musical-notes-outline"],
+  ["music",           "musical-notes-outline"],
+  ["hug",             "heart-outline"],
+  ["appreciation",    "mail-outline"],
+  ["note",            "mail-outline"],
+  ["compliment",      "chatbubbles-outline"],
+  ["pray",            "book-outline"],
+  ["devotional",      "bookmark-outline"],
+  ["snack",           "fast-food-outline"],
+  ["coffee",          "cafe-outline"],
+  ["vacuum",          "home-outline"],
+  ["meal prep",       "nutrition-outline"],
+  ["kids",            "bed-outline"],
+  ["hobby",           "game-controller-outline"],
+  ["challenge",       "trophy-outline"],
+  ["device",          "moon-outline"],
   ["grocery",         "cart-outline"],
   ["groceries",       "cart-outline"],
   ["dish",            "restaurant-outline"],
@@ -328,10 +359,11 @@ const olc = StyleSheet.create({
 // ── OutcomeReel — premium vertical picker reveal ──────────────────────────────
 
 function OutcomeReel({
-  items, onResult, forceItem, accentColor, kind, colors,
+  items, onResult, forceItem, accentColor, kind, colors, autoSpin,
 }: {
   items: string[]; onResult: (item: string) => void;
   forceItem?: string; accentColor: string; kind: "reward" | "consequence"; colors: ThemeColors;
+  autoSpin?: boolean;
 }) {
   const scrollY = useRef(new Animated.Value(0)).current;
   const [spinning, setSpinning] = useState(false);
@@ -364,6 +396,16 @@ function OutcomeReel({
       setLandedItem(base[winnerIdx]); onResult(base[winnerIdx]);
     });
   };
+
+  // Free re-spin: kick off the identical reveal animation automatically (no
+  // extra tap) when the parent mounts this reel for a second, final spin.
+  const autoSpunRef = useRef(false);
+  useEffect(() => {
+    if (!autoSpin || autoSpunRef.current) return;
+    autoSpunRef.current = true;
+    const t = setTimeout(() => handleReveal(), 420);
+    return () => clearTimeout(t);
+  }, [autoSpin]);
 
   if (landed && landedItem) {
     return (
@@ -543,10 +585,15 @@ type Props = {
   coupleStreak?: number;
   onUpdatePhase: (phase: Challenge["celebrationPhase"], reward?: string, consequence?: string, extras?: CelebrationExtras) => Promise<void>;
   onClose:       (winnersChoice?: string) => void;
+  // Draw a fresh reward/consequence for a free re-spin — same odds as the first
+  // spin, and never the current value (see challenges.tsx wiring). Optional so
+  // callers that don't support re-spins simply never show the button.
+  onReSpinReward?:      () => Promise<string>;
+  onReSpinConsequence?: () => Promise<string>;
 };
 
 export function OutcomeFlow({
-  visible, challenge, myName, partnerName, myPhoto, partnerPhoto, currentUserId, colors, coupleStreak, onUpdatePhase, onClose,
+  visible, challenge, myName, partnerName, myPhoto, partnerPhoto, currentUserId, colors, coupleStreak, onUpdatePhase, onClose, onReSpinReward, onReSpinConsequence,
 }: Props) {
   const insets = useSafeAreaInsets();
 
@@ -568,6 +615,19 @@ export function OutcomeFlow({
   const [spunReward,  setSpunReward]  = useState<string | null>(null);
   const [finalReward, setFinalReward] = useState<string | null>(null);
   const [spunConsequence, setSpunConsequence] = useState<string | null>(null);
+
+  // ── One-time free re-spin ──────────────────────────────────────────────────
+  // When set, the reveal reel auto-spins onto this freshly-drawn value. Local
+  // "used" flags hide the button instantly (before the Firestore echo returns);
+  // challenge.rewardReSpun / consequenceReSpun keep it consumed across restarts.
+  const [reSpinForcedReward,      setReSpinForcedReward]      = useState<string | null>(null);
+  const [reSpinForcedConsequence, setReSpinForcedConsequence] = useState<string | null>(null);
+  const [localRewardReSpun,       setLocalRewardReSpun]       = useState(false);
+  const [localConsequenceReSpun,  setLocalConsequenceReSpun]  = useState(false);
+  const [reSpinBusy,              setReSpinBusy]              = useState(false);
+  const isRewardReSpinRef      = useRef(false);
+  const rewardReSpun      = challenge.rewardReSpun      || localRewardReSpun;
+  const consequenceReSpun = challenge.consequenceReSpun || localConsequenceReSpun;
 
   const prevPhaseRef = useRef<string | null | undefined>(undefined);
   // Serializes the shared celebrationPhase writes so a rapid double-tap can't
@@ -691,9 +751,41 @@ export function OutcomeFlow({
 
   const handleRewardLanded = (reward: string) => {
     setSpunReward(reward);
+    // A free re-spin is final — never chain into another Lucky Moment / Double
+    // or Nothing off the second spin.
+    if (isRewardReSpinRef.current || rewardReSpun) {
+      setTimeout(() => { setFinalReward(reward); transitionTo("reward_result"); }, 700);
+      return;
+    }
     const lucky = Math.random() < LUCKY_MOMENT_CHANCE;
     if (lucky) { setTimeout(() => { triggerLuckyAnimation(); transitionTo("lucky_moment"); }, 700); }
     else        { setTimeout(() => { setFinalReward(reward); transitionTo("reward_result"); }, 700); }
+  };
+
+  // ── Free re-spin: winner re-rolls their reward one time ────────────────────
+  const handleReSpinReward = async () => {
+    if (!isWinner || reSpinBusy || rewardReSpun || !onReSpinReward) return;
+    if (phaseWriteRef.current) return;
+    setReSpinBusy(true);
+    phaseWriteRef.current = true;
+    try {
+      const next = await onReSpinReward();               // fair re-draw, never the current value
+      // Consume + commit immediately so it survives a close/reconnect and can't
+      // be re-rolled again; phase stays "winner_spin" (the loser keeps waiting).
+      await onUpdatePhase("winner_spin", next, undefined, { rewardReSpun: true });
+      isRewardReSpinRef.current = true;
+      setLocalRewardReSpun(true);
+      setSpunReward(next);
+      setFinalReward(next);
+      setReSpinForcedReward(next);
+      haptic("light");
+      transitionTo("reward_reveal");                     // reel auto-spins onto `next`
+    } catch {
+      // Draw/write failed — leave the button available so they can try again.
+    } finally {
+      phaseWriteRef.current = false;
+      setReSpinBusy(false);
+    }
   };
 
   const handleClaimRevealedReward = () => {
@@ -735,6 +827,30 @@ export function OutcomeFlow({
   const handleConsequenceLanded = (consequence: string) => {
     setSpunConsequence(consequence);
     transitionTo("consequence_result");
+  };
+
+  // ── Free re-spin: loser re-rolls their consequence one time ────────────────
+  const handleReSpinConsequence = async () => {
+    if (!isLoser || reSpinBusy || consequenceReSpun || !onReSpinConsequence) return;
+    if (phaseWriteRef.current) return;
+    setReSpinBusy(true);
+    phaseWriteRef.current = true;
+    try {
+      const next = await onReSpinConsequence();          // fair re-draw, never the current value
+      // Consume + commit immediately (phase stays "loser_spin"); the winner sees
+      // the final consequence once this partner accepts and the phase completes.
+      await onUpdatePhase("loser_spin", undefined, next, { consequenceReSpun: true });
+      setLocalConsequenceReSpun(true);
+      setSpunConsequence(next);
+      setReSpinForcedConsequence(next);
+      haptic("light");
+      transitionTo("consequence_reveal");                // reel auto-spins onto `next`
+    } catch {
+      // Draw/write failed — leave the button available so they can try again.
+    } finally {
+      phaseWriteRef.current = false;
+      setReSpinBusy(false);
+    }
   };
 
   const handleAcceptConsequence = () => {
@@ -891,7 +1007,7 @@ export function OutcomeFlow({
               </View>
 
               {isMystery ? (
-                <OutcomeReel items={rewardItems} forceItem={challenge.reward || undefined} onResult={handleRewardLanded} accentColor={STATUS_COLORS.complete.text} kind="reward" colors={colors} />
+                <OutcomeReel items={rewardItems} forceItem={(reSpinForcedReward ?? currentReward) || undefined} autoSpin={reSpinForcedReward != null} onResult={handleRewardLanded} accentColor={STATUS_COLORS.complete.text} kind="reward" colors={colors} />
               ) : (
                 <View style={{ alignItems: "center", gap: 20 }}>
                   <View style={[reel.landedBox, { borderColor: STATUS_COLORS.complete.text + "55", backgroundColor: STATUS_COLORS.complete.text + "12" }]}>
@@ -966,14 +1082,37 @@ export function OutcomeFlow({
                 streak={coupleStreak}
                 colors={colors}
               />
-              <Pressable
-                style={{ borderRadius: D.radius.xl, overflow: "hidden", width: "100%" }}
-                onPress={() => { haptic("light"); handleContinueFromReward(challenge.luckyMomentTriggered ?? false, challenge.doubleOrNothingResult ?? null); }}
-              >
-                <LinearGradient colors={[colors.primary, colors.accent]} style={styles.ctaGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-                  <Text style={styles.ctaText}>Continue</Text>
-                </LinearGradient>
-              </Pressable>
+              <View style={{ width: "100%", gap: 12 }}>
+                <Pressable
+                  style={{ borderRadius: D.radius.xl, overflow: "hidden", width: "100%" }}
+                  onPress={() => { haptic("light"); handleContinueFromReward(challenge.luckyMomentTriggered ?? false, challenge.doubleOrNothingResult ?? null); }}
+                >
+                  <LinearGradient colors={[colors.primary, colors.accent]} style={styles.ctaGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+                    <Text style={styles.ctaText}>Accept Result</Text>
+                  </LinearGradient>
+                </Pressable>
+
+                {isMystery && isWinner && !!onReSpinReward && !rewardReSpun && (
+                  <Pressable
+                    style={[styles.secondaryBtn, { borderColor: colors.border, backgroundColor: colors.card, opacity: reSpinBusy ? 0.6 : 1 }]}
+                    onPress={() => { haptic("light"); handleReSpinReward(); }}
+                    disabled={reSpinBusy}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Ionicons name="refresh" size={16} color={colors.foreground} />
+                      <Text style={[styles.secondaryBtnText, { color: colors.foreground }]}>Use Free Re-Spin</Text>
+                    </View>
+                    <Text style={[styles.secondaryBtnSub, { color: colors.mutedForeground }]}>One free second chance</Text>
+                  </Pressable>
+                )}
+
+                {isMystery && isWinner && rewardReSpun && (
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                    <Ionicons name="lock-closed" size={12} color={colors.mutedForeground} />
+                    <Text style={[styles.footnote, { color: colors.mutedForeground }]}>Final spin — no more re-spins available.</Text>
+                  </View>
+                )}
+              </View>
             </ScrollView>
           )}
 
@@ -1051,7 +1190,7 @@ export function OutcomeFlow({
 
               {isLoser ? (
                 isMystery ? (
-                  <OutcomeReel items={consequenceItems} forceItem={challenge.consequence || undefined} onResult={handleConsequenceLanded} accentColor={STATUS_COLORS.warning.text} kind="consequence" colors={colors} />
+                  <OutcomeReel items={consequenceItems} forceItem={(reSpinForcedConsequence ?? currentConsequence) || undefined} autoSpin={reSpinForcedConsequence != null} onResult={handleConsequenceLanded} accentColor={STATUS_COLORS.warning.text} kind="consequence" colors={colors} />
                 ) : (
                   <View style={{ alignItems: "center", gap: 20 }}>
                     <View style={[reel.landedBox, { borderColor: STATUS_COLORS.warning.text + "55", backgroundColor: STATUS_COLORS.warning.text + "12" }]}>
@@ -1083,11 +1222,34 @@ export function OutcomeFlow({
                 colors={colors}
                 showChips={false}
               />
-              <Pressable style={{ borderRadius: D.radius.xl, overflow: "hidden", width: "100%" }} onPress={() => { haptic("light"); handleContinueFromConsequence(); }}>
-                <LinearGradient colors={[colors.primary, colors.accent]} style={styles.ctaGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-                  <Text style={styles.ctaText}>Continue</Text>
-                </LinearGradient>
-              </Pressable>
+              <View style={{ width: "100%", gap: 12 }}>
+                <Pressable style={{ borderRadius: D.radius.xl, overflow: "hidden", width: "100%" }} onPress={() => { haptic("light"); handleContinueFromConsequence(); }}>
+                  <LinearGradient colors={[colors.primary, colors.accent]} style={styles.ctaGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+                    <Text style={styles.ctaText}>Accept Result</Text>
+                  </LinearGradient>
+                </Pressable>
+
+                {isMystery && isLoser && !!onReSpinConsequence && !consequenceReSpun && (
+                  <Pressable
+                    style={[styles.secondaryBtn, { borderColor: colors.border, backgroundColor: colors.card, opacity: reSpinBusy ? 0.6 : 1 }]}
+                    onPress={() => { haptic("light"); handleReSpinConsequence(); }}
+                    disabled={reSpinBusy}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Ionicons name="refresh" size={16} color={colors.foreground} />
+                      <Text style={[styles.secondaryBtnText, { color: colors.foreground }]}>Use Free Re-Spin</Text>
+                    </View>
+                    <Text style={[styles.secondaryBtnSub, { color: colors.mutedForeground }]}>One free second chance</Text>
+                  </Pressable>
+                )}
+
+                {isMystery && isLoser && consequenceReSpun && (
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                    <Ionicons name="lock-closed" size={12} color={colors.mutedForeground} />
+                    <Text style={[styles.footnote, { color: colors.mutedForeground }]}>Final spin — no more re-spins available.</Text>
+                  </View>
+                )}
+              </View>
             </ScrollView>
           )}
 

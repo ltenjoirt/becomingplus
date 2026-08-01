@@ -173,35 +173,40 @@ const COMPETE_EXPERIENCES: ChallengeExperience[] = [
 ];
 
 const WINNER_REWARDS = [
-  "❤️ Plan a Date Night",
   "🍿 Movie Night Pick",
-  "🍕 Pick Dinner",
-  "💆 Full Body Massage",
   "🛏️ Breakfast in Bed",
-  "😴 Sleep In (Partner Takes Morning)",
-  "🎵 DJ for 24 Hours",
-  "🍦 Dessert Run",
+  "💆 Back Massage",
+  "📺 Control the TV Remote Tonight",
+  "🎵 DJ for the Next Drive",
+  "😴 Sleep In Tomorrow",
+  "🍦 Winner Chooses Dessert",
   "🚗 Passenger Princess/King for the Day",
-  "🎮 Game Night Pick",
-  "🛍️ Winner Plans the Weekend",
-  "🧹 Chore-Free Night",
-  "📸 Pick the Next Instagram Post",
-  "🎁 Surprise Gift Under $25",
+  "🧭 Choose the Next Adventure",
+  "🛌 Better Side of the Bed Tonight",
+  "☕ Coffee of Your Choice",
+  "🧹 One Free Chore Pass",
+  "🎮 Extra Hobby Time",
+  "🏆 Choose the Next Challenge",
+  "✨ Choose Your Reward",
 ];
 
 const LOSER_CONSEQUENCES = [
-  "🍽️ Dishes for a Week",
-  "🧺 All Laundry This Week",
+  "🍽️ Do All the Dishes Tonight",
+  "🍳 Cook Dinner Tonight",
+  "🧺 Fold All the Laundry",
+  "🧹 Vacuum the House",
+  "🚽 Clean the Bathroom",
+  "🗑️ Take Out the Trash",
   "🚗 Wash the Car",
-  "🍳 Cook Dinner Every Night",
-  "🧹 Deep Clean One Room",
-  "🛒 Solo Grocery Run",
-  "🗑️ Trash Duty for a Week",
-  "🚶 Morning Walk Every Day",
-  "🧼 Scrub the Bathrooms",
-  "💆 Foot Massage — No Complaints",
-  "🎤 Karaoke Solo in Public",
-  "📸 Post an Embarrassing Selfie",
+  "🛌 Take Over Bedtime Tonight",
+  "🥗 Meal Prep Tomorrow",
+  "☕ Buy Your Partner Coffee",
+  "🍰 Buy Dessert",
+  "🍔 Buy Lunch",
+  "💳 Pay for Date Night",
+  "🎩 Wear the Goofy Hat at Dinner",
+  "🥰 Compliment the Winner 10 Times",
+  "🏆 Winner Chooses the Consequence",
 ];
 
 const EDIT_REWARD_OPTIONS = WINNER_REWARDS;
@@ -872,6 +877,32 @@ export default function ChallengesScreen() {
   const verseChallenge = verseChallengeId
     ? [...pendingChallenges, ...activeChallenges, ...completedChallenges].find(c => c.id === verseChallengeId) ?? null
     : null;
+  // Tracks a self-initiated cancel so the "vanished from all lists" effect below
+  // can tell a silent cancel apart from a partner decline.
+  const iCancelledVerseRef = useRef(false);
+  const prevVerseChallengeRef = useRef<Challenge | null>(null);
+
+  // The verse screen renders from live shared state; a declined/cancelled/deleted
+  // challenge drops out of every list, so close the screen and — if the creator
+  // was waiting and the partner declined — tell them.
+  useEffect(() => {
+    if (!showVerseGame || !verseChallengeId) return;
+    if (verseChallenge) { prevVerseChallengeRef.current = verseChallenge; return; }
+    // Null while we've never yet seen this challenge = it's still loading in from
+    // Firestore, not gone — wait, don't tear the screen down.
+    const prev = prevVerseChallengeRef.current;
+    if (!prev || prev.id !== verseChallengeId) return;
+    // Previously-seen challenge dropped out of every list → declined/cancelled.
+    prevVerseChallengeRef.current = null;
+    setShowVerseGame(false);
+    setVerseChallengeId(null);
+    setVerseAutoStart(false);
+    if (iCancelledVerseRef.current) {
+      iCancelledVerseRef.current = false;      // I cancelled — close silently
+    } else if (prev.status === "pending" && prev.createdBy === myCode) {
+      Alert.alert("Challenge Declined", `${partnerName} declined the Verse Duel.`);
+    }
+  }, [verseChallenge, showVerseGame, verseChallengeId, myCode, partnerName]);
 
   // ── Chore Race mini-game state ─────────────────────────────────────────────────
   const [choreChallengeId, setChoreChallengeId] = useState<string | null>(null);
@@ -1150,10 +1181,12 @@ export default function ChallengesScreen() {
         ).catch(() => {});
       }
     }
-    // Immediately show "Today's Verse" to the creator — no waiting on the list.
+    // Open the Verse Duel screen for the creator. When paired it opens on the
+    // "Challenge Sent" waiting phase (verse hidden, no memorize button) until the
+    // partner accepts; solo play has no acceptance gate, so it's active at once.
     if (newId) {
       setVerseChallengeId(newId);
-      setVerseAutoStart(true);
+      setVerseAutoStart(false);
       setTimeout(() => setShowVerseGame(true), 350);
     }
   };
@@ -1377,6 +1410,10 @@ export default function ChallengesScreen() {
     const currentPendingIds = new Set(pendingChallenges.map(c => c.id));
     if (prevPendingIdsRef.current !== null) {
       for (const active of activeChallenges) {
+        // Verse Duel handles its own waiting + countdown inside its own screen,
+        // so it must NOT also trigger the shared confirmation-countdown modal
+        // (that would stack a second countdown over the Verse Duel screen).
+        if (active.gameType === "verse") continue;
         if (prevPendingIdsRef.current.has(active.id)) {
           setConfirmChallengeId(active.id);
           setShowConfirmation(true);
@@ -1491,6 +1528,15 @@ export default function ChallengesScreen() {
     const c = pendingChallenges.find(x => x.id === challengeId);
     await acceptChallenge(challengeId);
     setShowInvitation(false);
+
+    // Verse Duel runs its own synchronized countdown INSIDE its screen (not the
+    // shared confirmation modal), so drop the acceptor straight into it — the
+    // shared challengeStartsAt keeps their countdown in lockstep with the creator.
+    if (c?.gameType === "verse") {
+      setVerseAutoStart(false);
+      setVerseChallengeId(challengeId);
+      setTimeout(() => setShowVerseGame(true), 300);
+    }
 
     // Always switch to Active immediately — never leave user on an empty Pending screen
     setTab("active");
@@ -2494,6 +2540,20 @@ export default function ChallengesScreen() {
           onUpdatePhase={async (phase, reward, consequence, extras) => {
             await updateCelebrationPhase(celebrationChallenge.id, phase, reward, consequence, extras);
           }}
+          onReSpinReward={async () => {
+            // Same shuffle-bag odds as the first draw; retry a few times so the
+            // free re-spin never immediately lands on the exact same reward.
+            const current = celebrationChallenge.celebrationReward ?? celebrationChallenge.reward;
+            let next = await drawChallengeReward();
+            for (let i = 0; i < 4 && next === current; i++) next = await drawChallengeReward();
+            return next;
+          }}
+          onReSpinConsequence={async () => {
+            const current = celebrationChallenge.celebrationConsequence ?? celebrationChallenge.consequence;
+            let next = await drawChallengeConsequence();
+            for (let i = 0; i < 4 && next === current; i++) next = await drawChallengeConsequence();
+            return next;
+          }}
           onClose={closeCelebrationFlow}
         />
       )}
@@ -2585,6 +2645,13 @@ export default function ChallengesScreen() {
         partnerName={partnerName}
         autoStart={verseAutoStart}
         onClose={() => { setShowVerseGame(false); setVerseAutoStart(false); }}
+        onCancel={() => {
+          const id = verseChallenge?.id ?? verseChallengeId;
+          if (id) { iCancelledVerseRef.current = true; cancelChallenge(id); }
+          setShowVerseGame(false);
+          setVerseChallengeId(null);
+          setVerseAutoStart(false);
+        }}
         onSessionSubmitted={() => { recordActivity(); addXP("challenge-log"); }}
       />
 

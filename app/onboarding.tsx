@@ -812,6 +812,7 @@ export default function Onboarding() {
     if (step === 9)  return !dailyMinutes;
     if (step === 10) return !nameValid;
     if (step === 14) return focusAreas.length === 0;
+    if (step === 15) return favoriteActivities.length === 0;
     return false;
   };
 
@@ -1170,9 +1171,11 @@ export default function Onboarding() {
                 </View>
 
                 <Text style={[O.actProgressText, { color: favoriteActivities.length >= 5 ? colors.primary : colors.mutedForeground }]}>
-                  {favoriteActivities.length >= 5
-                    ? `${favoriteActivities.length} selected — nicely personal`
-                    : `${favoriteActivities.length} of 5 recommended`}
+                  {favoriteActivities.length === 0
+                    ? "Select at least one date preference to continue."
+                    : favoriteActivities.length >= 5
+                      ? `${favoriteActivities.length} selected — nicely personal`
+                      : `${favoriteActivities.length} selected`}
                 </Text>
 
                 <View style={O.actGrid}>
@@ -1201,10 +1204,6 @@ export default function Onboarding() {
                     );
                   })}
                 </View>
-
-                <Pressable onPress={goNext} hitSlop={8} style={O.actSkip}>
-                  <Text style={[O.actSkipText, { color: colors.mutedForeground }]}>Skip for now</Text>
-                </Pressable>
               </View>
             )}
 
@@ -1430,8 +1429,6 @@ const O = StyleSheet.create({
   actGrid:       { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   actChip:       { flexDirection: "row", alignItems: "center", justifyContent: "center", minWidth: "47%", flexGrow: 1, paddingVertical: 16, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1.5 },
   actChipText:   { fontSize: 15, fontWeight: "700" },
-  actSkip:       { alignSelf: "center", paddingVertical: 6, paddingHorizontal: 16 },
-  actSkipText:   { fontSize: 14, fontWeight: "600" },
   bottomBar:     { paddingHorizontal: 24, paddingTop: 12, backgroundColor: "transparent" },
 
   // Typography

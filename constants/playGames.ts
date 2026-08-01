@@ -58,7 +58,6 @@ const g = (
 export const PLAY_GAMES: Game[] = [
   // ── Conversation ──
   g("this-or-that",       "This or That",         "Quick-fire picks — see how many of your instincts match.", "Conversation", "swap-horizontal-outline", "Popular", "5 min", "Easy"),
-  g("never-have-i-ever",  "Never Have I Ever",    "Reveal what you've never done — and learn something new.", "Conversation", "hand-left-outline",   "New",     "5 min",  "Easy"),
   g("two-truths-a-lie",   "Two Truths and a Lie", "Spot the lie hidden between two truths.",           "Conversation", "shuffle-outline",           "3 min",   "3 min",  "Easy"),
   g("finish-sentence",    "Finish the Sentence",  "Complete each other's thoughts and compare.",       "Conversation", "chatbubble-ellipses-outline","5 min",  "5 min",  "Easy"),
   g("twenty-questions",   "20 Questions",         "Guess what they're thinking in twenty or less.",    "Conversation", "help-circle-outline",       "Popular", "10 min", "Medium"),

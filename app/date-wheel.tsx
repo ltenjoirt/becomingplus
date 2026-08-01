@@ -13,6 +13,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { useTheme } from "../context/ThemeContext";
 import { useUser } from "../context/UserContext";
+import { useDatePreferences } from "../context/DatePreferencesContext";
 import { useCalendar } from "../context/CalendarContext";
 import { useSavedDates, type SavedDate } from "../context/SavedDatesContext";
 import { usePlannedDates, type PlannedDate } from "../context/PlannedDatesContext";
@@ -29,6 +30,11 @@ import {
   getIdeasForCategory, getIdeasForMode, getIdeasForModes, getStrictMatchingIdeas, weightedPick,
   VIBE_FILTER_TAGS, BUDGET_TAGS,
 } from "../lib/dateIdeasDb";
+import {
+  PICKABLE_WHEEL_CATEGORIES, LANDABLE_CATEGORIES, LANDING_COLLAPSE,
+  combineCoupleCategories, deriveWheelCategoriesFromActivities,
+  poolCategoriesFor, categoryLabel,
+} from "../lib/dateCategoryPrefs";
 import {
   fireItineraryInBackground,
   cancelBackgroundItinerary,
@@ -608,7 +614,61 @@ export default function DateWheelScreen() {
   const router          = useRouter();
   const { colors, darkMode } = useTheme();
   const { user }        = useUser();
+  const { datePreferences, loading: prefsLoading, setMyWheelCategories } = useDatePreferences();
   const S = useMemo(() => makeStyles(colors, darkMode), [colors, darkMode]);
+
+  const myCode = user?.inviteCode ?? "";
+
+  // ── Couple date-category preferences (drives which wheel segments can land) ──
+  // Each partner's picks live under couples/{id}.datePreferences.wheelCategoriesByUser
+  // (keyed by invite code) and sync live to both devices. If my slot hasn't been
+  // seeded from onboarding yet, fall back to deriving it from my own
+  // favoriteActivities so a just-onboarded user never sees the "no prefs" gate.
+  const effectiveByUser = useMemo(() => {
+    const base: Record<string, string[]> = { ...(datePreferences.wheelCategoriesByUser ?? {}) };
+    if (myCode && (!base[myCode] || base[myCode].length === 0)) {
+      const derived = deriveWheelCategoriesFromActivities(user?.favoriteActivities ?? []);
+      if (derived.length > 0) base[myCode] = derived;
+    }
+    return base;
+  }, [datePreferences.wheelCategoriesByUser, myCode, user?.favoriteActivities]);
+
+  const preferredWeighted = useMemo(() => combineCoupleCategories(effectiveByUser), [effectiveByUser]);
+  const preferredCats     = useMemo(() => preferredWeighted.map(w => w.category), [preferredWeighted]);
+  const hasPrefs          = preferredCats.length > 0;
+  // My own current picks (for pre-filling the editor).
+  const myCats            = useMemo(
+    () => (effectiveByUser[myCode] ?? []) as WheelCategory[],
+    [effectiveByUser, myCode],
+  );
+  // Remember the last landed category so we don't land there twice in a row.
+  const lastLandedCatRef  = useRef<WheelCategory | null>(null);
+
+  // Category picker (shared by the one-time gate and the "edit" flow).
+  const [catPickerMode, setCatPickerMode] = useState<null | "gate" | "edit">(null);
+  const [catPickerSel,  setCatPickerSel]  = useState<string[]>([]);
+  const [savingCats,    setSavingCats]    = useState(false);
+  const openCatPicker = useCallback((mode: "gate" | "edit") => {
+    setCatPickerSel(mode === "edit" ? [...myCats] : []);
+    setCatPickerMode(mode);
+  }, [myCats]);
+  const toggleCatPick = (id: string) =>
+    setCatPickerSel(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  // Persist my picks (never touches my partner's slot). After the one-time gate
+  // we simply close — the live couple-doc snapshot flips `hasPrefs`, so the next
+  // Spin tap runs personalized. No partner selections are overwritten.
+  const onSaveCats = useCallback(async () => {
+    if (savingCats || catPickerSel.length === 0) return;
+    setSavingCats(true);
+    try {
+      await setMyWheelCategories(catPickerSel);
+      setCatPickerMode(null);
+    } catch {
+      Alert.alert("Couldn't save", "Please check your connection and try again.");
+    } finally {
+      setSavingCats(false);
+    }
+  }, [savingCats, catPickerSel, setMyWheelCategories]);
 
   const { width: screenWidth } = useWindowDimensions();
 
@@ -939,6 +999,11 @@ export default function DateWheelScreen() {
   const spin = useCallback(() => {
     if (isSpinning) return;
 
+    // One-time gate: an older account with no saved date preferences must pick
+    // at least one category before the wheel can spin. (Skipped while the couple
+    // doc is still loading so we never gate a user who actually has prefs.)
+    if (!hasPrefs && !prefsLoading) { openCatPicker("gate"); return; }
+
     // Close sheet if open
     if (showResultSheet) {
       setShowResultSheet(false);
@@ -956,8 +1021,60 @@ export default function DateWheelScreen() {
     setLandedSegment(null);
     cancelBackgroundItinerary();
 
-    const extraDeg  = 7 * 360 + Math.floor(Math.random() * 360);
-    const newTotal  = totalDeg.current + extraDeg;
+    // ── Bias where the wheel lands toward the couple's preferred categories ──
+    // The wheel prominently shows the segment it lands on, so we bias the LANDING
+    // (not just the idea) — keeping the visual honest while honoring preferences.
+    const landMoodTags: FilterTag[] = Array.from(new Set(
+      MOOD_OPTIONS.filter(m => activeMoods.includes(m.id)).flatMap(m => m.tags),
+    ));
+    const landBudgetTags = activeTags.filter(t => (BUDGET_TAGS as readonly string[]).includes(t));
+    const landConcreteModes = activeModes.filter(m => m !== "surprise") as DateMode[];
+    const landWantsAnything = activeModes.length === 0 || activeModes.includes("surprise");
+
+    // Does a landable category still have an idea that matches the ACTIVE filters?
+    // Active filters narrow the couple's preferences — never the other way around.
+    const catMatchesFilters = (cat: WheelCategory): boolean => {
+      if (cat === "faith" && !isFaith) return false;
+      let pool = DATE_IDEAS_DB.filter(i => i.category === cat);
+      if (!landWantsAnything) pool = pool.filter(i => getModeCategories(i).some(m => landConcreteModes.includes(m)));
+      if (landBudgetTags.length) pool = pool.filter(i => landBudgetTags.some(b => i.tags.includes(b)));
+      if (landMoodTags.length)   pool = pool.filter(i => landMoodTags.some(v => i.tags.includes(v)));
+      return pool.length > 0;
+    };
+
+    // Collapse the couple's preferred categories onto the 6 landable wheel
+    // segments, summing weights (a category BOTH partners picked lands more often).
+    const landWeight = new Map<WheelCategory, number>();
+    for (const { category, weight } of preferredWeighted) {
+      const seg = LANDING_COLLAPSE[category];
+      landWeight.set(seg, (landWeight.get(seg) ?? 0) + weight);
+    }
+    let eligible = [...landWeight.keys()].filter(catMatchesFilters);
+    // Filters emptied every preferred category → the user has narrowed past their
+    // prefs, so fall back to any landable category the filters still allow.
+    if (eligible.length === 0) eligible = LANDABLE_CATEGORIES.filter(catMatchesFilters);
+    if (eligible.length === 0) eligible = [...LANDABLE_CATEGORIES];
+    // Avoid repeating the same category twice in a row when there's a choice.
+    if (eligible.length > 1 && lastLandedCatRef.current && eligible.includes(lastLandedCatRef.current)) {
+      eligible = eligible.filter(c => c !== lastLandedCatRef.current);
+    }
+
+    // Weighted random pick among eligible categories (weight 1 for fallbacks).
+    const totalW = eligible.reduce((s, c) => s + (landWeight.get(c) ?? 1), 0);
+    let pickR = Math.random() * totalW;
+    let targetCat: WheelCategory = eligible[eligible.length - 1];
+    for (const c of eligible) { pickR -= (landWeight.get(c) ?? 1); if (pickR <= 0) { targetCat = c; break; } }
+
+    // Turn the chosen category into a real landing angle (a category can own more
+    // than one visual segment, e.g. Dinner + Coffee → food).
+    const segIdxs = VISUAL_SEGMENTS.map((s, i) => (s.category === targetCat ? i : -1)).filter(i => i >= 0);
+    const targetSegIdx = segIdxs.length ? segIdxs[Math.floor(Math.random() * segIdxs.length)] : Math.floor(Math.random() * N_SEGS);
+    const segAngle = 360 / N_SEGS;
+    const desiredDeg = targetSegIdx * segAngle + segAngle * (0.15 + Math.random() * 0.7);
+    const baseDeg    = ((totalDeg.current % 360) + 360) % 360;
+    const deltaDeg   = ((desiredDeg - baseDeg) % 360 + 360) % 360;
+    const extraDeg   = 7 * 360 + deltaDeg;
+    const newTotal   = totalDeg.current + extraDeg;
 
     // Smooth multi-phase spin: fast → slow → gentle settle
     Animated.sequence([
@@ -980,6 +1097,7 @@ export default function DateWheelScreen() {
       const segIdx     = Math.floor(degFromTop / (360 / N_SEGS)) % N_SEGS;
       const seg        = VISUAL_SEGMENTS[segIdx];
       setLandedSegment(seg);
+      lastLandedCatRef.current = seg.category;
 
       let idea: DateIdea;
 
@@ -994,10 +1112,15 @@ export default function DateWheelScreen() {
       const wantsAnything  = activeModes.length === 0 || activeModes.includes("surprise");
 
       if (wantsAnything) {
-        // Anything / Surprise — draw from the full DB filtered by landed segment
-        // category (preserves existing surprise-mode behaviour).
-        const pool = getIdeasForCategory(seg.category, effectiveTags, isFaith);
-        idea = templateToIdea(weightedPick(pool, history, vibeTags));
+        // Anything / Surprise — draw from the landed segment's category PLUS any
+        // preferred categories that collapse into it (so a couple's Outdoors /
+        // Faith / Romantic picks surface under their nearest landable segment).
+        const poolCats = poolCategoriesFor(seg.category, preferredCats);
+        const seen = new Set<string>();
+        let pool = poolCats.flatMap(c => getIdeasForCategory(c, effectiveTags, isFaith))
+          .filter(i => (seen.has(i.id) ? false : (seen.add(i.id), true)));
+        if (pool.length === 0) pool = getIdeasForCategory(seg.category, effectiveTags, isFaith);
+        idea = templateToIdea(weightedPick(pool, history, vibeTags, seg.category));
 
       } else {
         // One or more specific date types selected (no Anything) — try a real
@@ -1007,9 +1130,15 @@ export default function DateWheelScreen() {
         if (locationResult) {
           idea = locationResult;
         } else {
-          const pool = getIdeasForModes(concreteModes, effectiveTags, isFaith, {
+          let pool = getIdeasForModes(concreteModes, effectiveTags, isFaith, {
             nightOutWithLocation: coords != null,
           });
+          // Honor the couple's category preferences within the chosen mode — but
+          // only when doing so still leaves something to suggest.
+          if (preferredCats.length > 0) {
+            const narrowed = pool.filter(i => preferredCats.includes(i.category));
+            if (narrowed.length > 0) pool = narrowed;
+          }
           idea = templateToIdea(weightedPick(pool, history, vibeTags, seg.category));
           if (concreteModes.includes("night-out")) {
             idea = { ...idea, whyItFits: coords != null ? "Spots still loading — here's a curated idea." : "Enable location to see real nearby spots." };
@@ -1042,7 +1171,7 @@ export default function DateWheelScreen() {
 
       setIsSpinning(false);
     });
-  }, [isSpinning, showResultSheet, activeTags, activeMoods, isFaith, history, activeModes, coords, distanceMi, buildLocationIdea, recordShown, N_SEGS]);
+  }, [isSpinning, showResultSheet, activeTags, activeMoods, isFaith, history, activeModes, coords, distanceMi, buildLocationIdea, recordShown, N_SEGS, hasPrefs, prefsLoading, openCatPicker, preferredWeighted, preferredCats]);
 
   // ── Repeat a completed/favorite date — re-spin right here on the hub ────────
   const handleRepeat = useCallback(() => { spin(); }, [spin]);
@@ -1699,6 +1828,22 @@ export default function DateWheelScreen() {
             {/* Only this content scrolls — handle, header, and Apply below all stay fixed */}
             <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ gap: 26, paddingBottom: 8 }}>
 
+              {/* YOUR DATE PREFERENCES — the couple's saved categories that bias
+                  which segments the wheel can land on. Editable right here. */}
+              <View style={S.prefsGroup}>
+                <Text style={[S.prefsLabel, { marginBottom: 10 }]}>Your Date Preferences</Text>
+                <Pressable
+                  style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.card, borderRadius: 14, borderWidth: 1, borderColor: colors.border + "50", paddingHorizontal: 14, paddingVertical: 12 }}
+                  onPress={() => { setShowPrefs(false); openCatPicker("edit"); }}
+                >
+                  <Ionicons name="sparkles-outline" size={16} color={colors.primary} />
+                  <Text style={{ flex: 1, fontSize: 13, color: myCats.length ? colors.foreground : colors.mutedForeground, lineHeight: 18 }} numberOfLines={2}>
+                    {myCats.length ? myCats.map(categoryLabel).join(" · ") : "Pick the kinds of dates you enjoy"}
+                  </Text>
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: colors.primary }}>Edit</Text>
+                </Pressable>
+              </View>
+
               {/* LOCATION */}
               <View style={S.prefsGroup}>
                 <Text style={[S.prefsLabel, { marginBottom: 10 }]}>Location</Text>
@@ -1810,6 +1955,65 @@ export default function DateWheelScreen() {
             <Pressable style={{ borderRadius: 16, overflow: "hidden", marginTop: 18, marginBottom: insets.bottom + 18 }} onPress={applyFilters}>
               <LinearGradient colors={["#F0427A", "#8B5CF6"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ paddingVertical: 16, alignItems: "center" }}>
                 <Text style={{ fontSize: 16, fontWeight: "800", color: "#fff" }}>Apply</Text>
+              </LinearGradient>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* ── Date-preferences category picker (one-time gate + edit) ────────────── */}
+      <Modal visible={catPickerMode !== null} animationType="slide" transparent>
+        <Pressable
+          style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.4)" }}
+          onPress={() => { if (catPickerMode === "edit") setCatPickerMode(null); }}
+        >
+          <Pressable style={S.prefsSheet} onPress={e => e.stopPropagation()}>
+            <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border, alignSelf: "center", marginBottom: 16 }} />
+
+            <Text style={{ fontSize: 22, fontWeight: "900", color: colors.foreground }}>
+              {catPickerMode === "gate" ? "What kinds of dates do you enjoy?" : "Your Date Preferences"}
+            </Text>
+            <Text style={{ fontSize: 14, color: colors.mutedForeground, marginTop: 6, lineHeight: 20 }}>
+              {catPickerMode === "gate"
+                ? "Pick a few so the wheel suggests dates you'll actually love. You can change these anytime."
+                : "The wheel prioritizes these categories. Pick at least one."}
+            </Text>
+
+            <ScrollView showsVerticalScrollIndicator={false} style={{ flexGrow: 0, marginTop: 18 }} contentContainerStyle={{ paddingBottom: 4 }}>
+              <View style={S.prefsChipRow}>
+                {PICKABLE_WHEEL_CATEGORIES.map(cat => {
+                  const on = catPickerSel.includes(cat.id);
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      style={[S.prefsChip, on && { borderColor: colors.primary, backgroundColor: colors.primary + "12" }]}
+                      onPress={() => toggleCatPick(cat.id)}
+                    >
+                      <Ionicons name={cat.icon as any} size={14} color={on ? colors.primary : colors.mutedForeground} />
+                      <Text style={[S.prefsChipText, on && { color: colors.primary, fontWeight: "700" }]}>{cat.label}</Text>
+                      {on && <Ionicons name="checkmark-circle" size={14} color={colors.primary} />}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            {catPickerSel.length === 0 && (
+              <Text style={{ fontSize: 13, fontWeight: "600", color: colors.mutedForeground, marginTop: 14 }}>
+                Select at least one date preference to continue.
+              </Text>
+            )}
+
+            <Pressable
+              style={{ borderRadius: 16, overflow: "hidden", marginTop: 16, marginBottom: insets.bottom + 18, opacity: catPickerSel.length === 0 || savingCats ? 0.5 : 1 }}
+              onPress={onSaveCats}
+              disabled={catPickerSel.length === 0 || savingCats}
+            >
+              <LinearGradient colors={["#F0427A", "#8B5CF6"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ paddingVertical: 16, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8 }}>
+                {savingCats && <ActivityIndicator size="small" color="#fff" />}
+                <Text style={{ fontSize: 16, fontWeight: "800", color: "#fff" }}>
+                  {catPickerMode === "gate" ? "Save & Continue" : "Save"}
+                </Text>
               </LinearGradient>
             </Pressable>
           </Pressable>

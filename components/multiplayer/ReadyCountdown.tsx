@@ -9,8 +9,8 @@ import { useTheme } from "../../context/ThemeContext";
 // starts when both are still connected. Reusable by any multiplayer lobby.
 // ──────────────────────────────────────────────────────────────────────────────
 
-export function ReadyCountdown({ active, seconds = 3, accent, onComplete }: {
-  active: boolean; seconds?: number; accent: string; onComplete: () => void;
+export function ReadyCountdown({ active, seconds = 3, accent, onComplete, goLabel = "Go!" }: {
+  active: boolean; seconds?: number; accent: string; onComplete: () => void; goLabel?: string;
 }) {
   const { colors } = useTheme();
   const [n, setN] = useState(seconds);
@@ -49,7 +49,7 @@ export function ReadyCountdown({ active, seconds = 3, accent, onComplete }: {
     <View style={S.wrap} accessibilityRole="timer" accessibilityLabel={`Starting in ${n}`}>
       <Text style={[S.label, { color: colors.mutedForeground }]}>Starting in</Text>
       <Animated.View style={[S.ring, { borderColor: accent, opacity, transform: [{ scale }] }]}>
-        <Text style={[S.num, { color: accent }]}>{n > 0 ? n : "Go!"}</Text>
+        <Text style={[S.num, { color: accent }]}>{n > 0 ? n : goLabel}</Text>
       </Animated.View>
     </View>
   );

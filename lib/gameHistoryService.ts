@@ -7,7 +7,6 @@ import { db } from "./firebase";
 export type PlayTogetherGameType =
   | "would_you_rather"
   | "this_or_that"
-  | "never_have_i_ever"
   | "most_likely"
   | "truth_or_dare"
   | "finish_sentence"

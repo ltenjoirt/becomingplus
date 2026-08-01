@@ -37,6 +37,11 @@ export type CelebrationExtras = {
   luckyMomentTriggered?: boolean;
   luckyMomentRarity?: LuckyMomentRarity;
   doubleOrNothingResult?: string;
+  // One-time free re-spin tracking (see components/OutcomeFlow.tsx). Set true the
+  // moment the winner/loser spends their single re-spin on that outcome, so it
+  // stays consumed across app restarts, reconnects, and on the partner's device.
+  rewardReSpun?: boolean;
+  consequenceReSpun?: boolean;
 };
 
 export type TriviaDifficulty = "easy" | "medium" | "hard";
@@ -110,6 +115,11 @@ export type Challenge = {
   acceptedBy?:        string[];    // inviteCodes of both partners who accepted
   acceptedReady?:     Record<string, boolean>; // inviteCode → true when user taps "Start Challenge"
   startAnimationAt?:  number;      // epoch ms — both phones start countdown at the same time
+  // epoch ms — the ONE shared moment the challenge truly begins (Verse Duel:
+  // when the verse is revealed and the memorize race starts). Written once, on
+  // acceptance, and read identically by both devices so neither relies on its
+  // own clock to decide when the challenge started. See VerseDuelGameScreen.
+  challengeStartsAt?: number;
   growCelebAckedBy?:  string[];    // inviteCodes of partners who dismissed the GT celebration
   winnersChoice?:     string;
   lastLogP1?:         string;
@@ -123,10 +133,13 @@ export type Challenge = {
   luckyMomentTriggered?:  boolean;
   luckyMomentRarity?:     LuckyMomentRarity;
   doubleOrNothingResult?: string;
+  // One-time free re-spin — consumed flags, persisted + synced to both partners.
+  rewardReSpun?:          boolean;
+  consequenceReSpun?:     boolean;
   // Bible Trivia mini-game — see components/TriviaGameScreen.tsx
   // Verse Duel mini-game — see components/VerseDuelGameScreen.tsx
   // Chore Race mini-game — see components/ChoreRaceGameScreen.tsx
-  // (Would You Rather / This or That / Never Have I Ever / Most Likely To /
+  // (Would You Rather / This or That / Most Likely To /
   // Truth or Dare are NOT challenges — they're instant, ephemeral sessions;
   // see context/GameSessionContext.tsx.)
   gameType?:           "trivia" | "verse" | "chore";
@@ -535,7 +548,12 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
   // first wins. No accuracy grading for beta (see VerseSessionResult).
   const submitVerseSession = async (id: string, playerCode: string, session: VerseSessionResult) => {
     const challenge = challenges.find(c => c.id === id);
+    // Reject any completion before the challenge is officially active AND its
+    // shared start time has been reached — this is the server-of-record guard
+    // behind the UI, so a stale/delayed screen can never submit an early win.
     if (!challenge || challenge.status !== "active") return;
+    if (challenge.challengeStartsAt && Date.now() < challenge.challengeStartsAt) return;
+    if (challenge.verseSessions?.[playerCode]) return;   // never overwrite an existing result
     const isP1 = playerCode === challenge.createdBy;
     const field = isP1 ? "p1Progress" : "p2Progress";
     const sessions = { ...(challenge.verseSessions ?? {}), [playerCode]: session };
@@ -733,13 +751,18 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
     const newAcceptedBy = [...(challenge.acceptedBy ?? []), user.inviteCode];
     const updates: any = { acceptedBy: newAcceptedBy };
     if (newAcceptedBy.length >= 2) {
+      const startAnim = Date.now() + 1800;
       updates.status           = "active";
       updates.acceptedAt       = new Date().toISOString();
       updates.startedAt        = new Date().toISOString();
       // Both phones use this timestamp to start the countdown at the same moment.
       // 1800ms buffer gives both devices time to receive the Firestore update and
       // run their entrance animation before the countdown begins.
-      updates.startAnimationAt = Date.now() + 1800;
+      updates.startAnimationAt = startAnim;
+      // The single shared "challenge truly begins" instant — after the countdown.
+      // Verse Duel reveals the verse and starts the memorize race exactly here,
+      // identically on both devices, and rejects any completion before it.
+      updates.challengeStartsAt = startAnim + 1800;
     }
     await updateDoc(doc(db, "challenges", id), updates).catch(() => {});
   };
@@ -827,6 +850,8 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
     if (extras?.luckyMomentTriggered !== undefined) updates.luckyMomentTriggered = extras.luckyMomentTriggered;
     if (extras?.luckyMomentRarity   !== undefined) updates.luckyMomentRarity    = extras.luckyMomentRarity;
     if (extras?.doubleOrNothingResult !== undefined) updates.doubleOrNothingResult = extras.doubleOrNothingResult;
+    if (extras?.rewardReSpun        !== undefined) updates.rewardReSpun        = extras.rewardReSpun;
+    if (extras?.consequenceReSpun   !== undefined) updates.consequenceReSpun   = extras.consequenceReSpun;
     await updateDoc(doc(db, "challenges", id), updates as any).catch(() => {});
   };
 

@@ -8,7 +8,6 @@ import { useGameSession, useGameSessionActions, PlayGameType } from "../context/
 import { PLAY_GAME_META } from "../lib/playTogetherGames";
 import { WouldYouRatherGameScreen } from "../components/WouldYouRatherGameScreen";
 import { ThisOrThatGameScreen } from "../components/ThisOrThatGameScreen";
-import { NeverHaveIEverGameScreen } from "../components/NeverHaveIEverGameScreen";
 import { MostLikelyToGameScreen } from "../components/MostLikelyToGameScreen";
 import { TruthOrDareGameScreen } from "../components/TruthOrDareGameScreen";
 import { FinishTheSentenceGameScreen } from "../components/FinishTheSentenceGameScreen";
@@ -79,6 +78,29 @@ export default function PlayGameSessionScreen() {
     );
   }
 
+  // The partner tapped "Start Over" — this session was discarded for both of us.
+  // Don't leave the other player stuck inside it: tell them, and hop to the new
+  // game in one tap. (The old session is terminal, so it never reopens.)
+  if (session.abandoned) {
+    return (
+      <View style={[S.root, { backgroundColor: colors.background, alignItems: "center", justifyContent: "center", padding: 28, gap: 14 }]}>
+        <Ionicons name="sparkles" size={44} color={colors.primary ?? "#EC4899"} />
+        <Text style={{ fontSize: 18, fontWeight: "900", color: colors.foreground, textAlign: "center" }}>Your partner started a new game.</Text>
+        <Text style={{ fontSize: 14, fontWeight: "500", color: colors.mutedForeground, textAlign: "center", lineHeight: 20 }}>This {session.title} game has ended. Jump into the fresh one together.</Text>
+        {session.replacedBy ? (
+          <Pressable onPress={() => router.replace({ pathname: "/play-game-session", params: { sessionId: session.replacedBy } } as any)} accessibilityRole="button" accessibilityLabel="Join the new game" style={{ marginTop: 6 }}>
+            <View style={{ paddingVertical: 13, paddingHorizontal: 28, borderRadius: 16, backgroundColor: colors.primary ?? "#EC4899" }}>
+              <Text style={{ fontSize: 15, fontWeight: "800", color: "#fff" }}>Join New Game</Text>
+            </View>
+          </Pressable>
+        ) : null}
+        <Pressable onPress={() => router.replace("/play-together" as any)} accessibilityRole="button" accessibilityLabel="Back to Play Together" style={{ paddingVertical: 10, paddingHorizontal: 24 }}>
+          <Text style={{ fontSize: 14, fontWeight: "700", color: colors.mutedForeground }}>Back to Games</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   const commonProps = {
     visible: true,
     session,
@@ -91,8 +113,6 @@ export default function PlayGameSessionScreen() {
       return <WouldYouRatherGameScreen {...commonProps} onPlayAgain={() => handlePlayAgain("would_you_rather")} />;
     case "this_or_that":
       return <ThisOrThatGameScreen {...commonProps} onPlayAgain={() => handlePlayAgain("this_or_that")} />;
-    case "never_have_i_ever":
-      return <NeverHaveIEverGameScreen {...commonProps} onPlayAgain={() => handlePlayAgain("never_have_i_ever")} />;
     case "most_likely":
       return <MostLikelyToGameScreen {...commonProps} onPlayAgain={() => handlePlayAgain("most_likely")} />;
     case "truth_or_dare":

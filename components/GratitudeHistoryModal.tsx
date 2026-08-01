@@ -1,26 +1,32 @@
 import React, { useMemo } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { FullThemeColors } from "../context/ThemeContext";
 import { Challenge } from "../context/ChallengesContext";
 
-interface Props {
-  visible:     boolean;
+// "Previous Entries" — a simple read-only journal history. The list is factored
+// out (GratitudeHistoryList) so it can render inline under the Gratitude
+// Journey screen's segmented control OR inside the legacy full-screen modal.
+
+interface ListProps {
   colors:      FullThemeColors;
   challenge:   Challenge;
   isP1:        boolean;
   partnerName: string;
   hasPartner:  boolean;
-  onClose:     () => void;
+  // Which day counts as "today" (excluded from history). Defaults to the ISO
+  // UTC date to preserve the original modal behavior; the Gratitude Journey
+  // screen passes its own day key so history matches what the Today tab shows.
+  todayKey?:   string;
+  contentContainerStyle?: ViewStyle;
 }
 
-// "Previous Entries" — a simple read-only journal history, kept out of the
-// main screen entirely so today's entry stays the only focus there.
-export function GratitudeHistoryModal({ visible, colors, challenge, isP1, partnerName, hasPartner, onClose }: Props) {
-  const insets = useSafeAreaInsets();
+export function GratitudeHistoryList({
+  colors, challenge, isP1, partnerName, hasPartner, todayKey, contentContainerStyle,
+}: ListProps) {
   const S = makeStyles(colors);
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayKey ?? new Date().toISOString().split("T")[0];
 
   const entries = useMemo(() => {
     return Object.entries(challenge.gratitudeEntries ?? {})
@@ -29,35 +35,54 @@ export function GratitudeHistoryModal({ visible, colors, challenge, isP1, partne
   }, [challenge.gratitudeEntries, today, hasPartner, isP1]);
 
   return (
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={[{ padding: 20, gap: 14 }, contentContainerStyle]}
+      showsVerticalScrollIndicator={false}
+    >
+      {entries.length === 0 ? (
+        <View style={{ alignItems: "center", gap: 8, paddingVertical: 40 }}>
+          <Ionicons name="sunny-outline" size={28} color={colors.mutedForeground} />
+          <Text style={{ fontSize: 13.5, color: colors.mutedForeground, textAlign: "center" }}>Your past entries will show up here.</Text>
+        </View>
+      ) : entries.map(([date, e]) => (
+        <View key={date} style={[S.dayCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
+          <Text style={[S.dayLabel, { color: colors.mutedForeground }]}>{date}</Text>
+          <Text style={[S.entryText, { color: colors.foreground }]}>{isP1 ? e.p1 : e.p2}</Text>
+          {hasPartner && (
+            <>
+              <View style={[S.divider, { backgroundColor: colors.border + "30" }]} />
+              <Text style={[S.entryLabel, { color: colors.mutedForeground }]}>{partnerName}</Text>
+              <Text style={[S.entryText, { color: colors.mutedForeground }]}>{isP1 ? e.p2 : e.p1}</Text>
+            </>
+          )}
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+interface Props extends ListProps {
+  visible: boolean;
+  onClose: () => void;
+}
+
+// Legacy full-screen modal wrapper — kept for backward compatibility; the
+// Gratitude Journey screen now renders GratitudeHistoryList inline instead.
+export function GratitudeHistoryModal({ visible, onClose, ...list }: Props) {
+  const insets = useSafeAreaInsets();
+  const S = makeStyles(list.colors);
+
+  return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} presentationStyle="pageSheet">
-      <View style={[S.root, { backgroundColor: colors.background, paddingTop: insets.top + 8 }]}>
+      <View style={[S.root, { backgroundColor: list.colors.background, paddingTop: insets.top + 8 }]}>
         <View style={S.nav}>
-          <Text style={[S.title, { color: colors.foreground }]}>Previous Entries</Text>
+          <Text style={[S.title, { color: list.colors.foreground }]}>Previous Entries</Text>
           <Pressable onPress={onClose} hitSlop={16} style={S.navBtn}>
-            <Ionicons name="close" size={22} color={colors.foreground} />
+            <Ionicons name="close" size={22} color={list.colors.foreground} />
           </Pressable>
         </View>
-
-        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 30, gap: 14 }} showsVerticalScrollIndicator={false}>
-          {entries.length === 0 ? (
-            <View style={{ alignItems: "center", gap: 8, paddingVertical: 40 }}>
-              <Ionicons name="sunny-outline" size={28} color={colors.mutedForeground} />
-              <Text style={{ fontSize: 13.5, color: colors.mutedForeground, textAlign: "center" }}>Your past entries will show up here.</Text>
-            </View>
-          ) : entries.map(([date, e]) => (
-            <View key={date} style={[S.dayCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
-              <Text style={[S.dayLabel, { color: colors.mutedForeground }]}>{date}</Text>
-              <Text style={[S.entryText, { color: colors.foreground }]}>{isP1 ? e.p1 : e.p2}</Text>
-              {hasPartner && (
-                <>
-                  <View style={[S.divider, { backgroundColor: colors.border + "30" }]} />
-                  <Text style={[S.entryLabel, { color: colors.mutedForeground }]}>{partnerName}</Text>
-                  <Text style={[S.entryText, { color: colors.mutedForeground }]}>{isP1 ? e.p2 : e.p1}</Text>
-                </>
-              )}
-            </View>
-          ))}
-        </ScrollView>
+        <GratitudeHistoryList {...list} contentContainerStyle={{ paddingBottom: insets.bottom + 30 }} />
       </View>
     </Modal>
   );
