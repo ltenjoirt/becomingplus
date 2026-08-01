@@ -13,7 +13,6 @@ import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { ThemeColors } from "../../constants/Themes";
 import { FullThemeColors } from "../../context/ThemeContext";
-import { ENABLE_COMPANIONS } from "../../constants/BetaFlags";
 import { HomeLayout } from "../../constants/homeLayout";
 import { HomeHero } from "../../components/HomeHero";
 import { selectHero, type HeroContext } from "../../lib/homeHero";
@@ -53,9 +52,6 @@ import { parseRelationshipDate } from "../../components/TimeTogether";
 import { CalendarPickerModal } from "../../components/CalendarPickerModal";
 import { useRelationshipSnapshot } from "../../context/RelationshipSnapshotContext";
 import { useDevotional } from "../../context/DevotionalContext";
-import { useCompanion } from "../../context/CompanionContext";
-import { FloatingCompanion, RelationshipCompanion } from "../../components/RelationshipCompanion";
-import { HatchingCeremony } from "../../components/HatchingCeremony";
 import { useNotifications } from "../../context/NotificationsContext";
 import { useFitness } from "../../context/FitnessContext";
 import { useUsScore, getTier } from "../../context/UsScoreContext";
@@ -1518,7 +1514,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   const { notes: partnerNotes, hasUnread: notesUnread, sending: notesSending, sendNote, markRead: markNotesRead } = usePartnerNotes();
   const { snapshot: relSnapshot } = useRelationshipSnapshot();
   const { devotional, myProgress: devotMyProg, partnerProgress: devotPartnerProg, bothComplete: devotBothComplete, myComplete: devotMyComplete } = useDevotional();
-  const { mode: companionMode, level: compLevel, mood: compMood, currentAccessory: compAccessory, addXP, lastGain, clearLastGain, species: compSpecies, evolutionStage: compEvolutionStage, hatched: compHatched, ceremonyPhase: compCeremonyPhase, journeyStarted: compJourneyStarted, companionName: compName, shouldShowHatching, companionColor: compColor } = useCompanion();
   const {
     todayWorkout: fitnessTodayWorkout, completedDates: fitnessCompleted,
     bothDoneToday: fitnessBothDone, partnerTodayDone: fitnessPartnerDone,
@@ -2165,22 +2160,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   const [showNotesModal, setShowNotesModal] = useState(false);
   const [noteReplyText, setNoteReplyText] = useState("");
 
-  // ── Companion reactions ──────────────────────────────────────────────────────
-
-  // Map XP source → companion reaction
-  const SOURCE_REACTION: Partial<Record<string, import("../components/RelationshipCompanion").CompanionReaction>> = {
-    "check-in":            "check-in",
-    "devotional-section":  "devotional",
-    "devotional-complete": "devotional",
-    "challenge-log":       "challenge-log",
-    "challenge-win":       "challenge-win",
-    "date-night":          "date-night",
-    "goal-progress":       "goal-complete",
-    "streak-milestone":    "milestone",
-    "workout-complete":    "challenge-win",
-    "workout-couple":      "both-check-in",
-  };
-
   const { unreadCount }   = useNotifications();
   const bellAnim          = React.useRef(new Animated.Value(0)).current;
   const prevUnreadRef     = React.useRef(unreadCount);
@@ -2200,106 +2179,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
 
   const bellRot = bellAnim.interpolate({ inputRange: [-1, 1], outputRange: ["-18deg", "18deg"] });
 
-  // Oscar speech bubbles — rotate every 20-40 s
-  const OSCAR_MESSAGES = compName && compName !== "Us" ? [
-    `${compName} is excited for today's check-in! 🐾`,
-    `${compName} is cheering you both on! 💕`,
-    `${compName} found a seashell today! 🐚`,
-    `Let's keep our streak alive! 🔥`,
-    `You two are doing amazing. 🌟`,
-    `Every day together matters. ❤️`,
-    `${compName} wants to see you check in! 😊`,
-    `You're building something beautiful. ✨`,
-  ] : [
-    "I'm excited for today's check-in! 🐾",
-    "I'm cheering you two on! 💕",
-    "I found a seashell today! 🐚",
-    "Let's keep our streak alive! 🔥",
-    "You two are doing amazing! 🌟",
-    "Every day together matters. ❤️",
-    "One conversation closer to forever. ✨",
-    "You're building something beautiful. 💫",
-  ];
-  const [oscarMsgIdx, setOscarMsgIdx] = React.useState(() => Math.floor(Math.random() * 8));
-  React.useEffect(() => {
-    const t = setInterval(() => {
-      setOscarMsgIdx(i => (i + 1) % OSCAR_MESSAGES.length);
-    }, 25000 + Math.random() * 15000);
-    return () => clearInterval(t);
-  }, []);
-
-  type CompanionReactionT = import("../components/RelationshipCompanion").CompanionReaction;
-  const [autoReaction, setAutoReaction]       = React.useState<CompanionReactionT | undefined>(undefined);
-  const [greetReaction, setGreetReaction]     = React.useState<CompanionReactionT | undefined>(undefined);
-  const lastGainKeyRef    = React.useRef<string | undefined>(undefined);
-  const journeyStartedRef = React.useRef(compJourneyStarted);
-  const prevCompLevelRef  = React.useRef(compLevel);
-  const prevOrbStateRef2  = React.useRef<string>("none");
-
-  // Auto-react when XP is earned (level-up takes priority over the source-specific reaction)
-  React.useEffect(() => {
-    if (!lastGain) return;
-    const key = `${lastGain.source}-${lastGain.amount}-${Date.now()}`;
-    if (lastGainKeyRef.current === key) return;
-    lastGainKeyRef.current = key;
-    if (lastGain.leveled) {
-      setAutoReaction("level-up");
-      const t = setTimeout(() => setAutoReaction(undefined), 4200);
-      return () => clearTimeout(t);
-    }
-    const r = SOURCE_REACTION[lastGain.source as string] as CompanionReactionT | undefined;
-    if (!r) return;
-    setAutoReaction(r);
-    const t = setTimeout(() => setAutoReaction(undefined), 4000);
-    return () => clearTimeout(t);
-  }, [lastGain]);
-
-  // Fallback level-up detection (covers level changes not carried via lastGain.leveled)
-  React.useEffect(() => {
-    if (prevCompLevelRef.current !== 0 && compLevel > prevCompLevelRef.current) {
-      setAutoReaction("level-up");
-      const t = setTimeout(() => setAutoReaction(undefined), 4200);
-      prevCompLevelRef.current = compLevel;
-      return () => clearTimeout(t);
-    }
-    prevCompLevelRef.current = compLevel;
-  }, [compLevel]);
-
-  // When both partners complete the check-in, Oscar celebrates
-  React.useEffect(() => {
-    if (prevOrbStateRef2.current !== "both" && orbState === "both") {
-      setAutoReaction("both-check-in");
-      const t = setTimeout(() => setAutoReaction(undefined), 4200);
-      prevOrbStateRef2.current = orbState;
-      return () => clearTimeout(t);
-    }
-    prevOrbStateRef2.current = orbState;
-  }, [orbState]);
-
-  // Fitness couple XP — fires once when both complete today's workout
-  const prevFitnessBothRef = React.useRef(false);
-  React.useEffect(() => {
-    if (!prevFitnessBothRef.current && fitnessBothDone) {
-      addXP("workout-couple");
-      setAutoReaction("both-check-in");
-    }
-    prevFitnessBothRef.current = fitnessBothDone;
-  }, [fitnessBothDone]);
-
-  // Post-journey greeting on first appearance
-  React.useEffect(() => {
-    if (!journeyStartedRef.current && compJourneyStarted && compHatched) {
-      const t = setTimeout(() => { setGreetReaction("milestone"); }, 800);
-      journeyStartedRef.current = true;
-      return () => clearTimeout(t);
-    }
-    journeyStartedRef.current = compJourneyStarted;
-  }, [compJourneyStarted, compHatched]);
-
-  const activeCompanionReaction = greetReaction ?? autoReaction;
-
-  // Scroll-aware dimming
-  const [companionDimmed, setCompanionDimmed] = React.useState(false);
   const notesScrollRef = React.useRef<ScrollView>(null);
 
   const openNotesModal = () => {
@@ -2351,8 +2230,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
         style={{ flex: 1, backgroundColor: "transparent" }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: insets.bottom + HomeLayout.scrollBottom }}
-        onScroll={(e) => setCompanionDimmed(e.nativeEvent.contentOffset.y > 80)}
-        scrollEventThrottle={80}
       >
         {/* ── Header: notification bell only — minimal, premium ── */}
         <Animated.View style={[S.header, { paddingTop: insets.top + 10 }, slideIn(0)]}>
@@ -2525,56 +2402,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
             </Animated.View>
           )}
 
-          {/* ── Oscar: integrated companion card — hidden in beta ── */}
-          {ENABLE_COMPANIONS && companionMode === "companion" && compHatched && (
-            <View style={{
-              backgroundColor: colors.card, borderRadius: 24,
-              borderWidth: 1, borderColor: colors.border + "40",
-              shadowColor: "#000", shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.06, shadowRadius: 14, elevation: 4,
-              alignItems: "center", paddingVertical: 16, paddingHorizontal: 12, marginBottom: 12,
-            }}>
-              {/* Speech bubble */}
-              <View style={{
-                backgroundColor: colors.background, borderRadius: 14,
-                borderWidth: 1, borderColor: colors.border + "60",
-                paddingHorizontal: 14, paddingVertical: 8, marginBottom: 8, maxWidth: "88%",
-                shadowColor: "#000", shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.04, shadowRadius: 6, elevation: 2,
-              }}>
-                <Text style={{ fontSize: 12.5, color: colors.foreground + "CC", textAlign: "center", lineHeight: 19, fontWeight: "500" }}>
-                  {OSCAR_MESSAGES[oscarMsgIdx % OSCAR_MESSAGES.length]}
-                </Text>
-              </View>
-              {/* Speech bubble tail */}
-              <View style={{
-                width: 0, height: 0, marginTop: -1, marginBottom: 4,
-                borderLeftWidth: 7, borderRightWidth: 7, borderTopWidth: 7,
-                borderLeftColor: "transparent", borderRightColor: "transparent",
-                borderTopColor: colors.border + "60",
-              }} />
-              {/* Companion */}
-              <RelationshipCompanion
-                size="medium"
-                level={compLevel}
-                mood={compMood}
-                accessory={compAccessory}
-                species={compSpecies}
-                evolutionStage={compEvolutionStage}
-                reaction={activeCompanionReaction}
-                companionColor={compColor}
-                onPress={() => {
-                  clearLastGain();
-                  setGreetReaction(undefined);
-                  router.push("/companion" as any);
-                }}
-              />
-              <Text style={{ fontSize: 10, color: colors.mutedForeground + "80", marginTop: 4, fontWeight: "600" }}>
-                Tap to visit {compName && compName !== "Us" ? compName : "your companion"}
-              </Text>
-            </View>
-          )}
-
           <Animated.View style={slideIn(4)}>
 
           {/* ── Upcoming Date / Calendar Event ── */}
@@ -2615,7 +2442,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
         <SoloCheckInModal
           visible={showCheckInModal}
           onClose={() => setShowCheckInModal(false)}
-          onSubmit={(mood, focus) => { Vibration.vibrate([0, 30, 60, 30]); submitSoloCheckIn(mood, focus); addXP("check-in"); addScoreEvent("check_in"); setShowCheckInModal(false); }}
+          onSubmit={(mood, focus) => { Vibration.vibrate([0, 30, 60, 30]); submitSoloCheckIn(mood, focus); addScoreEvent("check_in"); setShowCheckInModal(false); }}
           submitting={checkInSubmitting}
           colors={colors}
           S={S}
@@ -2630,7 +2457,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
               mood === "great" || mood === "good" ? "connected" :
               mood === "okay" ? "neutral" : "distant";
             submitCoupleCheckIn(mood, connection, "neutral", dailyQ, wantsSupport);
-            addXP("check-in");
             addScoreEvent("check_in");
             setShowCheckInModal(false);
           }}
@@ -2977,21 +2803,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       </Modal>
 
       {/* Oscar is now integrated inline in the scroll content above — no floating overlay */}
-
-      {/* ── Hatching Ceremony — hidden in beta (companion XP still accumulates) ── */}
-      {ENABLE_COMPANIONS && (
-        <HatchingCeremony
-          visible={
-            mode === "paired" &&
-            companionMode === "companion" &&
-            !!compSpecies &&
-            (
-              (!compHatched && compCeremonyPhase !== null) ||
-              shouldShowHatching
-            )
-          }
-        />
-      )}
     </View>
   );
 }

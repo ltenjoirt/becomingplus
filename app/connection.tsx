@@ -13,7 +13,6 @@ import {
   useConnection, CATEGORY_LABELS, CATEGORY_COLORS,
 } from "../context/ConnectionContext";
 import { useUser } from "../context/UserContext";
-import { useCompanion } from "../context/CompanionContext";
 import { useStreak } from "../context/StreakContext";
 
 const REACTIONS = ["❤️", "😂", "🥹", "👏"] as const;
@@ -304,15 +303,13 @@ function RevealScreen({ colors }: { colors: ThemeColors }) {
 export default function ConnectionScreen() {
   const { colors } = useTheme();
   const { status, todayQuestion, loaded, mySubmitted, revealed } = useConnection();
-  const { addXP } = useCompanion();
   const { recordActivity } = useStreak();
   const awardedRef = useRef(false);
 
-  // Award XP and record streak on first reveal (once per session)
+  // Record streak on first reveal (once per session)
   React.useEffect(() => {
     if (revealed && !awardedRef.current) {
       awardedRef.current = true;
-      addXP("connection-complete");
       recordActivity().catch(() => {});
     }
   }, [revealed]);

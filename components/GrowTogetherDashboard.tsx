@@ -31,11 +31,6 @@ const CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 const MILESTONES = [25, 50, 75, 100];
 
-// XP shown here mirrors the real "challenge-log" award value (see
-// CompanionContext.XP_VALUES) — a readout of XP actually earned, not a
-// separately-invented number.
-const XP_PER_LOG = 15;
-
 function nextMilestone(pct: number): number {
   return MILESTONES.find(m => m > pct + 0.001) ?? 100;
 }
@@ -84,7 +79,7 @@ function buildTimeline(logs: LogEntry[]): TimelineDay[] {
 }
 
 // ── Date Night Quest: bridges the real PlannedDatesContext data into the same
-// streak/XP shell every other Grow Together activity uses, instead of a
+// streak/progress shell every other Grow Together activity uses, instead of a
 // separate invented progress model.
 const DATE_NIGHT_CADENCE_DAYS: Record<string, number> = { weekly: 7, biweekly: 14, monthly: 30, custom: 14 };
 
@@ -166,7 +161,7 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
   const logs   = isDateNight ? completedDatesToLogs(completedDates) : (c.recentLogs ?? []);
 
   // Bridge: once both partners finish today's devotional, log it into this
-  // challenge's own history so the universal streak/XP/timeline machinery
+  // challenge's own history so the universal streak/timeline machinery
   // (built for every other Grow Together activity) just works here too.
   useEffect(() => {
     if (!isDevotional || !devBothComplete) return;
@@ -180,7 +175,6 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
   const devSectionsTotal = Object.values(myProgress).length;
 
   const streak    = useMemo(() => computeStreak(logs), [logs]);
-  const xpEarned  = logs.length * XP_PER_LOG;
   const milestone = nextMilestone(pct);
   const remaining = Math.max(0, Math.ceil((milestone / 100) * c.total) - shared);
   const timeline  = useMemo(() => buildTimeline(logs), [logs]);
@@ -366,11 +360,6 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
             <Text style={{ fontSize: 18 }}>🔥</Text>
             <Text style={[S.statValue, { color: colors.foreground }]}>{streak}</Text>
             <Text style={[S.statLabel, { color: colors.mutedForeground }]}>Day Streak</Text>
-          </View>
-          <View style={[S.statChip, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
-            <Text style={{ fontSize: 18 }}>⚡</Text>
-            <Text style={[S.statValue, { color: colors.foreground }]}>{xpEarned}</Text>
-            <Text style={[S.statLabel, { color: colors.mutedForeground }]}>XP Together</Text>
           </View>
           <View style={[S.statChip, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
             <Text style={{ fontSize: 18 }}>{isDateNight ? "💕" : isDevotional ? "📖" : "📅"}</Text>

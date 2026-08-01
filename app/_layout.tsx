@@ -32,11 +32,9 @@ import { NudgesProvider } from "../context/NudgesContext";
 import { RelationshipSnapshotProvider } from "../context/RelationshipSnapshotContext";
 import { FitnessProvider } from "../context/FitnessContext";
 import { ConnectionProvider } from "../context/ConnectionContext";
-import { ENABLE_COMPANIONS } from "../constants/BetaFlags";
 import { DevotionalProvider } from "../context/DevotionalContext";
 import { InspirationProvider } from "../context/InspirationContext";
 import { SavedInspirationsProvider } from "../context/SavedInspirationsContext";
-import { CompanionProvider, useCompanion } from "../context/CompanionContext";
 import { UsScoreProvider } from "../context/UsScoreContext";
 import { PlannedDatesProvider } from "../context/PlannedDatesContext";
 import { DatePreferencesProvider } from "../context/DatePreferencesContext";
@@ -49,7 +47,6 @@ import { Ionicons } from "@expo/vector-icons";
 import Onboarding from "./onboarding";
 import SignInOptions from "./sign-in-options";
 import PairingScreen from "./pairing-screen";
-import CompanionSetupScreen from "./companion-setup";
 import FirstJourney from "./first-journey";
 import { generateNudges } from "../lib/accountabilityEngine";
 import { signalProvidersUnmounted } from "../lib/deletionState";
@@ -298,7 +295,6 @@ function AppShell() {
     onboardingProgress, user, partner, coupleId, sessionActive, everOnboarded,
     incomingPartnerCelebration, isDeletingAccount, resolvingAccount, firstJourneyComplete, firstJourneyStarted,
   } = useUser();
-  const { mode: companionMode, isLoaded: companionLoaded, journeyStarted, ceremonyPhase } = useCompanion();
 
   const [splashDone, setSplashDone] = useState(false);
   const contentFade = useRef(new Animated.Value(0)).current;
@@ -394,8 +390,7 @@ function AppShell() {
   // 2. Pairing incomplete, OR an incoming partner just paired with us from the other device
   //    (incomingPartnerCelebration is set by the Firestore listener in UserContext).
   //    Both cases show PairingScreen so "You're Connected!" plays on BOTH phones.
-  // 3. Post-pairing companion setup — gated by beta flag
-  // 4. Both complete → main app
+  // 3. Both complete → main app
   //
   let mainContent: React.ReactNode;
 
@@ -420,16 +415,6 @@ function AppShell() {
     mainContent = <Onboarding />;
   } else if (!pairingComplete || !!incomingPartnerCelebration) {
     mainContent = <PairingScreen />;
-  } else if (
-    ENABLE_COMPANIONS &&
-    coupleMode === "paired" &&
-    companionMode === "companion" &&
-    companionLoaded &&
-    !journeyStarted &&
-    ceremonyPhase === null
-  ) {
-    console.log("[AppShell] Showing CompanionSetupScreen — coupleMode:", coupleMode, "companionMode:", companionMode, "journeyStarted:", journeyStarted, "ceremonyPhase:", ceremonyPhase);
-    mainContent = <CompanionSetupScreen />;
   } else {
     // First Journey: a brand-new couple sees the one-time welcome exactly once,
     // right after pairing. It's rendered as a full-screen OVERLAY above the
@@ -499,7 +484,6 @@ function AuthenticatedApp() {
         <RelationshipSnapshotProvider>
     <FitnessProvider>
     <ConnectionProvider>
-    <CompanionProvider>
     <DevotionalProvider>
     <InspirationProvider>
     <SavedInspirationsProvider>
@@ -520,7 +504,6 @@ function AuthenticatedApp() {
     </SavedInspirationsProvider>
     </InspirationProvider>
     </DevotionalProvider>
-    </CompanionProvider>
     </ConnectionProvider>
     </FitnessProvider>
         </RelationshipSnapshotProvider>

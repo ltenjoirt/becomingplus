@@ -28,7 +28,6 @@ import { useTheme } from "../context/ThemeContext";
 import { useUser } from "../context/UserContext";
 import { useDevotional, DevotionalLength, SectionKey } from "../context/DevotionalContext";
 import { useStreak } from "../context/StreakContext";
-import { useCompanion } from "../context/CompanionContext";
 import { useGoals } from "../context/GoalsContext";
 import { useChallenges } from "../context/ChallengesContext";
 import { ThemeColors } from "../constants/Themes";
@@ -869,7 +868,6 @@ export default function DevotionalScreen() {
   const [finishError, setFinishError] = useState(false);
   useEffect(() => { if (__DEV__ && isFirstJourney) console.log("[FirstJourney] devotional mode detected"); }, [isFirstJourney]);
   const { recordActivity } = useStreak();
-  const { addXP } = useCompanion();
   const { trackActivity } = useGoals();
   const {
     devotional, loading, generating, myProgress, partnerProgress,
@@ -966,10 +964,9 @@ export default function DevotionalScreen() {
 
   useEffect(() => {
     if (bothComplete && !prevBothComplete.current) {
-      // Reward awarding is UNCHANGED — faith streak + XP fire exactly once on
-      // the both-complete transition, independent of the completion UI.
+      // Faith streak fires exactly once on the both-complete transition,
+      // independent of the completion UI.
       recordActivity();
-      addXP("devotional-complete");
     }
     prevBothComplete.current = bothComplete;
   }, [bothComplete]);
@@ -1069,7 +1066,6 @@ export default function DevotionalScreen() {
     if (myProgress[section] || markedRef.current.has(section)) return; // sync double-tap guard
     markedRef.current.add(section);
     markSection(section);
-    addXP("devotional-section");
     Vibration.vibrate(50);
     // Auto-update any matching goals — idempotent, safe to call every section
     if (section === "prayer" || section === "closing_prayer") {
@@ -1077,7 +1073,7 @@ export default function DevotionalScreen() {
     }
     trackActivity("devotional");
     scheduleAdvance(section);   // glide to the next step automatically
-  }, [myProgress, markSection, addXP, trackActivity, scheduleAdvance]);
+  }, [myProgress, markSection, trackActivity, scheduleAdvance]);
 
   const handleSubmitResponse = useCallback(async () => {
     if (!responseText.trim() || submittingResp) return;   // prevents duplicate submissions

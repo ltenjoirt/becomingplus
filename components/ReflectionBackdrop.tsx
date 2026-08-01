@@ -8,7 +8,7 @@ import Svg, {
 // ─────────────────────────────────────────────────────────────────────────────
 // ReflectionBackdrop — the immersive canvas behind the devotional Reflection page.
 //
-// A cooler, contemplative companion to ScriptureBackdrop's sunrise: soft light
+// A cooler, contemplative counterpart to ScriptureBackdrop's sunrise: soft light
 // shafts falling over a misty layered valley with a faint path winding toward the
 // horizon — a quiet "sit with this" mood. Drawn entirely in code (no image
 // assets), it scales crisply on every iPhone and has warm-light / deep-dark

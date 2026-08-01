@@ -1,8 +1,4 @@
 // ── Beta feature flags ────────────────────────────────────────────────────────
-// Flip ENABLE_COMPANIONS to true after beta to restore the full companion
-// onboarding flow and all companion UI across the app.
-// All backend XP tracking, levels, and sync continue regardless of this flag.
-export const ENABLE_COMPANIONS = false;
 
 // AI Coach — coaching messages, smart suggestions, and household insights.
 // Set to true to enable AI-powered workload coaching in the Shared Workload

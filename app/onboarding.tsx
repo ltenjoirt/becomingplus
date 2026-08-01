@@ -13,7 +13,6 @@ import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import DateTimePicker, { DateTimePickerAndroid, DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { useUser, RelationshipType, OnboardingProgress } from "../context/UserContext";
-import { useCompanion } from "../context/CompanionContext";
 import { generateUniqueInviteCode } from "../lib/pairingService";
 import { auth, ensureAnonymousAuth } from "../lib/firebase";
 import { ONBOARDING_BRAND } from "../components/onboarding/onboardingTheme";
@@ -394,7 +393,6 @@ export default function Onboarding() {
     pairingComplete, partner, replayOnboardingFromStart, setReplayOnboardingFromStart,
     markOnboardingComplete, completePairing, hasRealAccount,
   } = useUser();
-  const { setMode: setCompanionMode } = useCompanion();
 
   // Page transition
   const pageOp = useRef(new Animated.Value(1)).current;
@@ -711,7 +709,6 @@ export default function Onboarding() {
       if (__DEV__) console.warn("[OnboardingFinal] finish() aborted — no invite code (never persist empty)");
       return false;
     }
-    setCompanionMode("companion");
     if (startChoice) setPairingStartChoice(startChoice);
     const res = await finishOnboarding({
       name:                    name.trim() || "You",

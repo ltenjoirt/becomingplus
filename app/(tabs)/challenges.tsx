@@ -31,7 +31,6 @@ import { wheelRoleState } from "../../lib/challengeWheel";
 import { useUser } from "../../context/UserContext";
 import { useTheme, FullThemeColors } from "../../context/ThemeContext";
 import { useStreak } from "../../context/StreakContext";
-import { useCompanion } from "../../context/CompanionContext";
 import { ThemeColors } from "../../constants/Themes";
 import { CalendarPickerModal, fmtDateShort } from "../../components/CalendarPickerModal";
 import Avatar from "../../components/Avatar";
@@ -762,7 +761,6 @@ export default function ChallengesScreen() {
   const activeChallenges    = allActiveChallenges.filter(c => c.mode !== "grow_together");
   const completedChallenges = allCompletedChallenges.filter(c => c.mode !== "grow_together");
   const { recordActivity, streak } = useStreak();
-  const { addXP } = useCompanion();
   const S = useMemo(() => makeStyles(colors), [colors]);
 
   const myName      = user?.name    ?? "You";
@@ -1324,9 +1322,7 @@ export default function ChallengesScreen() {
 
   const handleLogSave = async () => {
     if (!logChallengeId) return;
-    const autoCompleted = await addProgress(logChallengeId, logPlayer, logAmount);
-    addXP("challenge-log");
-    if (autoCompleted) addXP("challenge-win");
+    await addProgress(logChallengeId, logPlayer, logAmount);
     recordActivity();
     setLogChallengeId(null);
   };
@@ -1335,9 +1331,9 @@ export default function ChallengesScreen() {
     // p1 = challenge creator, p2 = the joiner. Map display names to correct roles.
     const iAmP1 = c.createdBy === user?.inviteCode;
     Alert.alert("Declare Winner", "Who won this challenge?", [
-      { text: myName,        onPress: () => { completeChallenge(c.id, iAmP1 ? "p1" : "p2"); addXP("challenge-win"); recordActivity(); } },
-      { text: partnerName,   onPress: () => { completeChallenge(c.id, iAmP1 ? "p2" : "p1"); addXP("challenge-win"); recordActivity(); } },
-      { text: "It's a Tie!", onPress: () => { completeChallenge(c.id, "tie"); addXP("challenge-win"); recordActivity(); } },
+      { text: myName,        onPress: () => { completeChallenge(c.id, iAmP1 ? "p1" : "p2"); recordActivity(); } },
+      { text: partnerName,   onPress: () => { completeChallenge(c.id, iAmP1 ? "p2" : "p1"); recordActivity(); } },
+      { text: "It's a Tie!", onPress: () => { completeChallenge(c.id, "tie"); recordActivity(); } },
       { text: "Cancel", style: "cancel" },
     ]);
   };
@@ -1498,9 +1494,6 @@ export default function ChallengesScreen() {
   const closeCelebrationFlow = (winnersChoice?: string) => {
     if (winnersChoice && celebrationChallenge) {
       recordWinnersChoice(celebrationChallenge.id, winnersChoice).catch(() => {});
-      addXP("challenge-win");
-      // Bonus XP for Lucky Moment or DoN
-      if (celebrationChallenge.luckyMomentTriggered) addXP("challenge-win");
     }
     setShowCelebration(false);
     // celebrationChallengeId is cleared by the useEffect above after Modal dismisses
@@ -2633,7 +2626,7 @@ export default function ChallengesScreen() {
         partnerName={partnerName}
         autoStart={triviaAutoStart}
         onClose={() => { setShowTriviaGame(false); setTriviaAutoStart(false); }}
-        onSessionSubmitted={() => { recordActivity(); addXP("challenge-log"); }}
+        onSessionSubmitted={() => { recordActivity(); }}
       />
 
       {/* ── Verse Duel mini-game ── */}
@@ -2652,7 +2645,7 @@ export default function ChallengesScreen() {
           setVerseChallengeId(null);
           setVerseAutoStart(false);
         }}
-        onSessionSubmitted={() => { recordActivity(); addXP("challenge-log"); }}
+        onSessionSubmitted={() => { recordActivity(); }}
       />
 
       {/* ── Chore Relay mini-game ── */}
@@ -2665,7 +2658,7 @@ export default function ChallengesScreen() {
         isP1={choreChallenge?.createdBy === myCode}
         autoStart={choreAutoStart}
         onClose={() => { setShowChoreGame(false); setChoreAutoStart(false); }}
-        onSessionSubmitted={() => { recordActivity(); addXP("challenge-log"); }}
+        onSessionSubmitted={() => { recordActivity(); }}
       />
 
       {/* ── Chore Relay setup (count → checklist) ── */}

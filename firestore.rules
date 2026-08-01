@@ -124,9 +124,9 @@ service cloud.firestore {
     // server-side (SECURITY_AUDIT.md C6), so clients cannot create or delete
     // couples at all — only a Cloud Function (Admin SDK, bypasses these
     // rules) may. Members may read; a limited self-update is allowed for the
-    // many features that patch fields on this doc directly (companion state,
-    // preferences.improvementAreas — see lib/pairingService.ts,
-    // context/CompanionContext.tsx) provided membership itself never changes.
+    // many features that patch fields on this doc directly (date preferences,
+    // preferences.improvementAreas — see lib/pairingService.ts) provided
+    // membership itself never changes.
     match /couples/{coupleId} {
       allow read:           if isCoupleMember(coupleId);
       allow create, delete: if false; // Cloud Function (Admin SDK) only — see change #4

@@ -8,7 +8,6 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Challenge, CelebrationExtras } from "../context/ChallengesContext";
-import { XP_VALUES } from "../context/CompanionContext";
 import { ThemeColors } from "../constants/Themes";
 import { D, STATUS_COLORS } from "../constants/Design";
 import Avatar from "./Avatar";
@@ -32,7 +31,7 @@ const CONSEQUENCE_WHEEL_ITEMS = [
   "Wear the Goofy Hat", "Compliment the Winner 10x", "Give a 5-Minute Massage",
 ];
 
-const DON_WHEEL_ITEMS = ["Jackpot", "Super Reward", "Bonus XP", "Mystery Bonus", "No Reward", "Ultimate Prize"];
+const DON_WHEEL_ITEMS = ["Jackpot", "Super Reward", "Keep Reward", "Mystery Bonus", "No Reward", "Ultimate Prize"];
 
 const ITEM_H       = 96;
 const REEL_VISIBLE = 3;
@@ -41,7 +40,7 @@ const BASE_ITEMS   = 8;
 function applyDoubleOrNothing(orig: string, don: string): string {
   if (don.includes("Jackpot"))        return "JACKPOT — Premium Reward";
   if (don.includes("Super Reward"))   return orig + " × DOUBLE";
-  if (don.includes("Bonus XP"))       return orig;
+  if (don.includes("Keep Reward"))    return orig;
   if (don.includes("Mystery Bonus"))  return "Mystery Bonus Reward";
   if (don.includes("No Reward"))      return "No Reward";
   if (don.includes("Ultimate Prize")) return "LEGENDARY PRIZE";
@@ -118,7 +117,7 @@ const KEYWORD_ICON_MAP: [string, IconName][] = [
   ["budget",          "wallet-outline"],
   ["jackpot",         "star-outline"],
   ["super reward",    "sparkles-outline"],
-  ["bonus xp",        "flash-outline"],
+  ["keep reward",     "checkmark-circle-outline"],
   ["mystery bonus",   "help-circle-outline"],
   ["no reward",       "close-circle-outline"],
   ["ultimate prize",  "flame-outline"],
@@ -510,10 +509,10 @@ const sr = StyleSheet.create({
 // ── Outcome result card (Reward Screen / Consequence Screen / Summary rows) ───
 
 function OutcomeResultCard({
-  kind, label, assignedName, xp, streak, colors, showChips = true,
+  kind, label, assignedName, streak, colors, showChips = true,
 }: {
   kind: "reward" | "consequence"; label: string; assignedName: string;
-  xp?: number; streak?: number; colors: ThemeColors; showChips?: boolean;
+  streak?: number; colors: ThemeColors; showChips?: boolean;
 }) {
   const isReward = kind === "reward";
   const accent   = isReward ? STATUS_COLORS.complete.text : STATUS_COLORS.warning.text;
@@ -528,14 +527,8 @@ function OutcomeResultCard({
         </View>
       </View>
       <Text style={[orc.desc, { color: colors.mutedForeground }]}>{assignedName}'s {isReward ? "reward" : "consequence"}</Text>
-      {showChips && (xp !== undefined || streak !== undefined) && (
+      {showChips && streak !== undefined && (
         <View style={orc.chipRow}>
-          {xp !== undefined && (
-            <View style={[orc.chip, { backgroundColor: colors.primary + "14" }]}>
-              <Ionicons name="sparkles" size={12} color={colors.primary} />
-              <Text style={[orc.chipText, { color: colors.primary }]}>+{xp} XP</Text>
-            </View>
-          )}
           {streak !== undefined && (
             <View style={[orc.chip, { backgroundColor: colors.gold + "18" }]}>
               <Ionicons name="flame" size={12} color={colors.gold} />
@@ -660,7 +653,6 @@ export function OutcomeFlow({
   const isMystery           = challenge.revealMode === "mystery" || !challenge.revealMode;
   const currentReward       = challenge.celebrationReward      ?? challenge.reward;
   const currentConsequence  = challenge.celebrationConsequence ?? challenge.consequence;
-  const xpEarned = XP_VALUES["challenge-win"] * (challenge.luckyMomentTriggered ? 2 : 1);
 
   // ── Drive localStep from Firestore phase ──────────────────────────────────
   useEffect(() => {
@@ -948,10 +940,6 @@ export function OutcomeFlow({
               </Animated.View>
 
               <Animated.View style={{ opacity: celebFade, width: "100%", flexDirection: "row", gap: 8 }}>
-                <View style={[styles.metaChip, { backgroundColor: colors.primary + "14" }]}>
-                  <Ionicons name="sparkles" size={12} color={colors.primary} />
-                  <Text style={[styles.metaChipText, { color: colors.primary }]}>+{xpEarned} XP</Text>
-                </View>
                 {coupleStreak !== undefined && (
                   <View style={[styles.metaChip, { backgroundColor: colors.gold + "18" }]}>
                     <Ionicons name="flame" size={12} color={colors.gold} />
@@ -1078,7 +1066,6 @@ export function OutcomeFlow({
                 kind="reward"
                 label={finalReward ?? challenge.reward}
                 assignedName={winnerName ?? myName}
-                xp={xpEarned}
                 streak={coupleStreak}
                 colors={colors}
               />
@@ -1275,7 +1262,7 @@ export function OutcomeFlow({
               </Animated.View>
 
               <Animated.View style={{ width: "100%", opacity: summaryAnims[1].op, transform: [{ translateY: summaryAnims[1].y }] }}>
-                <OutcomeResultCard kind="reward" label={currentReward} assignedName={winnerName ?? myName} xp={xpEarned} streak={coupleStreak} colors={colors} />
+                <OutcomeResultCard kind="reward" label={currentReward} assignedName={winnerName ?? myName} streak={coupleStreak} colors={colors} />
               </Animated.View>
 
               {loserName && (
