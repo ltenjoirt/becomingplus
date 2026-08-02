@@ -34,19 +34,17 @@ type Meta = {
 };
 
 const META: Record<PlayTogetherGameType, Meta> = {
-  would_you_rather:  { label: "Would You Rather",  filter: "Conversation" },
-  this_or_that:      { label: "This or That",      filter: "Conversation", sceneId: "this-or-that" },
   most_likely:       { label: "Most Likely To",    filter: "Conversation" },
   truth_or_dare:     { label: "Truth or Dare",     filter: "Conversation" },
   finish_sentence:   { label: "Finish the Sentence", filter: "Conversation", sceneId: "finish-sentence" },
   caption_this:      { label: "Caption This",      filter: "Conversation", sceneId: "caption-this" },
-  two_truths_a_lie:  { label: "Two Truths & a Lie", filter: "Conversation", sceneId: "two-truths-a-lie" },
   draw_together:     { label: "Draw Together",     filter: "Creative", sceneId: "draw-together" },
   photo_prompt:      { label: "Photo Prompt",      filter: "Creative", sceneId: "photo-prompt" },
   tic_tac_toe:       { label: "Tic Tac Toe",       filter: "Competition", sceneId: "tic-tac-toe" },
   connect_four:      { label: "Connect Four",      filter: "Competition", sceneId: "connect-four" },
   dots_and_boxes:    { label: "Dots & Boxes",      filter: "Competition", sceneId: "dots-and-boxes" },
   hangman:           { label: "Hangman",           filter: "Word", sceneId: "hangman" },
+  rank_it:           { label: "Rank It",           filter: "Conversation", sceneId: "rank-it" },
 };
 
 export type HistoryMeta = {

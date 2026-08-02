@@ -1,6 +1,7 @@
 import {
   deriveWheelCategoriesFromActivities,
-  combineCoupleCategories,
+  computeCoupleInterests,
+  combineInterestCategories,
   poolCategoriesFor,
   LANDING_COLLAPSE,
   LANDABLE_CATEGORIES,
@@ -28,38 +29,48 @@ describe("deriveWheelCategoriesFromActivities", () => {
   });
 });
 
-describe("combineCoupleCategories", () => {
-  it("prioritizes categories both partners chose, still includes one-sided picks", () => {
-    const combined = combineCoupleCategories({
-      A: ["food", "outdoors"],
-      B: ["food", "fun"],
+describe("computeCoupleInterests", () => {
+  it("splits into shared (both) vs partner-only (one) with a union", () => {
+    // A: coffee, hiking ; B: coffee, bowling → shared coffee; partner-only hiking+bowling
+    const { combined, shared, partnerOnly } = computeCoupleInterests({
+      A: ["coffee", "hiking"],
+      B: ["coffee", "bowling"],
     });
-    // food is shared → weight 2 and ranked first; outdoors/fun one-sided → weight 1
-    expect(combined).toEqual([
+    expect(shared).toEqual(["coffee"]);
+    expect(partnerOnly.sort()).toEqual(["bowling", "hiking"]);
+    expect(combined.sort()).toEqual(["bowling", "coffee", "hiking"]);
+  });
+
+  it("treats solo picks as one-sided (no partner to share with)", () => {
+    const { shared, partnerOnly, combined } = computeCoupleInterests({ A: ["coffee", "hiking"] });
+    expect(shared).toEqual([]);
+    expect(partnerOnly.sort()).toEqual(["coffee", "hiking"]);
+    expect(combined.sort()).toEqual(["coffee", "hiking"]);
+  });
+
+  it("returns empty profile for no interests", () => {
+    expect(computeCoupleInterests({})).toEqual({ combined: [], shared: [], partnerOnly: [] });
+  });
+});
+
+describe("combineInterestCategories", () => {
+  it("weights shared-interest categories above partner-only ones", () => {
+    // coffee → food (shared, weight 2) ; hiking → outdoors (partner-only, weight 1)
+    const weighted = combineInterestCategories(["coffee"], ["hiking"]);
+    expect(weighted).toEqual([
       { category: "food", weight: 2 },
       { category: "outdoors", weight: 1 },
-      { category: "fun", weight: 1 },
     ]);
   });
 
-  it("counts a category once per partner even if they list it twice", () => {
-    expect(combineCoupleCategories({ A: ["food", "food"] })).toEqual([{ category: "food", weight: 1 }]);
+  it("keeps the higher weight when a category is in both buckets", () => {
+    // pizza (shared) and coffee (partner-only) both → food; food should stay weight 2
+    const weighted = combineInterestCategories(["pizza"], ["coffee"]);
+    expect(weighted).toEqual([{ category: "food", weight: 2 }]);
   });
 
-  it("degrades to all weight-1 when solo (one partner)", () => {
-    const combined = combineCoupleCategories({ A: ["food", "fun"] });
-    expect(combined.every(c => c.weight === 1)).toBe(true);
-    expect(combined.map(c => c.category).sort()).toEqual(["food", "fun"]);
-  });
-
-  it("ignores invalid category ids and missing slots", () => {
-    expect(combineCoupleCategories({ A: ["food", "not_a_cat"], B: undefined })).toEqual([
-      { category: "food", weight: 1 },
-    ]);
-  });
-
-  it("returns [] for an empty map", () => {
-    expect(combineCoupleCategories({})).toEqual([]);
+  it("returns [] when there are no interests", () => {
+    expect(combineInterestCategories([], [])).toEqual([]);
   });
 });
 

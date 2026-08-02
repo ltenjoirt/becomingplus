@@ -5,6 +5,8 @@ import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
+import { GameRulesButton } from "./GameRulesButton";
+import { GAME_RULES } from "../constants/gameRules";
 import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { GameSession, useGameSessionActions } from "../context/GameSessionContext";
 import { buildSessionQuestionIds, PLAY_GAME_META } from "../lib/playTogetherGames";
@@ -69,6 +71,40 @@ export function PhotoPromptGameScreen(props: Props) {
   );
 }
 
+// Module-level so they keep stable identity across the screen's many re-renders
+// (busy state, submit progress) instead of remounting the nav / overlay Modal
+// each time.
+function PhotoHeader({ colors, S, insetsTop, onLeft, isBack }: {
+  colors: FullThemeColors; S: ReturnType<typeof makeStyles>; insetsTop: number; onLeft: () => void; isBack: boolean;
+}) {
+  return (
+    <View style={[S.nav, { paddingTop: insetsTop + 8 }]}>
+      <Pressable onPress={onLeft} hitSlop={16} style={S.navBtn} accessibilityRole="button" accessibilityLabel={isBack ? "Back" : "Close"}>
+        <Ionicons name={isBack ? "arrow-back" : "close"} size={isBack ? 22 : 24} color={colors.foreground} />
+      </Pressable>
+      <Text style={[S.navTitle, { color: colors.foreground }]}>Photo Prompt</Text>
+      <GameRulesButton rules={GAME_RULES.photo_prompt} title="Photo Prompt" color={ACCENT} />
+    </View>
+  );
+}
+
+// Transient full-screen overlay — "Preparing photo…" (copying) / "Submitting…"
+// (upload). Module-level so the Modal doesn't remount on every parent render.
+function BusyOverlay({ show, label, colors, S }: {
+  show: boolean; label: string; colors: FullThemeColors; S: ReturnType<typeof makeStyles>;
+}) {
+  return (
+    <Modal visible={show} transparent animationType="fade">
+      <View style={S.overlayCentered}>
+        <View style={[S.prepCard, { backgroundColor: colors.card }]}>
+          <ActivityIndicator size="small" color={ACCENT} />
+          <Text style={[S.prepText, { color: colors.foreground }]}>{label}</Text>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 function Content(props: Props & { session: GameSession; promptId: string; colors: FullThemeColors; insets: any; S: ReturnType<typeof makeStyles> }) {
   const { session, myCode, myName, partnerName, onClose, promptId, colors, insets, S } = props;
   const promptText = photoPromptText(promptId);
@@ -97,12 +133,15 @@ function Content(props: Props & { session: GameSession; promptId: string; colors
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  const [replaceOpen, setReplaceOpen] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedSub, setSubmittedSub] = useState<PhotoSubmission | null>(null);
+  // Submit is disabled until the preview image actually loads (req 4).
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgLoadError, setImgLoadError] = useState(false);
+  useEffect(() => { setImgLoaded(false); setImgLoadError(false); }, [photo?.localUri]);
 
   // ── Restore a durable draft on open (no flicker: start in a loading state,
   // never an empty selection first). In-memory selection, when present, is the
@@ -184,15 +223,15 @@ function Content(props: Props & { session: GameSession; promptId: string; colors
     finally { setBusy(false); }
   };
 
-  // Clear UI first so the user is never blocked, then delete metadata + the
-  // durable file (best-effort — deletion failure doesn't strand the user).
-  const removePhoto = async () => {
-    setConfirmRemove(false);
-    clearSelection(myCode, session.id);
-    setPhoto(null); setRecovery(null); draftRef.current = null;
-    await deletePhotoDraft(myCode, session.id).catch(() => {});
-  };
   const openSettings = () => { Linking.openSettings().catch(() => {}); };
+
+  // Safe exit — never trap the user. If there's an unsubmitted photo (or an
+  // upload in flight), confirm first; the photo is kept as a durable draft either
+  // way, so leaving loses nothing. With no photo, close straight away.
+  const guardedClose = () => {
+    if (submitting || (photo && !mySubmitted)) { setConfirmExit(true); return; }
+    onClose();
+  };
 
   // ── Submit (Phase 4D): validate → optimize+upload+save+complete → drop draft.
   // Double-tap-safe. On any failure the durable draft is kept for retry (retry
@@ -224,28 +263,13 @@ function Content(props: Props & { session: GameSession; promptId: string; colors
     draftRef.current = null;
   };
 
+  // Header + BusyOverlay are module-level components (see below) — kept out of
+  // this render body so they don't remount (and restart the overlay animation)
+  // on every state change during submission.
   const Header = ({ back }: { back?: () => void }) => (
-    <View style={[S.nav, { paddingTop: insets.top + 8 }]}>
-      <Pressable onPress={back ?? onClose} hitSlop={16} style={S.navBtn} accessibilityRole="button" accessibilityLabel={back ? "Back" : "Close"}>
-        <Ionicons name={back ? "arrow-back" : "close"} size={back ? 22 : 24} color={colors.foreground} />
-      </Pressable>
-      <Text style={[S.navTitle, { color: colors.foreground }]}>Photo Prompt</Text>
-      <View style={{ width: 40 }} />
-    </View>
+    <PhotoHeader colors={colors} S={S} insetsTop={insets.top} onLeft={back ?? guardedClose} isBack={!!back} />
   );
-
-  // Transient overlays — "Preparing photo…" (copying) / "Submitting…" (upload).
-  const BusyOverlay = ({ show, label }: { show: boolean; label: string }) => (
-    <Modal visible={show} transparent animationType="fade">
-      <View style={S.overlayCentered}>
-        <View style={[S.prepCard, { backgroundColor: colors.card }]}>
-          <ActivityIndicator size="small" color={ACCENT} />
-          <Text style={[S.prepText, { color: colors.foreground }]}>{label}</Text>
-        </View>
-      </View>
-    </Modal>
-  );
-  const PreparingOverlay = () => <BusyOverlay show={preparing} label="Preparing photo…" />;
+  const PreparingOverlay = () => <BusyOverlay show={preparing} label="Preparing photo…" colors={colors} S={S} />;
 
   // ── REVEAL (both submitted, results ready) — Phase 4E ─────────────────────────
   // Opening an active Photo Prompt with results ready lands straight here, never
@@ -371,47 +395,34 @@ function Content(props: Props & { session: GameSession; promptId: string; colors
           </View>
           <View style={S.notSubmitted}>
             <Ionicons name="lock-open-outline" size={13} color={colors.mutedForeground} />
-            <Text style={[S.notSubmittedText, { color: colors.mutedForeground }]}>Not submitted — you can replace it before submitting.</Text>
+            <Text style={[S.notSubmittedText, { color: colors.mutedForeground }]}>Not submitted — retake or choose a different photo before submitting.</Text>
           </View>
           <View style={[S.imageWrap, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
-            <Image source={{ uri: photo.localUri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessible accessibilityLabel="Your selected photo" />
+            <Image
+              source={{ uri: photo.localUri }}
+              style={StyleSheet.absoluteFill}
+              resizeMode="contain"
+              accessible accessibilityLabel="Your selected photo"
+              onLoad={() => { setImgLoaded(true); setImgLoadError(false); }}
+              onError={() => { setImgLoaded(false); setImgLoadError(true); }}
+            />
+            {!imgLoaded && !imgLoadError && (
+              <View style={S.imgLoadingOverlay}><ActivityIndicator size="small" color={ACCENT} /></View>
+            )}
           </View>
+          {imgLoadError && <Text style={[S.errText, { marginTop: 10 }]}>This photo couldn't be loaded. Retake or choose a different one.</Text>}
           {submitError && <Text style={[S.errText, { marginTop: 10 }]}>{submitError}</Text>}
         </View>
 
         <View style={[S.footer, { paddingBottom: insets.bottom + 14, gap: 10 }]}>
           <View style={{ flexDirection: "row", gap: 10 }}>
-            <Pressable style={[S.secondary, { flex: 1, borderColor: colors.border + "80" }, submitting && { opacity: 0.5 }]} disabled={submitting} onPress={() => setReplaceOpen(true)} accessibilityRole="button" accessibilityLabel="Replace photo"><Ionicons name="repeat-outline" size={17} color={colors.foreground} /><Text style={[S.secondaryTxt, { color: colors.foreground }]}>Replace</Text></Pressable>
-            <Pressable style={[S.secondary, { flex: 1, borderColor: "#EF444480", backgroundColor: "#EF444410" }, submitting && { opacity: 0.5 }]} disabled={submitting} onPress={() => setConfirmRemove(true)} accessibilityRole="button" accessibilityLabel="Remove photo"><Ionicons name="trash-outline" size={17} color="#EF4444" /><Text style={[S.secondaryTxt, { color: "#EF4444" }]}>Remove</Text></Pressable>
+            <Pressable style={[S.secondary, { flex: 1, borderColor: colors.border + "80" }, (submitting || busy || preparing) && { opacity: 0.5 }]} disabled={submitting || busy || preparing} onPress={takePhoto} accessibilityRole="button" accessibilityLabel="Retake photo"><Ionicons name="camera-outline" size={17} color={colors.foreground} /><Text style={[S.secondaryTxt, { color: colors.foreground }]}>Retake Photo</Text></Pressable>
+            <Pressable style={[S.secondary, { flex: 1, borderColor: colors.border + "80" }, (submitting || busy || preparing) && { opacity: 0.5 }]} disabled={submitting || busy || preparing} onPress={chooseLibrary} accessibilityRole="button" accessibilityLabel="Choose a different photo"><Ionicons name="images-outline" size={17} color={colors.foreground} /><Text style={[S.secondaryTxt, { color: colors.foreground }]}>Choose Different</Text></Pressable>
           </View>
-          <Pressable style={[S.primaryWrap, submitting && { opacity: 0.6 }]} disabled={submitting} onPress={() => setConfirmSubmit(true)} accessibilityRole="button" accessibilityLabel={submitError ? "Retry submitting photo" : "Submit photo"}>
-            <LinearGradient colors={[ACCENT, ACCENT2]} style={S.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}><Ionicons name={submitError ? "refresh" : "cloud-upload-outline"} size={18} color="#fff" /><Text style={S.primaryTxt}>{submitError ? "Retry" : "Submit Photo"}</Text></LinearGradient>
+          <Pressable style={[S.primaryWrap, (submitting || !imgLoaded) && { opacity: 0.6 }]} disabled={submitting || !imgLoaded} onPress={() => setConfirmSubmit(true)} accessibilityRole="button" accessibilityLabel={submitError ? "Retry submitting photo" : "Submit photo"}>
+            <LinearGradient colors={[ACCENT, ACCENT2]} style={S.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}><Ionicons name={submitError ? "refresh" : "cloud-upload-outline"} size={18} color="#fff" /><Text style={S.primaryTxt}>{submitting ? "Submitting…" : submitError ? "Retry" : "Submit Photo"}</Text></LinearGradient>
           </Pressable>
         </View>
-
-        <Modal visible={replaceOpen} transparent animationType="fade" onRequestClose={() => setReplaceOpen(false)}>
-          <Pressable style={S.overlay} onPress={() => setReplaceOpen(false)}>
-            <View style={[S.sheet, { backgroundColor: colors.card }]}>
-              <Text style={[S.sheetTitle, { color: colors.foreground }]}>Replace photo</Text>
-              <Pressable style={[S.sheetBtn, { borderColor: colors.border + "60" }]} onPress={() => { setReplaceOpen(false); takePhoto(); }}><Ionicons name="camera-outline" size={19} color={colors.foreground} /><Text style={[S.sheetBtnText, { color: colors.foreground }]}>Take a New Photo</Text></Pressable>
-              <Pressable style={[S.sheetBtn, { borderColor: colors.border + "60" }]} onPress={() => { setReplaceOpen(false); chooseLibrary(); }}><Ionicons name="images-outline" size={19} color={colors.foreground} /><Text style={[S.sheetBtnText, { color: colors.foreground }]}>Choose Another Photo</Text></Pressable>
-              <Pressable style={S.doneBtn} onPress={() => setReplaceOpen(false)}><Text style={[S.doneTxt, { color: colors.mutedForeground }]}>Cancel</Text></Pressable>
-            </View>
-          </Pressable>
-        </Modal>
-
-        <Modal visible={confirmRemove} transparent animationType="fade" onRequestClose={() => setConfirmRemove(false)}>
-          <View style={S.overlayCentered}>
-            <View style={[S.confirmCard, { backgroundColor: colors.card }]}>
-              <Text style={[S.confirmTitle, { color: colors.foreground }]}>Remove this photo?</Text>
-              <Text style={[S.confirmSub, { color: colors.mutedForeground }]}>You can choose or take another one.</Text>
-              <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
-                <Pressable style={[S.secondary, { flex: 1, borderColor: colors.border + "80" }]} onPress={() => setConfirmRemove(false)}><Text style={[S.secondaryTxt, { color: colors.foreground }]}>Keep Photo</Text></Pressable>
-                <Pressable style={[S.secondary, { flex: 1, borderColor: "#EF4444", backgroundColor: "#EF444414" }]} onPress={removePhoto}><Text style={[S.secondaryTxt, { color: "#EF4444" }]}>Remove</Text></Pressable>
-              </View>
-            </View>
-          </View>
-        </Modal>
 
         <Modal visible={confirmSubmit} transparent animationType="fade" onRequestClose={() => setConfirmSubmit(false)}>
           <View style={S.overlayCentered}>
@@ -426,8 +437,25 @@ function Content(props: Props & { session: GameSession; promptId: string; colors
           </View>
         </Modal>
 
-        <PreparingOverlay />
-        <BusyOverlay show={submitting} label="Submitting photo…" />
+        <Modal visible={confirmExit} transparent animationType="fade" onRequestClose={() => setConfirmExit(false)}>
+          <View style={S.overlayCentered}>
+            <View style={[S.confirmCard, { backgroundColor: colors.card }]}>
+              <Text style={[S.confirmTitle, { color: colors.foreground }]}>{submitting ? "Leave while uploading?" : "Leave without submitting?"}</Text>
+              <Text style={[S.confirmSub, { color: colors.mutedForeground }]}>
+                {submitting
+                  ? "Your upload is still in progress. Your photo is saved, so you can come back and submit again."
+                  : "Your photo is saved as a draft — you can come back to this prompt and submit it anytime."}
+              </Text>
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
+                <Pressable style={[S.secondary, { flex: 1, borderColor: colors.border + "80" }]} onPress={() => setConfirmExit(false)}><Text style={[S.secondaryTxt, { color: colors.foreground }]}>Keep Editing</Text></Pressable>
+                <Pressable style={[S.secondary, { flex: 1, borderColor: ACCENT, backgroundColor: ACCENT + "14" }]} onPress={() => { setConfirmExit(false); onClose(); }}><Text style={[S.secondaryTxt, { color: ACCENT }]}>Leave</Text></Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        <BusyOverlay show={preparing} label="Preparing photo…" colors={colors} S={S} />
+        <BusyOverlay show={submitting} label="Submitting photo…" colors={colors} S={S} />
       </View>
     );
   }
@@ -481,6 +509,7 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   notSubmitted: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 },
   notSubmittedText: { fontSize: 12.5, fontWeight: "600" },
   imageWrap: { flex: 1, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
+  imgLoadingOverlay: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center" },
   devNote: { fontSize: 12.5, fontWeight: "600", textAlign: "center", marginTop: 10 },
   submittedImageWrap: { width: "100%", height: 260, borderRadius: 16, borderWidth: 1, overflow: "hidden" },
   submittedChip: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },

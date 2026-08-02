@@ -1,4 +1,5 @@
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import { ref, uploadString, getDownloadURL } from "firebase/storage";
+import * as FileSystem from "expo-file-system/legacy";
 import { storage } from "./firebase";
 
 // ── Creative Game Engine — media submission model + storage ───────────────────
@@ -6,8 +7,13 @@ import { storage } from "./firebase";
 // Together now; Photo Prompt later). A submission's rendered image lives in
 // Firebase Storage under a stable, couple-scoped path; only the tokenized
 // download URL + small metadata are stored in Firestore (via the existing
-// answers subcollection), never the raw image bytes. Uses the app's established
-// fetch→blob→uploadBytes→getDownloadURL pattern (Hermes has no uploadString).
+// answers subcollection), never the raw image bytes.
+//
+// Upload path: read the image as base64 and use uploadString(…, "base64"). We do
+// NOT use fetch(uri).blob() → uploadBytes: under Hermes that pattern hangs
+// indefinitely on file:// URIs (it happens to work for in-memory data: URIs,
+// which is why drawings uploaded but photos got stuck on "Submitting…"). Reading
+// base64 + uploadString works reliably for BOTH a file:// photo and a data: URI.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const RENDER_VERSION = 1;
@@ -38,9 +44,14 @@ export function drawingStoragePath(coupleId: string, sessionId: string, userId: 
 async function uploadImageToStorage(
   storagePath: string, source: string, contentType: string,
 ): Promise<{ storagePath: string; downloadURL: string }> {
-  const blob = await (await fetch(source)).blob();
+  // Get the raw bytes as base64. A data: URI already carries them (after the
+  // comma); a file:// URI is read off disk. Neither uses fetch()/Blob.
+  const base64 = source.startsWith("data:")
+    ? source.slice(source.indexOf(",") + 1)
+    : await FileSystem.readAsStringAsync(source, { encoding: FileSystem.EncodingType.Base64 });
+  if (!base64) throw new Error("empty-image");
   const storageRef = ref(storage, storagePath);
-  await uploadBytes(storageRef, blob, { contentType });
+  await uploadString(storageRef, base64, "base64", { contentType });
   const downloadURL = await getDownloadURL(storageRef);
   return { storagePath, downloadURL };
 }

@@ -31,10 +31,10 @@ import {
   VIBE_FILTER_TAGS, BUDGET_TAGS,
 } from "../lib/dateIdeasDb";
 import {
-  PICKABLE_WHEEL_CATEGORIES, LANDABLE_CATEGORIES, LANDING_COLLAPSE,
-  combineCoupleCategories, deriveWheelCategoriesFromActivities,
-  poolCategoriesFor, categoryLabel,
+  LANDABLE_CATEGORIES, LANDING_COLLAPSE,
+  combineInterestCategories, poolCategoriesFor,
 } from "../lib/dateCategoryPrefs";
+import { ONBOARDING_ACTIVITY_IDS, ACTIVITY_BY_ID, labelForActivity } from "../constants/dateActivities";
 import {
   fireItineraryInBackground,
   cancelBackgroundItinerary,
@@ -614,61 +614,60 @@ export default function DateWheelScreen() {
   const router          = useRouter();
   const { colors, darkMode } = useTheme();
   const { user }        = useUser();
-  const { datePreferences, loading: prefsLoading, setMyWheelCategories } = useDatePreferences();
+  const {
+    datePreferences, loading: prefsLoading, setMyInterests,
+    myInterests, sharedInterests, partnerOnlyInterests,
+  } = useDatePreferences();
   const S = useMemo(() => makeStyles(colors, darkMode), [colors, darkMode]);
 
   const myCode = user?.inviteCode ?? "";
 
-  // ── Couple date-category preferences (drives which wheel segments can land) ──
-  // Each partner's picks live under couples/{id}.datePreferences.wheelCategoriesByUser
-  // (keyed by invite code) and sync live to both devices. If my slot hasn't been
-  // seeded from onboarding yet, fall back to deriving it from my own
-  // favoriteActivities so a just-onboarded user never sees the "no prefs" gate.
-  const effectiveByUser = useMemo(() => {
-    const base: Record<string, string[]> = { ...(datePreferences.wheelCategoriesByUser ?? {}) };
-    if (myCode && (!base[myCode] || base[myCode].length === 0)) {
-      const derived = deriveWheelCategoriesFromActivities(user?.favoriteActivities ?? []);
-      if (derived.length > 0) base[myCode] = derived;
+  // ── Couple interest profile → weighted wheel categories ─────────────────────
+  // Shared interests (both partners) weight 2; partner-only weight 1. Falls back
+  // to my own interests before the couple profile has synced, so a just-onboarded
+  // user never hits the "no prefs" gate.
+  const preferredWeighted = useMemo(() => {
+    if (sharedInterests.length > 0 || partnerOnlyInterests.length > 0) {
+      return combineInterestCategories(sharedInterests, partnerOnlyInterests);
     }
-    return base;
-  }, [datePreferences.wheelCategoriesByUser, myCode, user?.favoriteActivities]);
-
-  const preferredWeighted = useMemo(() => combineCoupleCategories(effectiveByUser), [effectiveByUser]);
-  const preferredCats     = useMemo(() => preferredWeighted.map(w => w.category), [preferredWeighted]);
-  const hasPrefs          = preferredCats.length > 0;
-  // My own current picks (for pre-filling the editor).
-  const myCats            = useMemo(
-    () => (effectiveByUser[myCode] ?? []) as WheelCategory[],
-    [effectiveByUser, myCode],
+    const mine = myInterests.length ? myInterests : (user?.interests ?? user?.favoriteActivities ?? []);
+    return combineInterestCategories([], mine);
+  }, [sharedInterests, partnerOnlyInterests, myInterests, user?.interests, user?.favoriteActivities]);
+  const preferredCats = useMemo(() => preferredWeighted.map(w => w.category), [preferredWeighted]);
+  const hasPrefs      = preferredCats.length > 0;
+  // My own interests for pre-filling the editor (never the partner's).
+  const myPicks = useMemo(
+    () => (myInterests.length ? myInterests : (user?.interests ?? user?.favoriteActivities ?? [])),
+    [myInterests, user?.interests, user?.favoriteActivities],
   );
   // Remember the last landed category so we don't land there twice in a row.
-  const lastLandedCatRef  = useRef<WheelCategory | null>(null);
+  const lastLandedCatRef = useRef<WheelCategory | null>(null);
 
-  // Category picker (shared by the one-time gate and the "edit" flow).
+  // Interest picker (shared by the one-time gate and the "edit" flow).
   const [catPickerMode, setCatPickerMode] = useState<null | "gate" | "edit">(null);
   const [catPickerSel,  setCatPickerSel]  = useState<string[]>([]);
   const [savingCats,    setSavingCats]    = useState(false);
   const openCatPicker = useCallback((mode: "gate" | "edit") => {
-    setCatPickerSel(mode === "edit" ? [...myCats] : []);
+    setCatPickerSel(mode === "edit" ? [...myPicks] : []);
     setCatPickerMode(mode);
-  }, [myCats]);
+  }, [myPicks]);
   const toggleCatPick = (id: string) =>
     setCatPickerSel(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
-  // Persist my picks (never touches my partner's slot). After the one-time gate
-  // we simply close — the live couple-doc snapshot flips `hasPrefs`, so the next
-  // Spin tap runs personalized. No partner selections are overwritten.
+  // Persist MY interests only (never the partner's slot). After the one-time gate
+  // we simply close — the live couple profile flips `hasPrefs`, so the next Spin
+  // runs personalized.
   const onSaveCats = useCallback(async () => {
     if (savingCats || catPickerSel.length === 0) return;
     setSavingCats(true);
     try {
-      await setMyWheelCategories(catPickerSel);
+      await setMyInterests(catPickerSel);
       setCatPickerMode(null);
     } catch {
       Alert.alert("Couldn't save", "Please check your connection and try again.");
     } finally {
       setSavingCats(false);
     }
-  }, [savingCats, catPickerSel, setMyWheelCategories]);
+  }, [savingCats, catPickerSel, setMyInterests]);
 
   const { width: screenWidth } = useWindowDimensions();
 
@@ -1180,10 +1179,10 @@ export default function DateWheelScreen() {
   // Runs a fresh budget-filtered venue search at tap time so Claude receives
   // only real, price-appropriate, local businesses — never invents replacements.
   const handleCreateItinerary = useCallback(async () => {
-    if (!selectedDateResult || isCreatingItinerary) return;
+    if (!selectedDateResult || isCreatingItinerary) return; // dedupe repeated taps
 
     setIsCreatingItinerary(true);
-
+    try {
     const budgetTags = activeTags.filter(t => (BUDGET_TAGS as readonly string[]).includes(t));
     const maxPrice   = budgetTagsToMaxPriceLevel(budgetTags);
     const radiusM   = Math.round(distanceMi * 1609);
@@ -1263,9 +1262,13 @@ export default function DateWheelScreen() {
       },
     }, gradient);
 
-    setIsCreatingItinerary(false);
     closeSheet();
     (router as any).push("/date-itinerary");
+    } finally {
+      // Loading ALWAYS stops, even if venue prefetch/anchor persistence throws —
+      // never leave the button stuck disabled. Skip the state write if we left.
+      if (mountedRef.current) setIsCreatingItinerary(false);
+    }
   }, [selectedDateResult, isCreatingItinerary, city, landedSegment, activeTags, coords, distanceMi, user, closeSheet]);
 
   // ── Toggle tag / date type / mood ─────────────────────────────────────────────
@@ -1837,8 +1840,8 @@ export default function DateWheelScreen() {
                   onPress={() => { setShowPrefs(false); openCatPicker("edit"); }}
                 >
                   <Ionicons name="sparkles-outline" size={16} color={colors.primary} />
-                  <Text style={{ flex: 1, fontSize: 13, color: myCats.length ? colors.foreground : colors.mutedForeground, lineHeight: 18 }} numberOfLines={2}>
-                    {myCats.length ? myCats.map(categoryLabel).join(" · ") : "Pick the kinds of dates you enjoy"}
+                  <Text style={{ flex: 1, fontSize: 13, color: myPicks.length ? colors.foreground : colors.mutedForeground, lineHeight: 18 }} numberOfLines={2}>
+                    {myPicks.length ? myPicks.map(labelForActivity).join(" · ") : "Pick a few activities you enjoy"}
                   </Text>
                   <Text style={{ fontSize: 12, fontWeight: "700", color: colors.primary }}>Edit</Text>
                 </Pressable>
@@ -1971,26 +1974,27 @@ export default function DateWheelScreen() {
             <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border, alignSelf: "center", marginBottom: 16 }} />
 
             <Text style={{ fontSize: 22, fontWeight: "900", color: colors.foreground }}>
-              {catPickerMode === "gate" ? "What kinds of dates do you enjoy?" : "Your Date Preferences"}
+              {catPickerMode === "gate" ? "What do you enjoy?" : "Your Interests"}
             </Text>
             <Text style={{ fontSize: 14, color: colors.mutedForeground, marginTop: 6, lineHeight: 20 }}>
               {catPickerMode === "gate"
-                ? "Pick a few so the wheel suggests dates you'll actually love. You can change these anytime."
-                : "The wheel prioritizes these categories. Pick at least one."}
+                ? "Pick a few activities you enjoy. We'll combine your choices with your partner's to personalize your date ideas."
+                : "Your picks are combined with your partner's to personalize date ideas. Pick at least one."}
             </Text>
 
             <ScrollView showsVerticalScrollIndicator={false} style={{ flexGrow: 0, marginTop: 18 }} contentContainerStyle={{ paddingBottom: 4 }}>
               <View style={S.prefsChipRow}>
-                {PICKABLE_WHEEL_CATEGORIES.map(cat => {
-                  const on = catPickerSel.includes(cat.id);
+                {ONBOARDING_ACTIVITY_IDS.map(id => {
+                  const a = ACTIVITY_BY_ID[id];
+                  if (!a) return null;
+                  const on = catPickerSel.includes(id);
                   return (
                     <Pressable
-                      key={cat.id}
+                      key={id}
                       style={[S.prefsChip, on && { borderColor: colors.primary, backgroundColor: colors.primary + "12" }]}
-                      onPress={() => toggleCatPick(cat.id)}
+                      onPress={() => toggleCatPick(id)}
                     >
-                      <Ionicons name={cat.icon as any} size={14} color={on ? colors.primary : colors.mutedForeground} />
-                      <Text style={[S.prefsChipText, on && { color: colors.primary, fontWeight: "700" }]}>{cat.label}</Text>
+                      <Text style={[S.prefsChipText, on && { color: colors.primary, fontWeight: "700" }]}>{a.label}</Text>
                       {on && <Ionicons name="checkmark-circle" size={14} color={colors.primary} />}
                     </Pressable>
                   );

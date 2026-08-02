@@ -37,14 +37,19 @@ export type StylePref      = "home" | "out" | "surprise";
 export type DatePreferences = {
   restaurants?:    FavoriteRestaurant[];   // up to MAX_RESTAURANTS
   activities?:     string[];               // activity ids (or "custom:Label"), up to MAX_ACTIVITIES
-  // Each partner's Date Night Wheel category preferences, keyed by invite code.
-  // Kept per-user (not merged into one list) so the wheel can prioritize
-  // categories BOTH partners chose while still including one-sided picks. Values
-  // are WheelCategory ids (see lib/dateIdeasDb.ts); typed loosely here to keep
-  // this module free of a lib/ dependency. Seeded from each partner's onboarding
-  // favoriteActivities and editable from the wheel filters. See
-  // lib/dateCategoryPrefs.ts for the derive/combine helpers.
-  wheelCategoriesByUser?: Record<string, string[]>;
+  // ── Per-user + combined interests (drive Date Night recommendations) ────────
+  // Each partner's own interest picks, keyed by invite code — kept separate so a
+  // partner's list is never overwritten and both selections survive. Mirrored
+  // from each user's own profile (users/{code}.interests). See
+  // lib/dateCategoryPrefs.ts for the combine helpers.
+  interestsByUser?:      Record<string, string[]>;
+  // The auto-refreshed couple interest profile derived from interestsByUser:
+  //   combinedInterests    — union of both partners' picks
+  //   sharedInterests      — picked by BOTH (highest recommendation weight)
+  //   partnerOnlyInterests — picked by only one (lower but meaningful weight)
+  combinedInterests?:    string[];
+  sharedInterests?:      string[];
+  partnerOnlyInterests?: string[];
   budget?:         BudgetPref;
   dateLength?:     DateLengthPref;
   time?:           TimePref;

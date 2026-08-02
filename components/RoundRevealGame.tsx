@@ -11,6 +11,10 @@ import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { haptic } from "../lib/playTogetherHaptics";
 import { GameResultsComparison } from "./GameResultsComparison";
 import { useRevealGameFlow } from "./useRevealGameFlow";
+import { useGameRestart } from "./useGameRestart";
+import { GameRestartButton, StartingOverOverlay } from "./GameRestartButton";
+import { GameRulesButton } from "./GameRulesButton";
+import { GAME_RULES } from "../constants/gameRules";
 
 export type Side = "left" | "right" | "both";
 
@@ -45,21 +49,19 @@ export interface RoundRevealGameProps {
   accentColor2: string;
   rounds:       RoundPrompt[];
   promptPrefix?: string;
-  unitLabel?:    string; // "Round" by default; e.g. "Question" for Would You Rather
+  unitLabel?:    string; // "Round" by default; e.g. "Question"
   // Most Likely To's 3-way vote — adds a "Both" choice alongside left/right.
   allowBoth?:   boolean;
   // Tap-and-go: advance to the next prompt automatically the instant a side is
-  // picked (no Next button). Used by the quick choice games (e.g. This or That).
-  // Off by default (pick → Next).
+  // picked (no Next button). Off by default (pick → Next).
   autoAdvance?: boolean;
   // Optional conversation starters (see GameResultsComparison).
   conversationStarters?: string[];
 }
 
 // ── Public modal wrapper ──────────────────────────────────────────────────────
-// Shared engine for every answer-comparison Play Together game (Would You
-// Rather, This or That, Most Likely To). Each game is a
-// thin content/copy wrapper around this. Instant, asynchronous play: no
+// Shared engine for answer-comparison Play Together games (Most Likely To). Each
+// game is a thin content/copy wrapper around this. Instant, asynchronous play: no
 // waiting room, no invitation — a session is already "in_progress" the
 // moment this ever renders (created by app/play-game-setup.tsx). Each
 // answer autosaves the instant it's picked; the couple's comparison only
@@ -103,6 +105,7 @@ function RoundRevealGameContent(props: RoundRevealGameProps & { session: GameSes
   const { colors } = useTheme();
   const insets      = useSafeAreaInsets();
   const router      = useRouter();
+  const { restart, restarting } = useGameRestart(session.id);
   const S = useMemo(() => makeStyles(colors), [colors]);
 
   const roundById = useMemo(() => new Map(rounds.map(r => [r.id, r])), [rounds]);
@@ -257,7 +260,10 @@ function RoundRevealGameContent(props: RoundRevealGameProps & { session: GameSes
           <Ionicons name="close" size={24} color={colors.foreground} />
         </Pressable>
         <Text style={[S.navTitle, { color: colors.foreground }]} numberOfLines={1}>{title}</Text>
-        <View style={{ width: 40 }} />
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <GameRulesButton rules={GAME_RULES[session.gameType]} title={title} color={accentColor} />
+          <GameRestartButton onPress={restart} color={colors.mutedForeground} disabled={restarting} />
+        </View>
       </View>
 
       {phase === "loading" && (
@@ -379,6 +385,7 @@ function RoundRevealGameContent(props: RoundRevealGameProps & { session: GameSes
           )}
         </View>
       )}
+      <StartingOverOverlay visible={restarting} />
     </View>
   );
 }

@@ -316,6 +316,7 @@ export default function DateItineraryScreen() {
   const [replacingId,   setReplacingId]   = useState<string | null>(null);
   const [savedOk,     setSavedOk]     = useState(!!savedId); // already saved when coming from saved card
   const [activeStep,  setActiveStep]  = useState(0);
+  const [showFallbackNote, setShowFallbackNote] = useState(true); // dismissible "backup itinerary" note
 
   const fadeIn = useRef(new Animated.Value(0)).current;
 
@@ -580,6 +581,17 @@ export default function DateItineraryScreen() {
           <Ionicons name="share-outline" size={22} color={colors.foreground} />
         </Pressable>
       </View>
+
+      {/* Non-blocking backup-itinerary note — no mention of errors/Firebase/timeouts. */}
+      {itinerary.usedFallback && showFallbackNote && (
+        <View style={[S.fallbackNote, { backgroundColor: colors.primary + "12", borderColor: colors.primary + "2E" }]}>
+          <Ionicons name="sparkles-outline" size={16} color={colors.primary} />
+          <Text style={[S.fallbackNoteTxt, { color: colors.foreground }]}>We created a backup itinerary so you can keep planning your date.</Text>
+          <Pressable onPress={() => setShowFallbackNote(false)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Dismiss">
+            <Ionicons name="close" size={16} color={colors.mutedForeground} />
+          </Pressable>
+        </View>
+      )}
 
       <Animated.ScrollView
         style={{ opacity: fadeIn }}
@@ -884,6 +896,8 @@ const makeStyles = (c: ThemeColors) => StyleSheet.create({
   header:          { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: 1 },
   headerTitle:     { flex: 1, fontSize: 18, fontWeight: "800", textAlign: "center" },
   headerBtn:       { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+  fallbackNote:    { flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 16, marginTop: 10, borderRadius: 14, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 11 },
+  fallbackNoteTxt: { flex: 1, fontSize: 13, fontWeight: "600", lineHeight: 18 },
   hero:            { padding: 22, paddingTop: 26, gap: 12 },
   modeBadge:       { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99 },
   modeBadgeText:   { fontSize: 10, fontWeight: "800", color: "#fff", textTransform: "uppercase", letterSpacing: 0.7 },

@@ -22,6 +22,15 @@ export type SemanticTokens = {
   brandShadow:   string; // light: primary, dark: "#000"
   purpleShadow:  string; // light: purple,  dark: "#000"
 
+  // ── Brand card surfaces (premium cards, e.g. Finish the Sentence deck) ────
+  // A soft, light "medallion" the brand logo sits on so the dark-navy Us+
+  // wordmark stays legible in BOTH themes (the plate is intentionally light in
+  // dark mode too — it's the logo's backdrop, not a page surface). And a colored
+  // brand glow that, unlike brandShadow, keeps its hue in dark mode.
+  brandLogoPlate: string; // light: near-white blush / dark: light blush plate
+  brandGlow:      string; // brand primary in both themes (opacity lives in style)
+  onBrand:        string; // text/icon color that sits ON the brand gradient (both themes)
+
   // ── Gradient arrays ───────────────────────────────────────────────────────
   // 2-stop overlay or card-fill gradient (replaces {!darkMode && <LinearGradient>})
   cardGradient:    readonly [string, string]; // light: [primary+"18", accent+"18"], dark: [card, card]
@@ -74,6 +83,10 @@ export function deriveSemanticTokens(c: ThemeColors, isDark: boolean): SemanticT
       purpleBorder:   c.border,
       brandShadow:    "#000000",
       purpleShadow:   "#000000",
+      brandLogoPlate: mix("#FFFFFF", c.primary, 0.06), // light plate so the dark wordmark reads on the dark card
+      brandGlow:      c.primary,
+      onBrand:        "#FFFFFF", // the brand gradient is fixed coral→pink→purple in both themes
+
       cardGradient:   [c.card, c.card],
       filledGradient: [c.card, c.card],
       purpleGradient: [c.card, c.card],
@@ -98,6 +111,10 @@ export function deriveSemanticTokens(c: ThemeColors, isDark: boolean): SemanticT
     purpleBorder:   c.purple  + "30",
     brandShadow:    c.primary,
     purpleShadow:   c.purple,
+    brandLogoPlate: mix("#FFFFFF", c.primary, 0.05), // subtle blush plate, seamless on the light card
+    brandGlow:      c.primary,
+    onBrand:        "#FFFFFF",
+
     cardGradient:   [c.primary + "18", c.accent + "18"],
     filledGradient: [c.primary, c.accent],
     purpleGradient: [c.purple, c.secondary],

@@ -20,7 +20,6 @@ import {
 import { GrowTogetherDashboard } from "../components/GrowTogetherDashboard";
 import { DateNightQuestSetup, DateNightFrequency, DateNightBudget, DateNightStyle } from "../components/DateNightQuestSetup";
 import { DailyDevotionalSetup } from "../components/DailyDevotionalSetup";
-import { SaveTogetherSetup, SaveCategory } from "../components/SaveTogetherSetup";
 import { EveningWalkSetup, WalkFrequency, WalkLength } from "../components/EveningWalkSetup";
 import { HomeProjectPlanner } from "../components/HomeProjectPlanner";
 import { HomeProjectPlan } from "../lib/claudeService";
@@ -65,7 +64,7 @@ const MARRIAGE_FEATURE_ROWS: { route: string; icon: string; label: string; sub: 
 // as a legacy GoalsContext Goal instead of a Challenge — checked as a
 // fallback so old data doesn't become invisible under the new taxonomy.
 const LEGACY_GOAL_TYPE: Partial<Record<string, GoalType>> = {
-  pray: "prayer", datenight: "date-night", walk: "walk", save: "savings",
+  pray: "prayer", datenight: "date-night", walk: "walk",
 };
 
 // Recipe Royale's CREATION_OPTIONS id is "cook" but its growActivity is "recipe".
@@ -120,15 +119,11 @@ export default function GrowTogetherCategoryScreen() {
   const [showViewDash, setShowViewDash] = useState(false);
   const [logChallengeId, setLogChallengeId] = useState<string | null>(null);
   const [logAmount, setLogAmount] = useState(1);
-  const [logAmountText, setLogAmountText] = useState("");
   const logChallenge = activeChallenges.find(c => c.id === logChallengeId);
-  const isLogSave = logChallenge?.growActivity === "save";
 
   const handleLogSave = async () => {
     if (!logChallengeId) return;
-    const amount = isLogSave ? (parseFloat(logAmountText) || 0) : logAmount;
-    if (isLogSave && amount <= 0) return;
-    await logGrowTogether(logChallengeId, amount);
+    await logGrowTogether(logChallengeId, logAmount);
     setLogChallengeId(null);
   };
 
@@ -136,6 +131,8 @@ export default function GrowTogetherCategoryScreen() {
     // Family Night is its own dedicated swipe-deck screen, not a
     // Challenge-backed journey — always navigate straight there.
     if (opt.id === "family_night") { router.push("/family-night" as any); return; }
+    // Debt Payoff is a standalone tool (its own shared plan doc), not a Challenge.
+    if (opt.id === "debt") { router.push("/debt-payoff" as any); return; }
     const active = findActiveFor(opt, activeChallenges, goals);
     if (active?.kind === "challenge" && active.challenge.growActivity === "home") {
       router.push({ pathname: "/home-project", params: { challengeId: active.challenge.id } } as any);
@@ -210,23 +207,6 @@ export default function GrowTogetherCategoryScreen() {
     if (newId && isPaired && partner?.inviteCode) {
       sendConnectionPush(partner.inviteCode, `📖 ${myName} started a Daily Devotional journey!`,
         `A few minutes together in scripture every day — let's grow together 🙏`,
-        { type: "challenge_invite", challengeId: newId }).catch(() => {});
-    }
-  };
-
-  // Save Together
-  const SAVE_CATEGORY_NAMES: Record<SaveCategory, string> = { vacation: "Vacation", emergency: "Emergency Fund", home: "Home", wedding: "Wedding", custom: "" };
-  const startSaveTogether = async (category: SaveCategory, customName: string, targetAmount: number, currentAmount: number, dueDate: string | null) => {
-    const title = category === "custom" ? (customName || "Save Together") : `Save for ${SAVE_CATEGORY_NAMES[category]}`;
-    const newId = await addChallenge({
-      title, category: "Custom", mode: "grow_together", reward: "", consequence: "", revealMode: "mystery",
-      total: targetAmount, verification: "self_confirmed" as const, dueDate, growActivity: "save" as const, saveCategory: category,
-    });
-    recordActivity();
-    if (newId && currentAmount > 0) await logGrowTogether(newId, currentAmount);
-    if (newId && isPaired && partner?.inviteCode) {
-      sendConnectionPush(partner.inviteCode, `💰 ${myName} started saving for "${title}"!`,
-        `Target: $${targetAmount.toLocaleString()} — let's build this together`,
         { type: "challenge_invite", challengeId: newId }).catch(() => {});
     }
   };
@@ -487,8 +467,6 @@ export default function GrowTogetherCategoryScreen() {
       <MarriageJourneySetup visible={activeSetup === "book"} colors={colors} onClose={closeSetup}
         onComplete={async (topic) => { await startMarriageJourney(topic); }}
         onFinished={() => { closeSetup(); router.push("/marriage-journey" as any); }} />
-      <SaveTogetherSetup visible={activeSetup === "save"} colors={colors} onClose={closeSetup}
-        onComplete={async (category, customName, targetAmount, currentAmount, dueDate) => { await startSaveTogether(category, customName, targetAmount, currentAmount, dueDate); }} />
       <EveningWalkSetup visible={activeSetup === "walk"} colors={colors} onClose={closeSetup}
         onComplete={async (frequency, length, conversationPrompts) => { await startEveningWalk(frequency, length, conversationPrompts); }} />
       <HomeProjectPlanner visible={activeSetup === "home"} colors={colors} onClose={closeSetup}
@@ -513,7 +491,7 @@ export default function GrowTogetherCategoryScreen() {
         onClose={() => setShowViewDash(false)}
         onLog={() => {
           setShowViewDash(false);
-          if (viewChallenge) { setLogAmount(1); setLogAmountText(""); setLogChallengeId(viewChallenge.id); }
+          if (viewChallenge) { setLogAmount(1); setLogChallengeId(viewChallenge.id); }
         }}
         onMenu={() => setShowViewDash(false)}
       />
@@ -526,33 +504,17 @@ export default function GrowTogetherCategoryScreen() {
             <Text style={[logStyles.title, { color: colors.foreground }]}>Log Progress</Text>
             {logChallenge && <Text style={{ fontSize: 13, color: colors.mutedForeground, textAlign: "center" }}>{logChallenge.title}</Text>}
 
-            {isLogSave ? (
-              <View style={[logStyles.optionRow, { borderColor: colors.primary + "60" }]}>
-                <Text style={{ fontSize: 20, fontWeight: "900", color: colors.primary }}>$</Text>
-                <TextInput
-                  style={{ flex: 1, fontSize: 20, fontWeight: "900", color: colors.foreground, paddingVertical: 8 }}
-                  value={logAmountText}
-                  onChangeText={setLogAmountText}
-                  placeholder="0"
-                  placeholderTextColor={colors.mutedForeground}
-                  keyboardType="number-pad"
-                  autoFocus
-                  returnKeyType="done"
-                />
-              </View>
-            ) : (
-              <View style={{ flexDirection: "row", gap: 10 }}>
-                {[1, 3, 5, 10].map(n => (
-                  <Pressable
-                    key={n}
-                    style={[logStyles.optionRow, { flex: 1, justifyContent: "center", backgroundColor: logAmount === n ? colors.primary + "18" : colors.card, borderColor: logAmount === n ? colors.primary : colors.border + "40" }]}
-                    onPress={() => setLogAmount(n)}
-                  >
-                    <Text style={{ fontSize: 16, fontWeight: "800", color: logAmount === n ? colors.primary : colors.mutedForeground }}>+{n}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              {[1, 3, 5, 10].map(n => (
+                <Pressable
+                  key={n}
+                  style={[logStyles.optionRow, { flex: 1, justifyContent: "center", backgroundColor: logAmount === n ? colors.primary + "18" : colors.card, borderColor: logAmount === n ? colors.primary : colors.border + "40" }]}
+                  onPress={() => setLogAmount(n)}
+                >
+                  <Text style={{ fontSize: 16, fontWeight: "800", color: logAmount === n ? colors.primary : colors.mutedForeground }}>+{n}</Text>
+                </Pressable>
+              ))}
+            </View>
 
             <Pressable style={{ borderRadius: 16, overflow: "hidden" }} onPress={handleLogSave}>
               <LinearGradient colors={[colors.primary, colors.purple]} style={logStyles.startBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>

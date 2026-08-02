@@ -10,9 +10,10 @@
 //   • lib/dateIdeasDb.ts           → the wheel's own WheelCategory space (food,
 //     outdoors, fun, …) that every date idea and wheel segment is keyed to.
 //
-// The user's chosen model: KEEP the onboarding activity picker, and DERIVE each
-// partner's preferred WheelCategories from it. The one-time gate and the
-// in-wheel editor let a couple pick WheelCategories directly.
+// Model: each partner picks ACTIVITIES (interests) — in onboarding, the one-time
+// wheel gate, and the in-wheel editor. Both partners' picks are combined into a
+// couple interest profile (shared vs partner-only), and the wheel DERIVES its
+// weighted WheelCategories from that profile.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { WheelCategory } from "./dateIdeasDb";
@@ -48,8 +49,6 @@ export const PICKABLE_WHEEL_CATEGORIES: PickableCategory[] = [
   { id: "faith",         label: "Faith",          icon: "book-outline"             },
   { id: "budget",        label: "Free Fun",       icon: "gift-outline"             },
 ];
-
-const VALID_WHEEL_CATEGORIES = new Set<string>(PICKABLE_WHEEL_CATEGORIES.map(c => c.id));
 
 export function categoryLabel(cat: WheelCategory): string {
   return PICKABLE_WHEEL_CATEGORIES.find(c => c.id === cat)?.label ?? cat;
@@ -88,28 +87,43 @@ export const LANDING_COLLAPSE: Record<WheelCategory, WheelCategory> = {
   budget:        "fun",
 };
 
-// ── Combine both partners' picks into one weighted pool ───────────────────────
-// `byUser` maps each invite code → that partner's chosen WheelCategories. A
-// category's weight is how many partners chose it: 2 = both (prioritized), 1 =
-// one (still included so results never favor a single person). Solo (one key)
-// degrades to all weight-1. Output is sorted by weight desc, then PICKABLE order.
+// ── Couple interest profile ───────────────────────────────────────────────────
+// From each partner's own interest list (keyed by invite code) → the union
+// (combined), the intersection (shared — picked by BOTH), and everything picked
+// by only one partner (partnerOnly). Solo (0-1 partners): no one to share with,
+// so every pick is treated as one-sided. Deterministic + order-stable so both
+// devices compute the identical profile.
+export function computeCoupleInterests(
+  interestsByUser: Record<string, string[] | undefined>,
+): { combined: string[]; shared: string[]; partnerOnly: string[] } {
+  const lists = Object.values(interestsByUser ?? {}).map(l => (Array.isArray(l) ? l : []));
+  const combined = [...new Set(lists.flat())];
+  if (lists.length <= 1) return { combined, shared: [], partnerOnly: combined };
+  const sets = lists.map(l => new Set(l));
+  const shared = combined.filter(a => sets.every(s => s.has(a)));
+  const sharedSet = new Set(shared);
+  const partnerOnly = combined.filter(a => !sharedSet.has(a));
+  return { combined, shared, partnerOnly };
+}
+
+// ── Weighted wheel categories from the couple interest profile ────────────────
+// Shared interests' categories get the highest weight (2, prioritized); the
+// categories of partner-only interests get a lower but meaningful weight (1), so
+// both people still get turns. A category in both buckets keeps the higher
+// weight. Output sorted by weight desc, then PICKABLE order.
 export type WeightedCategory = { category: WheelCategory; weight: number };
 
-export function combineCoupleCategories(
-  byUser: Record<string, string[] | undefined>,
+export function combineInterestCategories(
+  shared: string[], partnerOnly: string[],
 ): WeightedCategory[] {
   const weight = new Map<WheelCategory, number>();
-  for (const list of Object.values(byUser ?? {})) {
-    if (!Array.isArray(list)) continue;
-    const seen = new Set<WheelCategory>();
-    for (const raw of list) {
-      if (!VALID_WHEEL_CATEGORIES.has(raw)) continue;
-      const cat = raw as WheelCategory;
-      if (seen.has(cat)) continue;      // one partner counts a category once
-      seen.add(cat);
-      weight.set(cat, (weight.get(cat) ?? 0) + 1);
+  const apply = (ids: string[], w: number) => {
+    for (const cat of deriveWheelCategoriesFromActivities(ids)) {
+      weight.set(cat, Math.max(weight.get(cat) ?? 0, w));
     }
-  }
+  };
+  apply(partnerOnly, 1);
+  apply(shared, 2);
   const order = PICKABLE_WHEEL_CATEGORIES.map(c => c.id);
   return [...weight.entries()]
     .map(([category, w]) => ({ category, weight: w }))

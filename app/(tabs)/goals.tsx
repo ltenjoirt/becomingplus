@@ -221,7 +221,10 @@ export default function GoalsScreen() {
 
   // ── Grow Together: journeys from the Challenge/growActivity system ─────────
   const growChallenges = useMemo(
-    () => activeChallenges.filter(c => c.mode === "grow_together"),
+    // Save Together was removed — never surface any legacy growActivity "save"
+    // challenge (from old cached/Firestore data) as a journey, so the feature
+    // can't reappear.
+    () => activeChallenges.filter(c => c.mode === "grow_together" && c.growActivity !== "save"),
     [activeChallenges],
   );
 

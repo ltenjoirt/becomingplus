@@ -10,6 +10,10 @@ import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { useStreak } from "../context/StreakContext";
 import { ConfettiOverlay } from "./ConfettiOverlay";
 import { haptic } from "../lib/playTogetherHaptics";
+import { useGameRestart } from "./useGameRestart";
+import { GameRestartButton, StartingOverOverlay } from "./GameRestartButton";
+import { GameRulesButton } from "./GameRulesButton";
+import { GAME_RULES } from "../constants/gameRules";
 import { TRUTHS, DARES, TruthOrDarePrompt } from "../lib/playTogetherContent/truthOrDare";
 
 const SESSION_GOAL = 5;
@@ -62,6 +66,7 @@ function TruthOrDareContent({
 }: Omit<Props, "visible" | "session"> & { session: GameSession }) {
   const { colors } = useTheme();
   const insets      = useSafeAreaInsets();
+  const { restart, restarting } = useGameRestart(session.id);
   const { submitTruthOrDareCompletion, completeTruthOrDareSession } = useGameSessionActions();
   const { recordActivity } = useStreak();
   const S = useMemo(() => makeStyles(colors), [colors]);
@@ -113,7 +118,10 @@ function TruthOrDareContent({
           <Ionicons name="close" size={24} color={colors.foreground} />
         </Pressable>
         <Text style={[S.navTitle, { color: colors.foreground }]} numberOfLines={1}>Truth or Dare</Text>
-        <View style={{ width: 40 }} />
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <GameRulesButton rules={GAME_RULES.truth_or_dare} title="Truth or Dare" color={ACCENT} />
+          <GameRestartButton onPress={restart} color={colors.mutedForeground} disabled={restarting} />
+        </View>
       </View>
 
       {phase === "intro" && (
@@ -237,6 +245,7 @@ function TruthOrDareContent({
           </Pressable>
         </ScrollView>
       )}
+      <StartingOverOverlay visible={restarting} />
     </View>
   );
 }

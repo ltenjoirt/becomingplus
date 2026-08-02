@@ -34,7 +34,6 @@ export interface SessionData {
   participantIds?: string[];
   status?: string;
   completedBy?: string[];
-  twoTruthsCreatedBy?: string[];
   turnState?: {
     version?: number;
     currentTurn?: string;
@@ -50,12 +49,10 @@ export const TURN_GAMES = new Set<string>([
 ]);
 
 // Simultaneous-answer comparison games + creative submission games: all share
-// the completedBy/status model (markParticipantComplete). Two Truths also uses
-// it for its guessing gate (its create gate is resolved separately).
+// the completedBy/status model (markParticipantComplete).
 export const COMPLETION_GAMES = new Set<string>([
-  "would_you_rather", "this_or_that", "most_likely",
+  "most_likely",
   "finish_sentence", "caption_this", "draw_together", "photo_prompt",
-  "two_truths_a_lie",
 ]);
 
 /**
@@ -131,44 +128,6 @@ function completionResolver(
 }
 
 /**
- * Two Truths create gate. A member newly added to twoTruthsCreatedBy means the
- * partner should add theirs, or (once both created) it's time to guess. Uses
- * response_required for both (generic "it's your turn" copy — never the
- * drawing-specific guess copy).
- * @param {SessionData | undefined} before Pre-update session.
- * @param {SessionData} after Post-update session.
- * @return {ResolvedEvent[]} Resolved events.
- */
-function twoTruthsCreateResolver(
-  before: SessionData | undefined, after: SessionData,
-): ResolvedEvent[] {
-  const bc = new Set(before?.twoTruthsCreatedBy ?? []);
-  const ac = after.twoTruthsCreatedBy ?? [];
-  const added = ac.filter((c) => !bc.has(c));
-  if (!added.length) return [];
-  const actor = added[added.length - 1];
-  const participants = after.participantIds ?? [];
-  const allCreated = participants.length > 0 &&
-    participants.every((id) => ac.includes(id));
-  if (allCreated) {
-    const recipient = participants.find((id) => id !== actor);
-    return recipient ? [{
-      eventType: "response_required",
-      recipient,
-      actor,
-      turnKey: "guess_unlocked",
-    }] : [];
-  }
-  const pending = participants.filter((id) => !ac.includes(id));
-  return pending.map((recipient) => ({
-    eventType: "response_required",
-    recipient,
-    actor,
-    turnKey: `create_${actor}`,
-  }));
-}
-
-/**
  * Resolve all notification events for a session change.
  * @param {SessionData | undefined} before Pre-update session.
  * @param {SessionData} after Post-update session.
@@ -181,9 +140,6 @@ export function resolveEvents(
   if (!gt) return [];
   if (TURN_GAMES.has(gt)) return turnResolver(before, after);
   const events: ResolvedEvent[] = [];
-  if (gt === "two_truths_a_lie") {
-    events.push(...twoTruthsCreateResolver(before, after));
-  }
   if (COMPLETION_GAMES.has(gt)) {
     events.push(...completionResolver(before, after));
   }
@@ -197,12 +153,10 @@ export const GAME_LABELS: Record<string, string> = {
   hangman: "Hangman",
   draw_together: "Draw Together",
   photo_prompt: "Photo Prompt",
-  two_truths_a_lie: "Two Truths & a Lie",
   finish_sentence: "Finish the Sentence",
   caption_this: "Caption This",
-  this_or_that: "This or That",
-  would_you_rather: "Would You Rather",
   most_likely: "Most Likely To",
+  rank_it: "Rank It",
   truth_or_dare: "Truth or Dare",
 };
 

@@ -139,9 +139,8 @@ export type Challenge = {
   // Bible Trivia mini-game — see components/TriviaGameScreen.tsx
   // Verse Duel mini-game — see components/VerseDuelGameScreen.tsx
   // Chore Race mini-game — see components/ChoreRaceGameScreen.tsx
-  // (Would You Rather / This or That / Most Likely To /
-  // Truth or Dare are NOT challenges — they're instant, ephemeral sessions;
-  // see context/GameSessionContext.tsx.)
+  // (Play Together games like Most Likely To / Truth or Dare are NOT challenges —
+  // they're instant, ephemeral sessions; see context/GameSessionContext.tsx.)
   gameType?:           "trivia" | "verse" | "chore";
   triviaDifficulty?:   TriviaDifficulty;
   triviaQuestionIds?:  string[];  // fixed set both partners answer, chosen once at send time

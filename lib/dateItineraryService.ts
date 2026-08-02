@@ -78,6 +78,9 @@ export type DateItinerary = {
   generatedAt:    string;
   nearbyPlaces?:  PlaceResult[];
   anchorTitle?:   string;
+  // True when this is the local guaranteed fallback (generation timed out/failed).
+  // The screen shows a small, non-technical "backup itinerary" note; never an error.
+  usedFallback?:  boolean;
 };
 
 export type SelectedIdeaContext = {
@@ -124,6 +127,16 @@ function extractJson(text: string): string {
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Reject if `p` doesn't settle within `ms`, so a single generation attempt can
+// never hang the flow indefinitely (a Firebase call that stalls past the deadline
+// is treated as a failed attempt → we move on / fall back).
+export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    p.then(v => { clearTimeout(t); resolve(v); }, e => { clearTimeout(t); reject(e); });
+  });
 }
 
 // Retries transient failures (network blips, rate limits, empty responses)
@@ -748,7 +761,10 @@ async function attemptGenerateDateItinerary(
   const anchorForSystem = expectedTitle ?? (isNightIn ? "Night In Date" : "Date Night");
   const system = buildSystemPrompt(anchorForSystem);
 
-  const text   = await callClaude(prompt, 2400, system);
+  // Single inner call — the caller (generateDateItinerary) owns the retry budget
+  // (max 2 attempts) and the per-attempt timeout, so we don't multiply retries or
+  // let one attempt run far past its cap.
+  const text   = await callClaude(prompt, 2400, system, 1);
   const parsed = JSON.parse(extractJson(text));
 
   console.log("-------------------------");
@@ -756,7 +772,9 @@ async function attemptGenerateDateItinerary(
   console.log("-------------------------");
 
   if (expectedTitle && parsed.dateTitle !== expectedTitle) {
-    console.error(`[Itinerary] ANCHOR VIOLATION: expected "${expectedTitle}", got "${parsed.dateTitle}"`);
+    // Handled + retryable (the caller retries, then falls back) — dev warn only,
+    // so it never triggers the RN error overlay.
+    if (__DEV__) console.warn(`[Itinerary] anchor mismatch: expected "${expectedTitle}", got "${parsed.dateTitle}" — retrying/falling back`);
     throw new Error(
       `Itinerary anchor violation: expected "${expectedTitle}", got "${parsed.dateTitle}"`
     );
@@ -849,8 +867,9 @@ function buildFallbackItinerary(
     dateTitle:       anchorTitle,
     dateType:        params.dateType,
     city:            params.city,
-    estimatedBudget: "$40–90",
-    totalTime:       "3–4 hours",
+    // Reflect the couple's picked idea's budget/time when we have them.
+    estimatedBudget: params.selectedIdea?.estimatedCost ?? "$40–90",
+    totalTime:       params.selectedIdea?.estimatedTime ?? "3–4 hours",
     romanticScore:   8,
     gradientColors,
     timeline,
@@ -871,6 +890,7 @@ function buildFallbackItinerary(
     generatedAt:  new Date().toISOString(),
     nearbyPlaces: params.nearbyPlaces,
     anchorTitle:  params.selectedIdea?.title,
+    usedFallback: true,
   };
 }
 
@@ -900,22 +920,35 @@ export async function generateDateItinerary(
     return buildFallbackItinerary(params, gradientColors);
   }
 
-  const ATTEMPTS = 3;
+  // At most 2 attempts, each hard-capped by a timeout so generation can never run
+  // indefinitely. A "deadline-exceeded" / offline / timeout is just a failed
+  // attempt — we retry once, then use the local fallback.
+  const ATTEMPTS = 2;
+  const ATTEMPT_TIMEOUT_MS = 22000;
   let lastErr: unknown;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     try {
-      return await attemptGenerateDateItinerary(params, gradientColors);
+      return await withTimeout(attemptGenerateDateItinerary(params, gradientColors), ATTEMPT_TIMEOUT_MS, "itinerary-generation");
     } catch (err) {
       lastErr = err;
-      console.warn(`[Itinerary] generation attempt ${attempt}/${ATTEMPTS} failed:`, err instanceof Error ? err.message : err);
+      if (__DEV__) console.warn(`[Itinerary] generation attempt ${attempt}/${ATTEMPTS} failed:`, err instanceof Error ? err.message : err);
     }
   }
 
-  // Every real attempt failed — never surface an error screen. Hand back a
-  // fully valid, still-real (venues are genuine, just AI-prose-free)
-  // itinerary so the date can go ahead regardless.
-  console.error("[Itinerary] All generation attempts failed, using guaranteed fallback:", lastErr);
-  return buildFallbackItinerary(params, gradientColors);
+  // Every real attempt failed (timeout, deadline-exceeded, offline, …). This is
+  // an EXPECTED, handled path — NOT an error. Hand back a fully valid, still-real
+  // (venues are genuine) itinerary so the date can go ahead. Logged only in dev,
+  // and only with console.warn, so it never triggers the RN error overlay or
+  // exposes anything to the user.
+  try {
+    const fallback = buildFallbackItinerary(params, gradientColors);
+    if (__DEV__) console.warn("[Itinerary] Using guaranteed fallback after generation didn't complete:", lastErr instanceof Error ? lastErr.message : lastErr);
+    return fallback;
+  } catch (fallbackErr) {
+    // Only a truly unexpected failure (the fallback itself broke) is a real error.
+    console.error("[Itinerary] Fallback itinerary generation failed unexpectedly:", fallbackErr);
+    throw fallbackErr;
+  }
 }
 
 // Re-runs generation with the exact params from the last call — used by the

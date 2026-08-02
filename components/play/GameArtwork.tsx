@@ -12,8 +12,8 @@ import { GameSceneSvg, makeTones } from "./gameArt";
 // centered on top (see gameArt.tsx). The accent carries the category color (Us+
 // pink / coral / purple only). Decorative: marked no-hide-descendants so screen
 // readers skip it and read the card's title + description. Falls back to the
-// Ionicons motif if no gameId/category is given. Used by GameCard,
-// FeaturedGameCard, and the details screen — one look, three sizes via iconSize.
+// Ionicons motif if no gameId/category is given. Used by GameCard, HistoryCard,
+// and the Partner Quiz intro — one look, several sizes via iconSize.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function GameArtwork({

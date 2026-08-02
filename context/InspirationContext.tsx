@@ -93,6 +93,7 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
     readMarked.current = false;
     setLoading(true);
 
+    let cancelled = false;
     (async () => {
       // Try local cache while network request is in-flight. The cache key
       // includes dateKey, so a different (simulated) day can never hit the
@@ -131,7 +132,11 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
       }
 
       // Real-time listener (keyed to the app-date doc via the service layer).
-      unsubRef.current = listenToTodayInspiration(coupleId, rec => {
+      // Guarded by `cancelled`: a dep change/unmount during the await above must
+      // not attach a listener that outlives the (already-run) cleanup or setState
+      // after unmount.
+      if (cancelled) return;
+      const unsub = listenToTodayInspiration(coupleId, rec => {
         if (!rec) return; // keep whatever fallback/cache is already showing
         setRecord(rec);
         setItem({
@@ -146,9 +151,11 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
         // Persist to this day's local cache entry.
         AsyncStorage.setItem(cacheKeyFor(dateKey), JSON.stringify({ date: dateKey, record: rec })).catch(() => {});
       });
+      if (cancelled) { unsub(); return; }  // torn down during attach → close immediately
+      unsubRef.current = unsub;
     })();
 
-    return () => { unsubRef.current?.(); };
+    return () => { cancelled = true; unsubRef.current?.(); };
   }, [coupleId, mode, faithCouple, dateKey]);
 
   // ── Solo mode: deterministic local selection, unless today's manual

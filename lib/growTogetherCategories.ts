@@ -65,7 +65,6 @@ export const GROW_ACTIVITY_CATEGORY: Record<string, LifeCategory> = {
   datenight: "Date Night", book: "Marriage",
   walk: "Fitness",
   home: "Home",
-  save: "Money",
   family: "Family", adventure: "Family", volunteer: "Family",
   custom_gt: "Custom",
 };
@@ -92,7 +91,7 @@ export const CREATION_OPTIONS: CreationOption[] = [
 
   { kind: "bespoke", id: "home", label: "Home Project",  icon: "construct-outline",  description: "Let AI build a roadmap for your next home project.", category: "Home" },
 
-  { kind: "bespoke", id: "save", label: "Save Together", icon: "wallet-outline", description: "Save toward something together.", category: "Money" },
+  { kind: "bespoke", id: "debt", label: "Debt Payoff", icon: "trending-down-outline", description: "Build a plan to become debt free together.", category: "Money" },
 
   // Family creation options (Family Night / Weekend Adventure / Volunteer
   // Together) were removed with the Family category — Family is out of the
@@ -123,7 +122,6 @@ export const GROW_ACTIVITY_META: Record<string, { icon: string; description: str
   book:       { icon: "library-outline",  description: "Guided lessons to strengthen your marriage." },
   walk:       { icon: "walk-outline",      description: "Evening walks, side by side." },
   home:       { icon: "construct-outline", description: "Let AI build a roadmap for your next home project." },
-  save:       { icon: "wallet-outline",    description: "Save toward something together." },
   family:     { icon: "people-outline",    description: "Family nights, together." },
   adventure:  { icon: "compass-outline",   description: "Weekend adventures, together." },
   volunteer:  { icon: "gift-outline",      description: "Give back together." },
@@ -151,12 +149,12 @@ export const COMING_SOON_ITEMS: ComingSoonItem[] = [
   // Date Night — moved to live directly on the Date Wheel page
   // (app/date-wheel.tsx) instead of the category browse list, since Date
   // Night now skips straight to the wheel.
-  // Home
-  { label: "Cleaning Sprint", icon: "timer-outline", category: "Home" },
-  { label: "Grocery List",    icon: "cart-outline",  category: "Home" },
-  // Money
+  // Home — has only its one live experience (Home Project), so no "Coming Soon"
+  // placeholders: its section is hidden entirely (like Faith) and Home Project is
+  // the only activity shown. (Cleaning Sprint / Grocery List were removed so they
+  // can't reappear from cached or conditional data.)
+  // Money — Debt Payoff is now a real feature (bespoke option → /debt-payoff).
   { label: "Budget Together",    icon: "pie-chart-outline",     category: "Money" },
-  { label: "Debt Payoff",        icon: "trending-down-outline", category: "Money" },
   { label: "No Spend Challenge", icon: "ban-outline",           category: "Money" },
   // Custom
   { label: "Create Your Own Habit",     icon: "add-circle-outline", category: "Custom" },

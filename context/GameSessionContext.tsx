@@ -7,9 +7,19 @@ import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 import { saveGameHistory } from "../lib/gameHistoryService";
 import { recordPlayTogetherCompletion } from "../lib/playTogetherStatsService";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { PLAY_GAME_META, buildSessionQuestionIds, RETIRED_GAME_TYPES } from "../lib/playTogetherGames";
+import { deleteDraft } from "../lib/drawTogetherDraft";
+import { deletePhotoDraft } from "../lib/photoPromptDraft";
+import { createInitialState as createFinishSentenceState, type FinishSentenceState } from "../lib/finishSentence/model";
+import { createInitialState as createRankItState, RANK_IT_TOTAL_ROUNDS, type RankItState } from "../lib/rankIt/model";
+import { pickRankItCategoryIds } from "../constants/rankItCategories";
+import { createInitialState as createDrawTogetherState, type DrawTogetherState } from "../lib/drawTogether/model";
+import { createCaptionThisState, type CaptionThisState } from "../lib/captionThis/model";
+import { pickDrawModifier } from "../constants/drawPrompts";
 
-// Play Together's answer-based games (Would You Rather, This or That, Never
-// Have I Ever, Most Likely To) are instant AND asynchronous: tapping a game
+// Play Together's answer-based games (Most Likely To) are instant AND
+// asynchronous: tapping a game
 // opens it immediately — no invitation, no waiting room, no partner-online
 // requirement — but each partner's picks are still tracked and compared
 // once both have answered. Two ways to play:
@@ -26,11 +36,9 @@ import { recordPlayTogetherCompletion } from "../lib/playTogetherStatsService";
 // completed together in the room, not answered privately) — it keeps its
 // own simpler completion-tracking flow, untouched by any of this.
 export type PlayGameType =
-  | "would_you_rather" | "this_or_that" | "most_likely" | "truth_or_dare"
+  | "most_likely" | "truth_or_dare"
   // Free-text write-then-reveal games (FreeTextRevealGame engine).
   | "finish_sentence" | "caption_this"
-  // Two-phase create → guess → reveal game (TwoTruthsGameScreen).
-  | "two_truths_a_lie"
   // Creative media-submission games (useCreativeGameFlow).
   | "draw_together"
   | "photo_prompt"
@@ -40,7 +48,9 @@ export type PlayGameType =
   | "connect_four"
   | "dots_and_boxes"
   // Word games (useTurnGameFlow + the Word Game Engine) — Hangman first.
-  | "hangman";
+  | "hangman"
+  // Rank It — both partners drag 5 items into order, then reveal + insights.
+  | "rank_it";
 
 export type GameMode = "separate" | "local";
 
@@ -110,15 +120,6 @@ export type GameSession = {
   // merges cleanly and syncs live to both partners via the session listener.
   // Key: `${questionId}::${targetCode}::${fromCode}` → reaction id.
   responseReactions?: Record<string, string>;
-  // Two Truths & a Lie — the first phase-gate: invite codes who have submitted
-  // their three statements. Guessing unlocks once BOTH are present. Lives on the
-  // session (not just the answers) so both partners' live listeners react to it
-  // (the second gate reuses the standard completedBy/status = who has guessed).
-  // Distinct from `createdBy` above (which is the session's creator).
-  twoTruthsCreatedBy?: string[];
-  // Two Truths & a Lie — each viewer's one favorited truth (self-describing so a
-  // future Memories feature can read it directly). Key: viewer invite code.
-  twoTruthsFavorites?: Record<string, { id: string; text: string; author: string }>;
   // Creative games (Draw Together) — invite codes who have opened the shared
   // reveal at least once. The session finalizes once BOTH have viewed.
   revealViewedBy?:    string[];
@@ -130,6 +131,27 @@ export type GameSession = {
   // until the first player opens the session and the engine lazily initializes
   // it (race-safe, random first player chosen exactly once). See TurnGameState.
   turnState?:         TurnGameState;
+  // Finish the Sentence — the turn-based round model (selector draws a card of
+  // two prompts, chooses one, partner finishes it, both reveal, turn switches).
+  // Absent until the first player initializes it. Lives on the doc so the single
+  // session listener syncs it to both partners. See lib/finishSentence/model.
+  finishSentence?:    FinishSentenceState;
+  // Rank It — both partners' rankings across 3 rounds. Absent until initialized.
+  // Lives on the doc so the single session listener syncs it to both partners.
+  rankIt?:            RankItState;
+  // Draw Together — collaborative turn-based drawing (one shared canvas, 6 turns).
+  // Absent until initialized; synced to both partners via the session listener.
+  drawTogether?:      DrawTogetherState;
+  // Caption This — couples laughter game (host picks a category, both secretly
+  // pick a caption per image, reveal + react, no scores). Lives on the doc so the
+  // one session listener syncs it to both partners. See lib/captionThis/model.
+  captionThis?:       CaptionThisState;
+  // ── Shared two-player Ready gate (synchronous games) ───────────────────────
+  // Standardized start flow: invite codes who've tapped "I'm Ready", and the
+  // single server timestamp both devices derive the 3·2·1 countdown from. See
+  // lib/readyGate + components/ReadyGate. Absent until the first ready tap.
+  readyBy?:            string[];
+  countdownStartedAt?: string | null;
 };
 
 // gameSessions/{sessionId}/answers/{userId}_{questionId} — one doc per
@@ -155,9 +177,9 @@ function answerDocId(userId: string, questionId: string) {
 }
 
 // Optional phase-accurate push copy for markParticipantComplete — lets a game
-// with a non-standard flow (Two Truths & a Lie) reuse the SAME race-safe
-// completion transaction while sending its own notification wording, instead of
-// the choice-game default ("your turn to answer the same questions").
+// with a non-standard flow reuse the SAME race-safe completion transaction while
+// sending its own notification wording, instead of the choice-game default
+// ("your turn to answer the same questions").
 export type CompletePushCopy = {
   waiting?: { title: string; body: string };
   ready?:   { title: string; body: string };
@@ -175,6 +197,19 @@ type Ctx = {
   // findActiveSession skips it) and records the replacement so the partner still
   // inside it can hop straight to the fresh game. No ghost, no blocking.
   abandonSession:    (sessionId: string, replacedBy?: string | null) => Promise<void>;
+  // ── Standardized Continue Playing controls (used by every game) ────────────
+  // Start Over — the ONE shared restart: reads the real session, discards it
+  // FIRST, then creates a fresh replacement (new prompts) and links them. Only
+  // needs the session id; the game type is read from the doc. Returns the new
+  // session id, or null on failure (caller surfaces an error — never silent).
+  restartGameSession:     (gameId: string) => Promise<string | null>;
+  // Same function, named for the conversation prompt games that all share it.
+  restartConversationGame: (gameId: string) => Promise<string | null>;
+  // Swipe-to-delete: remove an unfinished session from both partners' Continue
+  // Playing lists (soft-delete). No replacement game. false on hard failure.
+  deleteGameSession:  (gameId: string, gameType?: PlayGameType) => Promise<boolean>;
+  // Clear device-local cached state for a session (drafts + AsyncStorage).
+  clearLocalGameState: (gameId: string, gameType?: PlayGameType) => Promise<void>;
   // Autosaves one answer immediately — called the instant a pick is made (choice
   // games) or a response is submitted (free-text games). Returns whether the
   // write was persisted-or-queued (Firestore commits to the durable local cache
@@ -201,10 +236,6 @@ type Ctx = {
   // Set (or clear, when reaction is null) a viewer's reaction on one response.
   // Merges into the session's responseReactions map; both partners see it live.
   setResponseReaction: (sessionId: string, key: string, reaction: string | null) => Promise<void>;
-  // Two Truths & a Lie — record that a player submitted their statements (first
-  // gate) and notify the partner; and favorite one truth on the reveal screen.
-  recordTwoTruthsCreated: (sessionId: string, userId: string) => Promise<void>;
-  setTwoTruthsFavorite:   (sessionId: string, userId: string, fav: { id: string; text: string; author: string } | null) => Promise<void>;
   // Creative reveal — record that `userId` opened the reveal; resolves to true
   // once every participant has (→ the reveal screen then finalizes the session).
   markRevealViewed:       (sessionId: string, userId: string) => Promise<boolean>;
@@ -222,13 +253,15 @@ const GameSessionCtx = createContext<Ctx>({
   findActiveSession: async () => null,
   startSession:       async () => null,
   abandonSession:     async () => {},
+  restartGameSession: async () => null,
+  restartConversationGame: async () => null,
+  deleteGameSession:  async () => false,
+  clearLocalGameState: async () => {},
   submitAnswer:        async () => false,
   getAnswers:          async () => ({}),
   markParticipantComplete: async () => {},
   finalizeSession:     async () => {},
   setResponseReaction: async () => {},
-  recordTwoTruthsCreated: async () => {},
-  setTwoTruthsFavorite: async () => {},
   markRevealViewed: async () => false,
   submitTruthOrDareCompletion: async () => {},
   completeTruthOrDareSession: async () => {},
@@ -275,7 +308,9 @@ export function usePendingGameSessions(myCode: string | null): GameSession[] {
     const unsub = onSnapshot(q, snap => {
       const all = snap.docs.map(d => d.data() as GameSession);
       const pending = all
-        .filter(s => s.status !== "completed")
+        // Drop completed AND any retired game types (old stored sessions of
+        // removed games never appear in Continue Playing again).
+        .filter(s => s.status !== "completed" && !RETIRED_GAME_TYPES.includes(s.gameType))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       setSessions(pending);
     }, () => {});
@@ -324,20 +359,140 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
   ): Promise<string | null> => {
     if (!myCode) return null;
     const id = `gs_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const now = new Date().toISOString();
+    const participantIds = partnerCode ? [myCode, partnerCode] : [myCode];
     const session: GameSession = {
       id, gameType, title, mode,
       coupleId: coupleId ?? myCode,
       questionIds,
       totalRounds: questionIds.length,
       createdBy: myCode,
-      participantIds: partnerCode ? [myCode, partnerCode] : [myCode],
+      participantIds,
       completedBy: [],
       status: "in_progress",
-      createdAt: new Date().toISOString(),
+      createdAt: now,
     };
+    // Finish the Sentence is turn-based, not answer-comparison: initialize its
+    // round model here so BOTH the shared launch AND the shared Start Over
+    // (restartGameSession → startSession) produce a ready turn-based session with
+    // no per-game special-casing anywhere else. The creator draws first.
+    if (gameType === "finish_sentence") {
+      const responder = partnerCode || myCode;
+      session.finishSentence = createFinishSentenceState(
+        myCode, responder,
+        `rd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, now,
+      );
+    }
+    // Rank It is also self-initializing here, so the shared launch AND the shared
+    // Start Over both produce a ready session (random categories chosen once).
+    if (gameType === "rank_it") {
+      session.rankIt = createRankItState(participantIds, pickRankItCategoryIds(RANK_IT_TOTAL_ROUNDS), now);
+    }
+    // Draw Together — collaborative turn game. Starts in "category_select": the
+    // host (creator) picks a category + topic before the ready gate. No topic is
+    // pre-picked; the shared launch AND Start Over both drop the host onto the
+    // category screen (partner sees a waiting screen).
+    if (gameType === "draw_together") {
+      session.drawTogether = createDrawTogetherState(participantIds, pickDrawModifier(), now, myCode);
+    }
+    // Caption This — cooperative laughter game. Starts in "category_select": the
+    // host (creator) picks a category before the images/cards are built. Shared
+    // launch AND Start Over both drop the host on the category screen.
+    if (gameType === "caption_this") {
+      session.captionThis = createCaptionThisState(participantIds, myCode, now);
+    }
     await setDoc(doc(db, "gameSessions", id), session);
     return id;
   }, [myCode, partnerCode, coupleId]);
+
+  // ── Shared Continue Playing controls ───────────────────────────────────────
+  // Every game routes through these three functions so restart/delete behave
+  // identically for all game types (no per-game restart logic).
+
+  // Clear ALL device-local cached state for a session so nothing can resurface
+  // after a restart/delete: the creative-media drafts (Draw Together strokes,
+  // Photo Prompt image + metadata) AND every AsyncStorage draft the conversation
+  // games autosave, which are all keyed by "::${sessionId}::" (see the draftKey
+  // helpers in FreeTextRevealGame). Best-effort — a failure
+  // here never blocks the restart, and stale keys are namespaced by the OLD
+  // session id so they can't leak into the fresh one regardless.
+  const clearLocalGameState = useCallback(async (gameId: string, gameType?: PlayGameType): Promise<void> => {
+    if (gameType === "draw_together" && myCode) await deleteDraft(myCode, gameId).catch(() => {});
+    if (gameType === "photo_prompt"  && myCode) await deletePhotoDraft(myCode, gameId).catch(() => {});
+    try {
+      const keys = await AsyncStorage.getAllKeys();
+      const mine = keys.filter(k => k.includes(`::${gameId}::`));
+      if (mine.length) await AsyncStorage.multiRemove(mine);
+    } catch {}
+  }, [myCode]);
+
+  // Delete (remove from Continue Playing) for BOTH partners. A hard Firestore
+  // delete is forbidden by the rules and would orphan the answers subcollection,
+  // so this is a soft-delete: the doc is marked terminal, which drops it out of
+  // usePendingGameSessions on both devices in real time. No replacement game is
+  // created. Returns false on a hard failure so the caller can restore the card.
+  const deleteGameSession = useCallback(async (gameId: string, gameType?: PlayGameType): Promise<boolean> => {
+    try {
+      await updateDoc(doc(db, "gameSessions", gameId), {
+        status: "completed", abandoned: true, replacedBy: null,
+        completedAt: new Date().toISOString(),
+      });
+      if (gameType) await clearLocalGameState(gameId, gameType).catch(() => {});
+      return true;
+    } catch {
+      return false;
+    }
+  }, [clearLocalGameState]);
+
+  // ── The ONE shared restart used by every game (Start Over) ─────────────────
+  // Order matters and fixes the "not reliably fresh" bug:
+  //   1. Read the ACTUAL session doc (never a locally-cached id/type) for its
+  //      authoritative gameType.
+  //   2. Abandon the OLD doc FIRST — awaited and NOT swallowed — so it stops
+  //      matching every active-status query (usePendingGameSessions /
+  //      findActiveSession) BEFORE any replacement exists. This is what prevents
+  //      duplicate active sessions and a stale session being resumed.
+  //   3. Clear the old session's local cache / AsyncStorage.
+  //   4. Create the fresh replacement (new shuffled prompts).
+  //   5. Link old → new so a partner still inside the old game transitions across.
+  // Any failure throws → returns null so the caller can surface an error and
+  // never silently fail. Guarantees exactly one active session of that type after.
+  const restartGameSession = useCallback(async (gameId: string): Promise<string | null> => {
+    if (!myCode) return null;
+    try {
+      const ref  = doc(db, "gameSessions", gameId);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) return null;
+      const old = snap.data() as GameSession;
+      const gameType = old.gameType;
+      const mode = old.mode ?? "separate";   // keep the couple's chosen play mode
+
+      // 2. Discard the old session first (awaited — a failure aborts the restart).
+      await updateDoc(ref, {
+        status: "completed", abandoned: true, completedAt: new Date().toISOString(),
+      });
+
+      // 3. Purge the old session's local state (best-effort).
+      await clearLocalGameState(gameId, gameType).catch(() => {});
+
+      // 4. Create the fresh replacement (new shuffled prompts, same mode).
+      const newId = await startSession(
+        gameType, PLAY_GAME_META[gameType].label, mode, buildSessionQuestionIds(gameType),
+      );
+      if (!newId) return null;
+
+      // 5. Point the abandoned doc at the replacement so the partner can hop over.
+      await updateDoc(ref, { replacedBy: newId }).catch(() => {});
+      return newId;
+    } catch {
+      return null;
+    }
+  }, [myCode, startSession, clearLocalGameState]);
+
+  // Alias — the shared restart is the same for every conversation prompt game
+  // (Finish the Sentence, Caption This, Rank It, etc.); they all call this one
+  // function, never their own logic.
+  const restartConversationGame = restartGameSession;
 
   const submitAnswer = useCallback(async (sessionId: string, questionId: string, userId: string, answer: string): Promise<boolean> => {
     const a: GameAnswer = { sessionId, userId, questionId, answer, answeredAt: new Date().toISOString() };
@@ -406,39 +561,6 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
     // push here — it would double-fire alongside the server.
     void sessionAfter; void resultStatus; void pushCopy;
   }, [myCode, myName, partnerName]);
-
-  // ── Two Truths & a Lie — first phase gate (statements submitted) ──────────
-  // Race-safe like markParticipantComplete: adds `userId` to createdBy from a
-  // fresh read, then notifies the partner with phase-accurate copy — "add
-  // yours" while waiting, "guessing unlocked" once both have created.
-  const recordTwoTruthsCreated = useCallback(async (sessionId: string, userId: string) => {
-    const ref = doc(db, "gameSessions", sessionId);
-    let sessionAfter: GameSession | null = null;
-    let bothCreated = false;
-    try {
-      await runTransaction(db, async tx => {
-        const snap = await tx.get(ref);
-        if (!snap.exists()) return;
-        const s = snap.data() as GameSession;
-        const created = s.twoTruthsCreatedBy ?? [];
-        if (created.includes(userId)) { sessionAfter = s; bothCreated = s.participantIds.every(id => created.includes(id)); return; }
-        const next = [...created, userId];
-        bothCreated = s.participantIds.every(id => next.includes(id));
-        tx.update(ref, { twoTruthsCreatedBy: next });
-        sessionAfter = { ...s, twoTruthsCreatedBy: next };
-      });
-    } catch { return; }
-
-    // Two Truths create/guess-gate notifications are sent SERVER-SIDE (Phase 5)
-    // off the twoTruthsCreatedBy change committed above. No client push here.
-    void sessionAfter; void bothCreated;
-  }, [myCode, myName, partnerName]);
-
-  const setTwoTruthsFavorite = useCallback(async (sessionId: string, userId: string, fav: { id: string; text: string; author: string } | null) => {
-    await updateDoc(doc(db, "gameSessions", sessionId), {
-      [`twoTruthsFavorites.${userId}`]: fav === null ? deleteField() : fav,
-    }).catch(() => {});
-  }, []);
 
   // Race-safe: add `userId` to revealViewedBy from a fresh read; returns whether
   // ALL participants have now viewed (so the caller can finalize exactly once).
@@ -575,9 +697,11 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
 
   return (
     <GameSessionCtx.Provider value={{
-      findActiveSession, startSession, abandonSession, submitAnswer, getAnswers,
+      findActiveSession, startSession, abandonSession,
+      restartGameSession, restartConversationGame, deleteGameSession, clearLocalGameState,
+      submitAnswer, getAnswers,
       markParticipantComplete, finalizeSession, setResponseReaction,
-      recordTwoTruthsCreated, setTwoTruthsFavorite, markRevealViewed,
+      markRevealViewed,
       submitTruthOrDareCompletion, completeTruthOrDareSession,
       initTurnState, applyTurnMove,
     }}>

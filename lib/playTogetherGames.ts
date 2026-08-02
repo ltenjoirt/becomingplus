@@ -1,11 +1,15 @@
 import { PlayGameType } from "../context/GameSessionContext";
-import { WOULD_YOU_RATHER } from "./playTogetherContent/wouldYouRather";
-import { THIS_OR_THAT } from "./playTogetherContent/thisOrThat";
 import { MOST_LIKELY_TO } from "./playTogetherContent/mostLikelyTo";
 import { FINISH_THE_SENTENCE } from "./playTogetherContent/finishTheSentence";
-import { CAPTION_THIS } from "./playTogetherContent/captionThis";
+import { CAPTION_ROUNDS_PER_GAME } from "./playTogetherContent/captionThis";
 import { DRAW_PROMPTS } from "../constants/drawPrompts";
 import { PHOTO_PROMPTS } from "../constants/photoPrompts";
+
+// Retired games (intentionally removed from the product). Kept ONLY as a
+// denylist so any old stored sessions of these types are ignored / dropped from
+// Continue Playing and never reopened. Not a feature flag — there is no path to
+// re-enable them.
+export const RETIRED_GAME_TYPES: string[] = ["would_you_rather", "this_or_that", "two_truths_a_lie", "never_have_i_ever"];
 
 // Shared metadata for Play Together's 5 instant conversation games — used by
 // the launch point (app/grow-together-category.tsx), the setup screen
@@ -21,16 +25,6 @@ export const PLAY_GAME_META: Record<PlayGameType, {
   // straight in, same as before.
   hasComparison: boolean;
 }> = {
-  would_you_rather:  {
-    label: "Would You Rather", icon: "shuffle-outline", emoji: "🤔", color: "#6366F1",
-    total: WOULD_YOU_RATHER.length, hasComparison: true,
-    description: "Pick between two options each round, then see how many you both chose the same.",
-  },
-  this_or_that: {
-    label: "This or That", icon: "swap-horizontal-outline", emoji: "⚡️", color: "#F97316",
-    total: THIS_OR_THAT.length, hasComparison: true,
-    description: "Quick-fire picks — see how many of your instincts match.",
-  },
   most_likely: {
     label: "Most Likely To...", icon: "podium-outline", emoji: "🏆", color: "#22C55E",
     total: MOST_LIKELY_TO.length, hasComparison: true,
@@ -48,13 +42,8 @@ export const PLAY_GAME_META: Record<PlayGameType, {
   },
   caption_this: {
     label: "Caption This", icon: "chatbubble-ellipses-outline", emoji: "💬", color: "#8B5CF6",
-    total: CAPTION_THIS.length, hasComparison: true,
-    description: "Write the funniest caption for each scene, then see what you both came up with.",
-  },
-  two_truths_a_lie: {
-    label: "Two Truths & a Lie", icon: "eye-outline", emoji: "🕵️", color: "#FF4FA3",
-    total: 3, hasComparison: true,
-    description: "Write two truths and a lie each, then guess which of your partner's is the lie.",
+    total: CAPTION_ROUNDS_PER_GAME, hasComparison: false,
+    description: "Pick a category, then laugh together — both of you choose the funniest caption for each image.",
   },
   draw_together: {
     label: "Draw Together", icon: "brush-outline", emoji: "🎨", color: "#8B5CF6",
@@ -86,24 +75,25 @@ export const PLAY_GAME_META: Record<PlayGameType, {
     total: 0, hasComparison: false,
     description: "Take turns guessing letters and solve the hidden word together before you run out.",
   },
+  rank_it: {
+    label: "Rank It", icon: "list-outline", emoji: "🪜", color: "#F97316",
+    total: 3, hasComparison: true,
+    description: "Drag five things into your order, then see how your rankings compare.",
+  },
 };
 
-export const PLAY_GAME_ORDER: PlayGameType[] = ["would_you_rather", "this_or_that", "most_likely", "truth_or_dare"];
+export const PLAY_GAME_ORDER: PlayGameType[] = ["rank_it", "most_likely", "truth_or_dare"];
 
 // The full, fixed, ordered question-id list per answer game — stored on a
 // session at creation so BOTH partners always answer the identical prompts in
 // the identical order (never regenerated when the second partner opens it).
-// Shared by the instant launcher (app/game-details.tsx) and the setup /
+// Shared by the instant launcher (app/play-together.tsx) and the setup /
 // play-again screen (app/play-game-setup.tsx) so the two never drift.
 export const QUESTION_ID_BANKS: Partial<Record<PlayGameType, string[]>> = {
-  would_you_rather:  WOULD_YOU_RATHER.map(q => q.id),
-  this_or_that:      THIS_OR_THAT.map(q => q.id),
   most_likely:       MOST_LIKELY_TO.map(q => q.id),
   finish_sentence:   FINISH_THE_SENTENCE.map(q => q.id),
-  caption_this:      CAPTION_THIS.map(q => q.id),
-  // Two Truths & a Lie has two phases per player, not a content bank: "create"
-  // (write three statements) then "guess" (pick the partner's lie).
-  two_truths_a_lie:  ["create", "guess"],
+  // Caption This keeps its whole game state on session.captionThis (category,
+  // rounds, picks, reactions) — it needs no question-id bank.
   // Draw Together's "bank" is the prompt library; one prompt id is drawn per
   // session (ROUNDS_PER_GAME = 1) and stored so both partners share it.
   draw_together:     DRAW_PROMPTS.map(p => p.id),
@@ -116,10 +106,9 @@ export const QUESTION_ID_BANKS: Partial<Record<PlayGameType, string[]>> = {
 // playable today appear here; anything absent surfaces a "coming soon" note
 // on the details screen. Adding a future game = one entry here + its content.
 export const CATALOG_GAME_TYPE: Record<string, PlayGameType> = {
-  "this-or-that":      "this_or_that",
+  "rank-it":           "rank_it",
   "finish-sentence":   "finish_sentence",
   "caption-this":      "caption_this",
-  "two-truths-a-lie":  "two_truths_a_lie",
   "draw-together":     "draw_together",
   "photo-prompt":      "photo_prompt",
   "tic-tac-toe":       "tic_tac_toe",
@@ -132,9 +121,7 @@ export const CATALOG_GAME_TYPE: Record<string, PlayGameType> = {
 // the session at creation (both partners then answer the identical set/order).
 // Games without an entry use their full bank.
 export const ROUNDS_PER_GAME: Partial<Record<PlayGameType, number>> = {
-  this_or_that:      10,
   finish_sentence:   10,
-  caption_this:      5,
   draw_together:     1, // one shared prompt per session
   photo_prompt:      1,
 };

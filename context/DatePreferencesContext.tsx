@@ -6,7 +6,7 @@ import {
   DatePreferences, FavoriteRestaurant, PriceLevel,
   MAX_RESTAURANTS, MAX_ACTIVITIES, makeId,
 } from "../constants/dateActivities";
-import { deriveWheelCategoriesFromActivities } from "../lib/dateCategoryPrefs";
+import { computeCoupleInterests } from "../lib/dateCategoryPrefs";
 
 // ── Date Preferences — shared couple profile ─────────────────────────────────
 // Stores the couple's Date Night personalization (favorite restaurants +
@@ -33,10 +33,16 @@ type DatePreferencesContextType = {
   moveActivity:      (id: string, dir: -1 | 1) => Promise<void>;
   // Record that the couple did a recommended date idea today.
   markRecommendationDone: (id: string) => Promise<void>;
-  // Save THIS partner's Date Night Wheel category preferences (WheelCategory
-  // ids). Only touches this user's slot in wheelCategoriesByUser — never the
-  // partner's — so both individual selections are preserved and synced.
-  setMyWheelCategories: (categories: string[]) => Promise<void>;
+  // ── Interests (drive Date Night recommendations) ────────────────────────────
+  // THIS user's own interest picks (activity ids). Save only touches this user's
+  // slot in interestsByUser — never the partner's — and also mirrors to the
+  // user's own profile. The combined couple profile below refreshes automatically.
+  myInterests: string[];
+  setMyInterests: (interests: string[]) => Promise<void>;
+  // The auto-refreshed couple interest profile (derived from both partners).
+  combinedInterests:    string[];
+  sharedInterests:      string[];   // picked by BOTH — highest recommendation weight
+  partnerOnlyInterests: string[];   // picked by only one — lower but meaningful
 };
 
 const EMPTY: DatePreferences = {};
@@ -54,7 +60,11 @@ const Ctx = createContext<DatePreferencesContextType>({
   removeActivity: async () => {},
   moveActivity: async () => {},
   markRecommendationDone: async () => {},
-  setMyWheelCategories: async () => {},
+  myInterests: [],
+  setMyInterests: async () => {},
+  combinedInterests: [],
+  sharedInterests: [],
+  partnerOnlyInterests: [],
 });
 
 // Local YYYY-MM-DD (matches the app's day-boundary conventions).
@@ -71,7 +81,7 @@ function move<T>(arr: T[], from: number, to: number): T[] {
 }
 
 export function DatePreferencesProvider({ children }: { children: React.ReactNode }) {
-  const { user, partner } = useUser();
+  const { user, partner, updateUser } = useUser();
   const [prefs, setPrefs]     = useState<DatePreferences>(EMPTY);
   const [loading, setLoading] = useState(false);
 
@@ -114,38 +124,59 @@ export function DatePreferencesProvider({ children }: { children: React.ReactNod
   const seededRef = useRef(false);
   useEffect(() => {
     if (!coupleId || loading || seededRef.current) return;
-    const mine = user?.favoriteActivities ?? [];
+    const mine = user?.interests ?? user?.favoriteActivities ?? [];
     if (prefsRef.current.activities === undefined && mine.length > 0) {
       seededRef.current = true;
       void updateDatePreferences({ activities: mine.slice(0, MAX_ACTIVITIES) });
     }
-  }, [coupleId, loading, user?.favoriteActivities, prefs, updateDatePreferences]);
+  }, [coupleId, loading, user?.interests, user?.favoriteActivities, prefs, updateDatePreferences]);
 
-  // ── Seed THIS partner's wheel category preferences ONCE from their onboarding
-  // activity picks, so the Date Night Wheel is personalized the moment onboarding
-  // ends — without ever overwriting a category selection they later made
-  // themselves (only seeds when this user's slot is still empty).
-  const catSeededRef = useRef(false);
+  // ── Seed THIS partner's interests ONCE from their onboarding picks, so the
+  // couple profile + Date Night Wheel personalize the moment onboarding ends —
+  // without ever overwriting a selection they later made (only seeds when this
+  // user's own slot is still empty).
+  const interestSeededRef = useRef(false);
   useEffect(() => {
-    if (!coupleId || !userId || loading || catSeededRef.current) return;
-    const mine = user?.favoriteActivities ?? [];
-    const existing = prefsRef.current.wheelCategoriesByUser?.[userId];
+    if (!coupleId || !userId || loading || interestSeededRef.current) return;
+    const mine = user?.interests ?? user?.favoriteActivities ?? [];
+    const existing = prefsRef.current.interestsByUser?.[userId];
     if ((existing === undefined || existing.length === 0) && mine.length > 0) {
-      const derived = deriveWheelCategoriesFromActivities(mine);
-      if (derived.length > 0) {
-        catSeededRef.current = true;
-        void updateDatePreferences({
-          wheelCategoriesByUser: { ...(prefsRef.current.wheelCategoriesByUser ?? {}), [userId]: derived },
-        });
-      }
+      interestSeededRef.current = true;
+      void updateDatePreferences({
+        interestsByUser: { ...(prefsRef.current.interestsByUser ?? {}), [userId]: mine.slice(0, MAX_ACTIVITIES) },
+      });
     }
-  }, [coupleId, userId, loading, user?.favoriteActivities, prefs, updateDatePreferences]);
+  }, [coupleId, userId, loading, user?.interests, user?.favoriteActivities, prefs, updateDatePreferences]);
 
-  const setMyWheelCategories: DatePreferencesContextType["setMyWheelCategories"] = useCallback(async (categories) => {
+  // ── Auto-refresh the combined couple interest profile whenever EITHER partner's
+  // interests change. Computed deterministically from interestsByUser and written
+  // back only when it actually differs, so it converges (no write loop) and both
+  // devices land on the identical profile.
+  const arrEq = (a?: string[], b?: string[]) => (a ?? []).join("") === (b ?? []).join("");
+  useEffect(() => {
+    if (!coupleId || loading) return;
+    const byUser = prefsRef.current.interestsByUser;
+    if (!byUser || Object.keys(byUser).length === 0) return;
+    const { combined, shared, partnerOnly } = computeCoupleInterests(byUser);
+    if (
+      arrEq(combined, prefsRef.current.combinedInterests) &&
+      arrEq(shared, prefsRef.current.sharedInterests) &&
+      arrEq(partnerOnly, prefsRef.current.partnerOnlyInterests)
+    ) return;
+    void updateDatePreferences({
+      combinedInterests: combined, sharedInterests: shared, partnerOnlyInterests: partnerOnly,
+    });
+  }, [coupleId, loading, prefs, updateDatePreferences]);
+
+  // Save THIS user's own interests: their couple slot (for the combine) + their
+  // own profile (source of truth). Never touches the partner's slot.
+  const setMyInterests: DatePreferencesContextType["setMyInterests"] = useCallback(async (interests) => {
     if (!userId) return;
-    const map = { ...(prefsRef.current.wheelCategoriesByUser ?? {}), [userId]: categories };
-    await updateDatePreferences({ wheelCategoriesByUser: map });
-  }, [userId, updateDatePreferences]);
+    const capped = interests.slice(0, MAX_ACTIVITIES);
+    updateUser({ interests: capped });
+    const map = { ...(prefsRef.current.interestsByUser ?? {}), [userId]: capped };
+    await updateDatePreferences({ interestsByUser: map });
+  }, [userId, updateDatePreferences, updateUser]);
 
   // ── Restaurant helpers ─────────────────────────────────────────────────────
   const addRestaurant: DatePreferencesContextType["addRestaurant"] = useCallback(async (r) => {
@@ -230,12 +261,20 @@ export function DatePreferencesProvider({ children }: { children: React.ReactNod
     await updateDatePreferences({ completedRecs: [...log, { id, date: today }].slice(-40) });
   }, [updateDatePreferences]);
 
+  // Derived couple interest profile (always current, no Firestore round-trip).
+  const coupleInterests = computeCoupleInterests(prefs.interestsByUser ?? {});
+  const myInterests = prefs.interestsByUser?.[userId] ?? user?.interests ?? user?.favoriteActivities ?? [];
+
   return (
     <Ctx.Provider value={{
       datePreferences: prefs, loading, updateDatePreferences,
       addRestaurant, updateRestaurant, removeRestaurant, moveRestaurant,
       toggleActivity, addCustomActivity, removeActivity, moveActivity,
-      markRecommendationDone, setMyWheelCategories,
+      markRecommendationDone,
+      myInterests, setMyInterests,
+      combinedInterests:    coupleInterests.combined,
+      sharedInterests:      coupleInterests.shared,
+      partnerOnlyInterests: coupleInterests.partnerOnly,
     }}>
       {children}
     </Ctx.Provider>

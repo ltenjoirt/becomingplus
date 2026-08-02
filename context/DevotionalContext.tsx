@@ -220,10 +220,17 @@ export function DevotionalProvider({ children }: { children: React.ReactNode }) 
 
     setLoading(true);
 
+    // `cancelled` guards the async window: if coupleId changes or the provider
+    // unmounts during an await, we must NOT assign a live listener afterwards
+    // (it would leak past the cleanup, which already ran with a null ref) or
+    // setState on an unmounted tree.
+    let cancelled = false;
     (async () => {
       const snap = await getDoc(docRef).catch(() => null);
+      if (cancelled) return;
       if (!snap?.exists()) {
         const generated = await generate(coupleId, length, translation);
+        if (cancelled) return;
         if (generated) setDevotional(generated);
         setLoading(false);
       } else {
@@ -235,14 +242,17 @@ export function DevotionalProvider({ children }: { children: React.ReactNode }) 
       }
 
       // Real-time listener for partner updates
+      if (cancelled) return;
       try {
-        unsubRef.current = onSnapshot(docRef, snap2 => {
+        const unsub = onSnapshot(docRef, snap2 => {
           if (snap2.exists()) setDevotional(snap2.data() as DailyDevotional);
         });
+        if (cancelled) { unsub(); return; }  // torn down during attach → close immediately
+        unsubRef.current = unsub;
       } catch {}
     })();
 
-    return () => { unsubRef.current?.(); };
+    return () => { cancelled = true; unsubRef.current?.(); };
   }, [coupleId]);
 
   const markSection = useCallback(async (section: SectionKey) => {

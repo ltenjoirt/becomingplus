@@ -795,8 +795,6 @@ export default function ChallengesScreen() {
   const [showDateNightSetup, setShowDateNightSetup] = useState(false);
   // Daily Devotional's bespoke setup flow (translation → schedule → reminder)
   const [showDevotionalSetup, setShowDevotionalSetup] = useState(false);
-  // Save Together's bespoke setup flow (category → target amount → current/deadline)
-  const [showSaveSetup, setShowSaveSetup] = useState(false);
   // Pray Together's bespoke setup flow (frequency → focus → reminder)
   const [showPraySetup, setShowPraySetup] = useState(false);
   // Evening Walk's bespoke setup flow (frequency → length → conversation prompts)

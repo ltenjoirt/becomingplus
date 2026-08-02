@@ -59,10 +59,12 @@ export type UserProfile = {
   // powers how much content/how many reminders the daily-recommendation
   // engine surfaces after onboarding.
   dailyTimeCommitmentMinutes?: number;
-  // Favorite date activities chosen during onboarding (activity ids from
-  // constants/dateActivities.ts). Used to SEED the shared couple Date
-  // Preferences so personalized date recommendations work immediately after
-  // onboarding; the couple edits the shared copy from Us → Date Preferences.
+  // This user's OWN date interests (activity ids from constants/dateActivities.ts),
+  // chosen independently during onboarding — never merged with the partner's.
+  // Mirrored into couples/{id}.datePreferences.interestsByUser so the couple's
+  // combined profile (shared vs partner-only) can be built for date recs.
+  interests?:             string[];
+  // Legacy alias for `interests` (older accounts) — still read as a fallback.
   favoriteActivities?:    string[];
   // Self-reported "comfortable single-set" numbers per Gym Gauntlet exercise
   // (keyed by variant id, e.g. "gym_pushups") — powers adaptive ability
@@ -869,7 +871,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
               profilePicture: photo,
             };
 
-            console.log("[Pairing] INCOMING partner detected:", {
+            if (__DEV__) console.log("[Pairing] INCOMING partner detected:", {
               partnerId:          theirCode,
               partnerProfilePhotoUrl: photo ?? null,
               didNavigateToConnectedSuccess: true,

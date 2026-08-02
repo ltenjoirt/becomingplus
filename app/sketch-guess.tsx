@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, View, Text, Pressable, StyleSheet, ActivityIndicator, Easing, TextInput, Keyboard, KeyboardAvoidingView, Platform, ScrollView, Modal } from "react-native";
+import { Animated, View, Text, Pressable, StyleSheet, ActivityIndicator, Easing, TextInput, Keyboard, KeyboardAvoidingView, Platform, ScrollView, Modal, Alert } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
@@ -7,18 +7,20 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { useUser } from "../context/UserContext";
 import {
-  useSketchGuessMatch, createSketchGuessMatch, findActiveSketchGuessMatch,
+  useSketchGuessMatch, createSketchGuessMatch, findActiveSketchGuessMatch, findResumableSketchGuessMatch,
   beginSketchGuessMatch, SketchGuessMatch, SKETCH_GUESS_COLLECTION,
   useSketchSecret, chooseSketchPrompt,
-  updateSketchStrokes, streamLiveStroke, SGStroke, SG_ROUND_SECONDS,
-  submitSketchGuess, isGuessCorrect, solveSketchRound, timeoutSketchRound, advanceSketchRound, rematchSketchGuess, SGRoundResult,
+  updateSketchStrokes, streamLiveStroke, SGStroke, SG_ROUND_SECONDS, SG_FINAL_GUESS_SECONDS, SG_REVEAL_SECONDS,
+  submitSketchGuess, isGuessCorrect, solveSketchRound, timeoutSketchRound, forceTimeoutSketchRound, beginFinalGuess, finishDrawingEarly, isSketchRoundExpired, isFinalGuessExpired, advanceSketchRound, rematchSketchGuess, deleteSketchGuessMatch, SGRoundResult,
   saveSketchGallery, useSketchGallery, setSketchReady, remindSketchPartner,
-  setSketchCategories, startSketchRounds,
+  confirmSketchCategories,
 } from "../lib/sketchGuess";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import { GuessFeed } from "../components/sketch/GuessFeed";
 import { Confetti } from "../components/multiplayer/Confetti";
+import { GameRulesButton } from "../components/GameRulesButton";
+import { GAME_RULES } from "../constants/gameRules";
 import { pickRandomPrompt, SKETCH_CATEGORY_META, categoryName, categoriesSummary, RANDOM_CATEGORY_ID, SketchCategoryMeta } from "../constants/sketchPrompts";
 import { useMatchPresence, isPresent } from "../lib/matchPresence";
 import { PlayerConnectionRow } from "../components/multiplayer/PlayerConnectionRow";
@@ -26,7 +28,7 @@ import { ReadyCountdown } from "../components/multiplayer/ReadyCountdown";
 import { RoleReveal } from "../components/multiplayer/RoleReveal";
 import { GameTimer } from "../components/multiplayer/GameTimer";
 import { SketchCanvas, SketchTool } from "../components/sketch/SketchCanvas";
-import { SketchToolbar, SKETCH_COLORS, SKETCH_SIZES } from "../components/sketch/SketchToolbar";
+import { SketchDrawTools } from "../components/sketch/SketchDrawTools";
 
 // ── Sketch & Guess (Phase 2) — matchmaking, lobby, roles ──────────────────────
 // A live lobby (avatars + connection status), a ready countdown once both are
@@ -50,6 +52,32 @@ function fitBox(w: number, h: number): { w: number; h: number } {
   let bw = w, bh = w / CANVAS_ASPECT;          // width-limited
   if (bh > h) { bh = h; bw = h * CANVAS_ASPECT; } // else height-limited
   return { w: Math.round(bw), h: Math.round(bh) };
+}
+
+// Module-level so it keeps a stable component identity across the screen's many
+// re-renders (reset banner, modals, loading, live match updates). Defining it
+// inline previously remounted the entire screen subtree — including the mounted
+// canvas — on every render, which is what surfaced the "update a component while
+// rendering a different component" warning during the category-write churn.
+function SketchHeader({ insets, colors, S, activeInGame, onBack, onStartOver }: {
+  insets: { top: number }; colors: FullThemeColors; S: any; activeInGame: boolean; onBack: () => void; onStartOver: () => void;
+}) {
+  return (
+    <View style={[S.nav, { paddingTop: insets.top + 8 }]}>
+      <Pressable onPress={onBack} hitSlop={16} style={S.navBtn} accessibilityRole="button" accessibilityLabel="Back">
+        <Ionicons name="chevron-back" size={24} color={colors.foreground} />
+      </Pressable>
+      <Text style={[S.navTitle, { color: colors.foreground }]}>Sketch & Guess</Text>
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        {activeInGame && (
+          <Pressable onPress={onStartOver} hitSlop={12} style={S.navBtn} accessibilityRole="button" accessibilityLabel="Start over">
+            <Ionicons name="refresh" size={22} color={colors.mutedForeground} />
+          </Pressable>
+        )}
+        <GameRulesButton rules={GAME_RULES["sketch-and-guess"]} title="Sketch & Guess" color={ACCENT} />
+      </View>
+    </View>
+  );
 }
 
 export default function SketchGuessScreen() {
@@ -76,13 +104,16 @@ export default function SketchGuessScreen() {
   // Heartbeat my presence into this match while I'm on the screen (reconnect-safe).
   useMatchPresence(SKETCH_GUESS_COLLECTION, matchId, myCode);
 
-  // On open WITHOUT a deep-linked match, look for the couple's unfinished game and
-  // offer Continue / Start Over (instead of silently resuming). Deep links
-  // (paramMatchId, e.g. a "join" push) skip the prompt and continue directly.
+  // On open WITHOUT a deep-linked match, look for a genuinely RESUMABLE game (a
+  // valid, non-expired match with a round actually in progress) and offer
+  // Continue / Start Over. This never fires for a stale/half-created/corrupt or
+  // >24h-old doc — those are auto-cleaned inside findResumable — so the modal can
+  // no longer appear as a ghost. Deep links (paramMatchId, a "join" push) skip
+  // the prompt and continue directly.
   useEffect(() => {
     if (matchId || resumeMatchId || !coupleId) return;
     let alive = true;
-    findActiveSketchGuessMatch(coupleId).then(m => { if (alive && m) setResumeMatchId(m.id); });
+    findResumableSketchGuessMatch(coupleId).then(m => { if (alive && m) setResumeMatchId(m.id); });
     return () => { alive = false; };
   }, [coupleId, matchId, resumeMatchId]);
 
@@ -95,7 +126,7 @@ export default function SketchGuessScreen() {
     if (!match) { prevRoundRef.current = null; return; }
     const prev = prevRoundRef.current;
     prevRoundRef.current = match.round;
-    if (prev == null || !(prev > 0 && match.round === 0 && match.status === "lobby")) return;
+    if (prev == null || !(prev > 0 && match.round === 0 && match.status === "category_select")) return;
     if (iStartedOverRef.current) { iStartedOverRef.current = false; return; } // I started it
     setResetNotice(true);
     const t = setTimeout(() => setResetNotice(false), 3600);
@@ -103,6 +134,22 @@ export default function SketchGuessScreen() {
   }, [match?.round, match?.status]);
 
   const continueGame = () => { const id = resumeMatchId; setResumeMatchId(null); setMatchId(id); };
+  // Delete Game — permanently remove the unfinished match for both players.
+  const deleteGame = () => {
+    const id = resumeMatchId;
+    if (!id) return;
+    Alert.alert(
+      "Delete this game?",
+      "This removes the unfinished Sketch & Guess game for both of you. It can't be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete", style: "destructive",
+          onPress: async () => { await deleteSketchGuessMatch(id).catch(() => {}); setResumeMatchId(null); router.back(); },
+        },
+      ],
+    );
+  };
   const startOver = async () => {
     if (!resumeMatchId || startingOver) return;
     setStartingOver(true);
@@ -142,19 +189,33 @@ export default function SketchGuessScreen() {
     }
   };
 
-  const Header = () => (
-    <View style={[S.nav, { paddingTop: insets.top + 8 }]}>
-      <Pressable onPress={() => router.back()} hitSlop={16} style={S.navBtn} accessibilityRole="button" accessibilityLabel="Back">
-        <Ionicons name="chevron-back" size={24} color={colors.foreground} />
-      </Pressable>
-      <Text style={[S.navTitle, { color: colors.foreground }]}>Sketch & Guess</Text>
-      <View style={{ width: 40 }} />
-    </View>
-  );
+  // In-game Start Over — always reachable during an active game (not just the
+  // resume modal), so a player can never be trapped. Resets the SAME match to a
+  // fresh lobby for both players; the old game state can never reopen.
+  const inGameStartOver = () => {
+    const id = matchId;
+    if (!id) return;
+    Alert.alert(
+      "Start over?",
+      "This ends the current game and starts a fresh one for both of you.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Start Over", style: "destructive",
+          onPress: () => {
+            iStartedOverRef.current = true;
+            rematchSketchGuess(id).catch(() => {});
+            if (myCode) remindSketchPartner(id, myCode).catch(() => {});
+          },
+        },
+      ],
+    );
+  };
+  const activeInGame = !!matchId && !!match && match.status !== "completed";
 
   return (
     <View style={[S.root, { backgroundColor: colors.background }]}>
-      <Header />
+      <SketchHeader insets={insets} colors={colors} S={S} activeInGame={activeInGame} onBack={() => router.back()} onStartOver={inGameStartOver} />
       {resetNotice && (
         <View style={[S.resetBanner, { backgroundColor: ACCENT }]} pointerEvents="none">
           <Ionicons name="sparkles" size={15} color="#fff" />
@@ -168,9 +229,10 @@ export default function SketchGuessScreen() {
       ) : match && match.status === "round_result" ? (
         <RevealResult match={match} myCode={myCode} partnerName={partnerName} colors={colors} S={S} />
       ) : match && match.status === "category_select" ? (
-        <CategorySelect match={match} colors={colors} darkMode={darkMode} S={S} insetsBottom={insets.bottom} />
-      ) : match && match.status === "drawing" ? (
-        // Drawing — full-bleed layout. Artist draws; Guesser watches live + guesses.
+        <CategorySelect match={match} isHost={!!myCode && (match.hostUserId ?? match.createdBy) === myCode} myCode={myCode} partnerName={partnerName} colors={colors} darkMode={darkMode} S={S} insetsBottom={insets.bottom} />
+      ) : match && (match.status === "drawing" || match.status === "final_guess") ? (
+        // Drawing + final-guess — full-bleed. Artist draws (canvas locks in the
+        // final window); Guesser watches live and keeps guessing through both.
         match.artistCode === myCode
           ? <ArtistCanvas match={match} partnerName={partnerName} colors={colors} S={S} insetsBottom={insets.bottom} />
           : <GuesserWatch match={match} myCode={myCode} partnerName={partnerName} colors={colors} S={S} insetsBottom={insets.bottom} />
@@ -202,7 +264,10 @@ export default function SketchGuessScreen() {
             <Pressable style={[S.resumeSecondary, { borderColor: colors.border + "80" }]} onPress={() => setConfirmStartOver(true)} accessibilityRole="button" accessibilityLabel="Start over">
               <Text style={[S.resumeSecondaryText, { color: colors.foreground }]}>Start Over</Text>
             </Pressable>
-            <Pressable style={{ alignSelf: "center", paddingVertical: 8, marginTop: 2 }} onPress={() => { setResumeMatchId(null); router.back(); }} accessibilityRole="button" accessibilityLabel="Cancel">
+            <Pressable style={{ alignSelf: "center", paddingVertical: 8, marginTop: 2 }} onPress={deleteGame} accessibilityRole="button" accessibilityLabel="Delete game">
+              <Text style={{ fontSize: 14, fontWeight: "700", color: "#E1607E" }}>Delete Game</Text>
+            </Pressable>
+            <Pressable style={{ alignSelf: "center", paddingVertical: 8 }} onPress={() => { setResumeMatchId(null); router.back(); }} accessibilityRole="button" accessibilityLabel="Cancel">
               <Text style={{ fontSize: 14, fontWeight: "600", color: colors.mutedForeground }}>Cancel</Text>
             </Pressable>
           </View>
@@ -213,15 +278,15 @@ export default function SketchGuessScreen() {
       <Modal visible={confirmStartOver} transparent animationType="fade" onRequestClose={() => setConfirmStartOver(false)}>
         <View style={S.resumeOverlay}>
           <View style={[S.resumeCard, { backgroundColor: colors.card }]}>
-            <Text style={[S.resumeTitle, { color: colors.foreground }]}>Start a new game?</Text>
-            <Text style={[S.resumeSub, { color: colors.mutedForeground }]}>This will permanently end the current Sketch &amp; Guess game for both players and cannot be undone.</Text>
+            <Text style={[S.resumeTitle, { color: colors.foreground }]}>Start this game over?</Text>
+            <Text style={[S.resumeSub, { color: colors.mutedForeground }]}>This will delete the current game and create a fresh one with new prompts.</Text>
             <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
-              <Pressable style={[S.resumeSecondary, { flex: 1, borderColor: colors.border + "80" }]} onPress={() => setConfirmStartOver(false)} accessibilityRole="button" accessibilityLabel="Keep current game">
-                <Text style={[S.resumeSecondaryText, { color: colors.foreground }]}>Keep Current Game</Text>
+              <Pressable style={[S.resumeSecondary, { flex: 1, borderColor: colors.border + "80" }]} onPress={() => setConfirmStartOver(false)} accessibilityRole="button" accessibilityLabel="Cancel">
+                <Text style={[S.resumeSecondaryText, { color: colors.foreground }]}>Cancel</Text>
               </Pressable>
-              <Pressable style={[S.resumePrimary, { flex: 1 }, startingOver && { opacity: 0.6 }]} disabled={startingOver} onPress={startOver} accessibilityRole="button" accessibilityLabel="Start new game">
+              <Pressable style={[S.resumePrimary, { flex: 1 }, startingOver && { opacity: 0.6 }]} disabled={startingOver} onPress={startOver} accessibilityRole="button" accessibilityLabel="Start over">
                 <LinearGradient colors={[ACCENT, ACCENT2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.resumePrimaryInner}>
-                  {startingOver ? <ActivityIndicator color="#fff" /> : <Text style={S.resumePrimaryText}>Start New Game</Text>}
+                  {startingOver ? <ActivityIndicator color="#fff" /> : <Text style={S.resumePrimaryText}>Start Over</Text>}
                 </LinearGradient>
               </Pressable>
             </View>
@@ -428,12 +493,32 @@ function Round({ match, myCode, partnerName, colors, S }: {
   return <RoleReveal accent={ACCENT} roundLabel={roundLabel} icon="pencil" title={`${partnerName} is drawing…`} subtitle="Watch the canvas and start guessing!" />;
 }
 
-// ── CategorySelect — pick which categories to play (game-level, synced) ────────
-function CategorySelect({ match, colors, darkMode, S, insetsBottom }: {
-  match: SketchGuessMatch; colors: FullThemeColors; darkMode: boolean; S: any; insetsBottom: number;
+// ── CategorySelect — HOST-ONLY category selection (partner sees a waiting screen)
+// The host owns the entire selection. Toggles update LOCAL state only (no
+// per-tap Firestore writes), so there is never a competing write from the two
+// devices. "Confirm Categories" runs a single transaction that locks the
+// selection and advances both players to the Ready screen. The partner branch
+// renders a read-only waiting state and never mounts the interactive grid, so it
+// cannot write to the selection at all. ────────────────────────────────────────
+function CategorySelect({ match, isHost, myCode, partnerName, colors, darkMode, S, insetsBottom }: {
+  match: SketchGuessMatch; isHost: boolean; myCode: string | null; partnerName: string; colors: FullThemeColors; darkMode: boolean; S: any; insetsBottom: number;
 }) {
-  const selected = match.categories ?? [];
-  const [starting, setStarting] = useState(false);
+  // ── Partner: waiting screen. No grid, no local selection, no writes. Updates
+  // live via the match listener the instant the host confirms (status → lobby). ──
+  if (!isHost) {
+    return (
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 30, gap: 16 }}>
+        <View style={[S.badge, { backgroundColor: ACCENT + "18" }]}><Ionicons name="color-palette-outline" size={38} color={ACCENT} /></View>
+        <ActivityIndicator color={ACCENT} />
+        <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>{partnerName} is choosing the categories</Text>
+        <Text style={[S.tagline, { color: colors.mutedForeground, textAlign: "center" }]}>You'll see the selected categories when they're ready.</Text>
+      </View>
+    );
+  }
+
+  // ── Host: interactive selection (local state only) + single confirm write. ──
+  const [selected, setSelected] = useState<string[]>(match.categories ?? []);
+  const [confirming, setConfirming] = useState(false);
   const [lastCats, setLastCats] = useState<string[]>([]);
 
   useEffect(() => {
@@ -446,23 +531,23 @@ function CategorySelect({ match, colors, darkMode, S, insetsBottom }: {
 
   const toggle = (id: string) => {
     Haptics.selectionAsync().catch(() => {});
-    let next: string[];
-    if (id === RANDOM_CATEGORY_ID) {
-      next = selected.includes(RANDOM_CATEGORY_ID) ? [] : [RANDOM_CATEGORY_ID];
-    } else {
-      const base = selected.filter(c => c !== RANDOM_CATEGORY_ID);
-      next = base.includes(id) ? base.filter(c => c !== id) : [...base, id];
-    }
-    setSketchCategories(match.id, next);
+    setSelected(prev => {
+      if (id === RANDOM_CATEGORY_ID) return prev.includes(RANDOM_CATEGORY_ID) ? [] : [RANDOM_CATEGORY_ID];
+      const base = prev.filter(c => c !== RANDOM_CATEGORY_ID);
+      return base.includes(id) ? base.filter(c => c !== id) : [...base, id];
+    });
   };
 
-  const start = async () => {
-    if (starting) return;
-    setStarting(true);
+  const confirm = async () => {
+    if (confirming) return;
+    setConfirming(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     const final = selected.length ? selected : [RANDOM_CATEGORY_ID]; // none → Random
     if (match.coupleId) AsyncStorage.setItem(`sketch:lastCats:${match.coupleId}`, JSON.stringify(final)).catch(() => {});
-    await startSketchRounds(match.id, final).catch(() => setStarting(false));
+    const res = await confirmSketchCategories(match.id, myCode, final);
+    // On success the listener flips status → lobby and this screen unmounts; only
+    // re-enable the button if the confirm was rejected so the host can retry.
+    if (!res.ok) setConfirming(false);
   };
 
   const showPlayAgain = lastCats.length > 0 && JSON.stringify([...lastCats].sort()) !== JSON.stringify([...selected].sort());
@@ -473,11 +558,11 @@ function CategorySelect({ match, colors, darkMode, S, insetsBottom }: {
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insetsBottom + 96 }} showsVerticalScrollIndicator={false}>
         <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>Choose Categories</Text>
         <Text style={[S.tagline, { color: colors.mutedForeground, textAlign: "center", marginBottom: 14 }]}>
-          Pick any you like — prompts come only from these. Both of you can choose.
+          Pick any you like — prompts come only from these. {partnerName} is waiting for you.
         </Text>
 
         {showPlayAgain && (
-          <Pressable onPress={() => setSketchCategories(match.id, lastCats)} style={[S.playAgainChip, { backgroundColor: ACCENT + (darkMode ? "22" : "16"), borderColor: ACCENT + "40" }]} accessibilityRole="button" accessibilityLabel="Play again with last categories">
+          <Pressable onPress={() => setSelected(lastCats)} style={[S.playAgainChip, { backgroundColor: ACCENT + (darkMode ? "22" : "16"), borderColor: ACCENT + "40" }]} accessibilityRole="button" accessibilityLabel="Play again with last categories">
             <Ionicons name="refresh" size={16} color={ACCENT} />
             <Text style={[S.playAgainText, { color: ACCENT }]} numberOfLines={1}>Play Again · {categoriesSummary(lastCats)}</Text>
           </Pressable>
@@ -507,15 +592,15 @@ function CategorySelect({ match, colors, darkMode, S, insetsBottom }: {
         </View>
       </ScrollView>
 
-      {/* Fixed Start bar */}
+      {/* Fixed Confirm bar */}
       <View style={[S.startBar, { paddingBottom: insetsBottom + 12, backgroundColor: colors.background, borderTopColor: colors.border + "40" }]}>
         <View style={{ flex: 1 }}>
           <Text style={[S.startBarLabel, { color: colors.mutedForeground }]}>PLAYING</Text>
-          <Text style={[S.startBarValue, { color: colors.foreground }]} numberOfLines={1}>{categoriesSummary(selected)}</Text>
+          <Text style={[S.startBarValue, { color: colors.foreground }]} numberOfLines={1}>{categoriesSummary(selected.length ? selected : [RANDOM_CATEGORY_ID])}</Text>
         </View>
-        <Pressable onPress={start} disabled={starting} style={[S.startBtn, starting && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel="Start game">
+        <Pressable onPress={confirm} disabled={confirming} style={[S.startBtn, confirming && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel="Confirm categories">
           <LinearGradient colors={[ACCENT, ACCENT2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.startBtnInner}>
-            {starting ? <ActivityIndicator color="#fff" /> : <><Text style={S.startBtnText}>Start Game</Text><Ionicons name="arrow-forward" size={18} color="#fff" /></>}
+            {confirming ? <ActivityIndicator color="#fff" /> : <><Text style={S.startBtnText}>Confirm Categories</Text><Ionicons name="arrow-forward" size={18} color="#fff" /></>}
           </LinearGradient>
         </Pressable>
       </View>
@@ -531,26 +616,73 @@ function ArtistCanvas({ match, partnerName, colors, S, insetsBottom }: {
   const [artArea, setArtArea] = useState({ w: 0, h: 0 });
   const aBox = fitBox(artArea.w, artArea.h); // contained 3:4, sized to available space
   const [strokes, setStrokes] = useState<SGStroke[]>(match.strokes ?? []);
-  const [color, setColor] = useState(SKETCH_COLORS[0]);
-  const [size, setSize] = useState(SKETCH_SIZES[1]);
+  const [color, setColor] = useState("#1E1E1E");
+  const [size, setSize] = useState(10);
   const [tool, setTool] = useState<SketchTool>("pen");
   const [locked, setLocked] = useState(false);
 
-  const apply = (next: SGStroke[]) => { setStrokes(next); updateSketchStrokes(match.id, next).catch(() => {}); };
+  const isFinal = match.status === "final_guess";
+
+  // ── Undo / redo history ──────────────────────────────────────────────────────
+  // Snapshot-based so it covers pen strokes AND eraser removals uniformly.
+  const pastRef = useRef<SGStroke[][]>([]);
+  const futureRef = useRef<SGStroke[][]>([]);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const syncStrokes = (next: SGStroke[]) => { setStrokes(next); updateSketchStrokes(match.id, next).catch(() => {}); };
+  const apply = (next: SGStroke[]) => {           // committed edit from the canvas
+    pastRef.current.push(strokes); futureRef.current = [];
+    setCanUndo(true); setCanRedo(false);
+    syncStrokes(next);
+  };
+  const undo = () => {
+    if (!pastRef.current.length) return;
+    futureRef.current.push(strokes);
+    const prev = pastRef.current.pop()!;
+    setCanUndo(pastRef.current.length > 0); setCanRedo(true);
+    syncStrokes(prev);
+  };
+  const redo = () => {
+    if (!futureRef.current.length) return;
+    pastRef.current.push(strokes);
+    const nxt = futureRef.current.pop()!;
+    setCanUndo(true); setCanRedo(futureRef.current.length > 0);
+    syncStrokes(nxt);
+  };
 
   // The Artist's device holds the secret answer, so it evaluates incoming
-  // guesses. On the first correct one it ends the round (reveal + score).
+  // guesses — during BOTH the main draw and the final-guess window. First correct
+  // guess ends the round (reveal + score).
   useEffect(() => {
-    if (!secret?.prompt || match.status !== "drawing") return;
+    if (!secret?.prompt || (match.status !== "drawing" && match.status !== "final_guess")) return;
     const hit = (match.guesses ?? []).find(g => !g.correct && isGuessCorrect(g.text, secret.prompt!));
     if (hit) solveSketchRound(match.id, hit.at, secret.prompt, secret.category ?? undefined).catch(() => {});
   }, [match.guesses, match.status, secret?.prompt, secret?.category, match.id]);
 
-  // Timer expired with no correct guess → reveal, 0 points (Artist ends it).
-  const onExpire = () => {
-    setLocked(true);
+  // Drawing timer hit 0 → lock the canvas and open the 5s final-guess window
+  // (no secret needed — either device can drive it).
+  const onDrawExpire = () => { setLocked(true); beginFinalGuess(match.id).catch(() => {}); };
+  // Final-guess window ended → reveal with the real answer (Artist holds it).
+  const onFinalExpire = () => {
     if (secret?.prompt) timeoutSketchRound(match.id, secret.prompt, secret.category ?? undefined).catch(() => {});
   };
+
+  // ── Robust recovery (no phase can hang, incl. reopen / secret-load race) ─────
+  // If we're still "drawing" and the clock ran out → open the final window.
+  useEffect(() => {
+    if (match.status === "drawing" && isSketchRoundExpired(match)) {
+      setLocked(true);
+      beginFinalGuess(match.id).catch(() => {});
+    }
+  }, [match.status, match.roundStartedAt, match.id]);
+  // If we're in "final_guess", the window ran out, and the secret has loaded →
+  // reveal. Re-runs when the secret loads, fixing the one-shot onExpire race.
+  useEffect(() => {
+    if (match.status !== "final_guess" || !secret?.prompt) return;
+    if (isFinalGuessExpired(match)) {
+      timeoutSketchRound(match.id, secret.prompt, secret.category ?? undefined).catch(() => {});
+    }
+  }, [match.status, match.finalGuessStartedAt, secret?.prompt, secret?.category, match.id]);
 
   // Throttled live streaming (~10/sec) of the in-progress stroke → the Guesser
   // renders it growing in near-real-time. Idle = no writes.
@@ -566,6 +698,7 @@ function ArtistCanvas({ match, partnerName, colors, S, insetsBottom }: {
   return (
     <View style={S.drawWrap}>
       <View style={{ alignItems: "center", gap: 6 }}>
+        <Text style={[S.roundIndicator, { color: colors.mutedForeground }]}>ROUND {match.round} OF {match.totalRounds}</Text>
         <View style={[S.promptChip, { backgroundColor: ACCENT + "14", borderColor: ACCENT + "33" }]}>
           <Ionicons name="eye-off-outline" size={14} color={ACCENT} />
           <Text style={[S.promptLabel, { color: colors.mutedForeground }]}>Draw</Text>
@@ -574,7 +707,15 @@ function ArtistCanvas({ match, partnerName, colors, S, insetsBottom }: {
         {!!match.category && <Text style={[S.catHint, { color: colors.mutedForeground }]}>Category: <Text style={{ color: ACCENT, fontWeight: "900" }}>{categoryName(match.category)}</Text></Text>}
       </View>
 
-      <GameTimer startedAt={match.roundStartedAt} durationSec={SG_ROUND_SECONDS} accent={ACCENT} onExpire={onExpire} />
+      {isFinal ? (
+        <View style={{ alignItems: "center", gap: 4, width: "100%" }}>
+          <Text style={[S.finalLabel, { color: "#E1607E" }]}>Final guess</Text>
+          <GameTimer startedAt={match.finalGuessStartedAt} durationSec={SG_FINAL_GUESS_SECONDS} accent="#E1607E" onExpire={onFinalExpire} />
+          <Text style={[S.catHint, { color: colors.mutedForeground }]}>Pencils down — {partnerName} is making a final guess…</Text>
+        </View>
+      ) : (
+        <GameTimer startedAt={match.roundStartedAt} durationSec={SG_ROUND_SECONDS} accent={ACCENT} onExpire={onDrawExpire} />
+      )}
 
       <View
         style={{ flex: 1, width: "100%", alignItems: "center", justifyContent: "center" }}
@@ -582,26 +723,23 @@ function ArtistCanvas({ match, partnerName, colors, S, insetsBottom }: {
       >
         {aBox.w > 0 && (
           <View style={[S.canvasFixed, { width: aBox.w, height: aBox.h, borderColor: colors.border + "60" }]}>
-            <SketchCanvas strokes={strokes} onChange={apply} onLiveStroke={onLive} color={color} size={size} tool={tool} disabled={locked} />
-            {locked && (
-              <View style={S.lockOverlay} pointerEvents="none">
-                <Text style={S.lockText}>Time's up!</Text>
-              </View>
-            )}
+            <SketchCanvas strokes={strokes} onChange={apply} onLiveStroke={onLive} color={color} size={size} tool={tool} disabled={locked || isFinal} />
           </View>
         )}
       </View>
 
       {(match.guesses?.length ?? 0) > 0 && (
-        <GuessFeed guesses={match.guesses ?? []} accent={ACCENT} maxHeight={64} />
+        <GuessFeed guesses={match.guesses ?? []} accent={ACCENT} maxHeight={56} />
       )}
 
-      <View style={{ paddingBottom: insetsBottom + 6 }}>
-        {!locked && (
-          <SketchToolbar
-            color={color} setColor={setColor} size={size} setSize={setSize} tool={tool} setTool={setTool}
-            onUndo={() => apply(strokes.slice(0, -1))} onClear={() => apply([])} canUndo={strokes.length > 0} accent={ACCENT} />
-        )}
+      <View style={{ paddingBottom: insetsBottom + 6, paddingHorizontal: 4 }}>
+        <SketchDrawTools
+          color={color} setColor={setColor} size={size} setSize={setSize} tool={tool} setTool={setTool}
+          onUndo={undo} onRedo={redo} canUndo={canUndo} canRedo={canRedo}
+          onDone={() => finishDrawingEarly(match.id).catch(() => {})}
+          doneLabel="Done Drawing"
+          disabled={isFinal}
+        />
       </View>
     </View>
   );
@@ -627,6 +765,33 @@ function GuesserWatch({ match, myCode, partnerName, colors, S, insetsBottom }: {
     submitSketchGuess(match.id, myCode, t).catch(() => {});
   };
 
+  const isFinal = match.status === "final_guess";
+
+  // Drawing timer ran out → the guesser drives the move into the final-guess
+  // window too (no secret needed), so leaving the draw phase never depends on the
+  // artist being present. Race-safe.
+  useEffect(() => {
+    if (match.status === "drawing" && isSketchRoundExpired(match)) {
+      beginFinalGuess(match.id).catch(() => {});
+    }
+  }, [match.status, match.roundStartedAt, match.id]);
+
+  // ── Deadlock breaker ─────────────────────────────────────────────────────────
+  // The guesser can't read the secret answer, so normally the Artist reveals the
+  // real word when the final window ends. If the Artist never does (app closed,
+  // disconnected), the guesser must not hang forever: once the final window has
+  // expired, wait a short grace (letting the Artist reveal the REAL word first —
+  // incl. on reopen, where their secret loads within ~1s) then force the reveal.
+  // No-ops if the Artist resolved first.
+  useEffect(() => {
+    if (match.status !== "final_guess" || !match.finalGuessStartedAt) return;
+    const GRACE_MS = 3500; // artist gets the window + this grace to reveal the real word
+    const target = Date.parse(match.finalGuessStartedAt) + SG_FINAL_GUESS_SECONDS * 1000 + GRACE_MS;
+    const wait = Math.max(0, target - Date.now());
+    const t = setTimeout(() => { forceTimeoutSketchRound(match.id).catch(() => {}); }, wait);
+    return () => clearTimeout(t);
+  }, [match.status, match.finalGuessStartedAt, match.id]);
+
   useEffect(() => {
     const showEvt = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
     const hideEvt = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
@@ -650,13 +815,17 @@ function GuesserWatch({ match, myCode, partnerName, colors, S, insetsBottom }: {
     >
       {/* Top — category hint + countdown (fixed height) */}
       <View style={{ alignItems: "center", paddingTop: 8, paddingHorizontal: 14, gap: 8 }}>
-        <View style={[S.promptChip, { backgroundColor: ACCENT + "14", borderColor: ACCENT + "33" }]}>
-          <Ionicons name="pencil" size={14} color={ACCENT} />
-          {match.category
-            ? <Text style={[S.promptWord, { color: colors.foreground, fontSize: 15 }]} numberOfLines={1}>Category: <Text style={{ color: ACCENT }}>{categoryName(match.category)}</Text></Text>
-            : <Text style={[S.promptWord, { color: colors.foreground, fontSize: 15 }]} numberOfLines={1}>{partnerName} is drawing…</Text>}
+        <View style={[S.promptChip, { backgroundColor: (isFinal ? "#E1607E" : ACCENT) + "14", borderColor: (isFinal ? "#E1607E" : ACCENT) + "33" }]}>
+          <Ionicons name={isFinal ? "flash" : "pencil"} size={14} color={isFinal ? "#E1607E" : ACCENT} />
+          {isFinal
+            ? <Text style={[S.promptWord, { color: "#E1607E", fontSize: 15, fontWeight: "900" }]} numberOfLines={1}>Final guess!</Text>
+            : match.category
+              ? <Text style={[S.promptWord, { color: colors.foreground, fontSize: 15 }]} numberOfLines={1}>Category: <Text style={{ color: ACCENT }}>{categoryName(match.category)}</Text></Text>
+              : <Text style={[S.promptWord, { color: colors.foreground, fontSize: 15 }]} numberOfLines={1}>{partnerName} is drawing…</Text>}
         </View>
-        <GameTimer startedAt={match.roundStartedAt} durationSec={SG_ROUND_SECONDS} accent={ACCENT} />
+        {isFinal
+          ? <GameTimer startedAt={match.finalGuessStartedAt} durationSec={SG_FINAL_GUESS_SECONDS} accent="#E1607E" />
+          : <GameTimer startedAt={match.roundStartedAt} durationSec={SG_ROUND_SECONDS} accent={ACCENT} />}
       </View>
 
       {/* Middle — dedicated canvas region. Flexes to fill; the drawing is
@@ -724,9 +893,31 @@ function RevealResult({ match, myCode, partnerName, colors, S }: {
   const isFinal = match.round >= match.totalRounds;
   const [advancing, setAdvancing] = useState(false);
 
+  // One-shot lock per round: the auto-timer AND the "Next" button share it, so a
+  // turn can never be advanced twice from this device (timer + tap, or a
+  // re-render). Reset whenever a new round's result appears.
+  const advancedRef = useRef(false);
+  useEffect(() => { advancedRef.current = false; }, [match.round]);
+  const triggerAdvance = (reason: string) => {
+    if (advancedRef.current) return;
+    advancedRef.current = true;                 // disable immediately, before any await
+    setAdvancing(true);
+    // Pass the round we're advancing FROM: a stale call (scheduled for an older
+    // round after a reconnect/background) is rejected server-side, never skipping.
+    advanceSketchRound(match.id, match.round, reason).catch(() => {}).finally(() => setAdvancing(false));
+  };
+
   // Persist this round's finished drawing to the durable shared gallery so it
   // survives Play Again and can be revisited later. Idempotent (deterministic id).
   useEffect(() => { if (match.coupleId) saveSketchGallery(match.coupleId, match).catch(() => {}); }, [match.id, match.round]);
+
+  // Auto-advance both players ~3s after the reveal, so no one has to tap to
+  // continue (Next still works for an immediate advance). Race-safe + stale-safe.
+  useEffect(() => {
+    const t = setTimeout(() => triggerAdvance("auto-timer"), SG_REVEAL_SECONDS * 1000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match.id, match.round]);
 
   const scale = useRef(new Animated.Value(0.6)).current;
   const sparkle = useRef(new Animated.Value(0)).current;
@@ -737,7 +928,7 @@ function RevealResult({ match, myCode, partnerName, colors, S }: {
     ]).start();
   }, [scale, sparkle]);
 
-  const advance = async () => { if (advancing) return; setAdvancing(true); await advanceSketchRound(match.id).catch(() => {}); setAdvancing(false); };
+  const advance = () => triggerAdvance("button");
 
   return (
     <View style={S.center}>
@@ -856,6 +1047,8 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   choiceText: { fontSize: 18, fontWeight: "800", letterSpacing: -0.3 },
   choiceCat: { fontSize: 11.5, fontWeight: "800", letterSpacing: 0.4, textTransform: "uppercase", marginTop: 2 },
   catHint: { fontSize: 13, fontWeight: "700" },
+  roundIndicator: { fontSize: 11.5, fontWeight: "800", letterSpacing: 0.8 },
+  finalLabel: { fontSize: 14, fontWeight: "900", letterSpacing: 0.4, textTransform: "uppercase" },
   // Category Selection screen
   playAgainChip: { flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "center", borderWidth: 1, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10, marginBottom: 14, maxWidth: "100%" },
   playAgainText: { fontSize: 14, fontWeight: "800", flexShrink: 1 },

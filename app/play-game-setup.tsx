@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
@@ -22,7 +22,7 @@ export default function PlayGameSetupScreen() {
   const insets  = useSafeAreaInsets();
   const { colors } = useTheme();
   const { partner } = useUser();
-  const { findActiveSession, startSession } = useGameSessionActions();
+  const { findActiveSession, startSession, restartGameSession } = useGameSessionActions();
 
   const meta = PLAY_GAME_META[gameType];
   const hasPartner = !!partner;
@@ -31,6 +31,7 @@ export default function PlayGameSetupScreen() {
   const [activeSession, setActiveSession] = useState<GameSession | null>(null);
   const [confirmNewOpen, setConfirmNewOpen] = useState(false);
   const [launching, setLaunching] = useState(false);
+  const [startingOver, setStartingOver] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,10 +59,28 @@ export default function PlayGameSetupScreen() {
     router.replace({ pathname: "/play-game-session", params: { sessionId: activeSession.id } } as any);
   };
 
-  const startNewConfirmed = () => {
-    setConfirmNewOpen(false);
-    setActiveSession(null);
-    // Falls through to the normal mode-selection screen below.
+  // Start Over — routes through the ONE shared restart, so
+  // it actually discards the old session FIRST and creates a fresh replacement
+  // with new prompts, instead of the old broken path that created a new session
+  // while leaving the previous one active.
+  const startNewConfirmed = async () => {
+    if (!activeSession || startingOver) { setConfirmNewOpen(false); return; }
+    const oldId = activeSession.id;
+    setConfirmNewOpen(false);        // close the modal BEFORE navigating (iOS swallows nav under a Modal)
+    setStartingOver(true);
+    try {
+      const newId = await restartGameSession(oldId);
+      if (newId) {
+        // Let the dismissed modal's native layer clear before navigating.
+        setTimeout(() => router.replace({ pathname: "/play-game-session", params: { sessionId: newId } } as any), 300);
+      } else {
+        setStartingOver(false);
+        Alert.alert("Couldn't Start Over", "We couldn't restart the game. Please try again.");
+      }
+    } catch {
+      setStartingOver(false);
+      Alert.alert("Couldn't Start Over", "We couldn't restart the game. Please try again.");
+    }
   };
 
   if (checking) {
@@ -100,8 +119,8 @@ export default function PlayGameSetupScreen() {
               </LinearGradient>
             </Pressable>
             <Pressable style={[S.optionCard, { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border + "50" }]} onPress={() => setConfirmNewOpen(true)}>
-              <Text style={[S.optionTitle, { color: colors.foreground }]}>Start New Game</Text>
-              <Text style={[S.optionDesc, { color: colors.mutedForeground }]}>Your current progress on this game will be left behind.</Text>
+              <Text style={[S.optionTitle, { color: colors.foreground }]}>Start Over</Text>
+              <Text style={[S.optionDesc, { color: colors.mutedForeground }]}>Delete the current game and start fresh with new prompts.</Text>
             </Pressable>
           </View>
         ) : (
@@ -129,21 +148,29 @@ export default function PlayGameSetupScreen() {
       <Modal visible={confirmNewOpen} transparent animationType="fade" onRequestClose={() => setConfirmNewOpen(false)}>
         <View style={S.confirmOverlay}>
           <View style={[S.confirmCard, { backgroundColor: colors.background }]}>
-            <Text style={[S.confirmTitle, { color: colors.foreground }]}>Start a new game?</Text>
+            <Text style={[S.confirmTitle, { color: colors.foreground }]}>Start this game over?</Text>
             <Text style={[S.confirmBody, { color: colors.mutedForeground }]}>
-              You have an unfinished {meta.label} game. Starting a new one won't delete it, but you'll lose your place in it.
+              This will delete the current game and create a fresh one with new prompts.
             </Text>
             <View style={S.confirmBtns}>
               <Pressable style={S.confirmCancelBtn} onPress={() => setConfirmNewOpen(false)}>
                 <Text style={{ fontSize: 14, fontWeight: "700", color: colors.mutedForeground }}>Cancel</Text>
               </Pressable>
               <Pressable style={[S.confirmNewBtn, { backgroundColor: meta.color }]} onPress={startNewConfirmed}>
-                <Text style={{ fontSize: 14, fontWeight: "800", color: "#fff" }}>Start New Game</Text>
+                <Text style={{ fontSize: 14, fontWeight: "800", color: "#fff" }}>Start Over</Text>
               </Pressable>
             </View>
           </View>
         </View>
       </Modal>
+
+      {/* "Starting Over…" — plain overlay (not a Modal) so navigation isn't blocked. */}
+      {startingOver && (
+        <View style={S.startingOverlay}>
+          <ActivityIndicator size="large" color="#fff" />
+          <Text style={S.startingOverlayText}>Starting Over…</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -176,4 +203,7 @@ const S = StyleSheet.create({
   confirmBtns:  { flexDirection: "row", gap: 10, marginTop: 8 },
   confirmCancelBtn: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 13 },
   confirmNewBtn:    { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 14, paddingVertical: 13 },
+
+  startingOverlay:     { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center", gap: 14, zIndex: 20 },
+  startingOverlayText: { fontSize: 16, fontWeight: "800", color: "#fff" },
 });

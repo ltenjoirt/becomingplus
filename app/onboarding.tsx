@@ -552,9 +552,9 @@ export default function Onboarding() {
         // the invite-code read can't be denied. Never call Firestore first.
         await ensureAnonymousAuth();
         if (!auth.currentUser) throw new Error("auth-not-ready");
-        console.log("[Onboarding] invite-code generation started");
+        if (__DEV__) console.log("[Onboarding] invite-code generation started");
         const code = await generateUniqueInviteCode();
-        console.log("[Onboarding] fresh invite code ready:", code);
+        if (__DEV__) console.log("[Onboarding] fresh invite code ready:", code);
         setInviteCode(code);
       } catch (err: any) {
         // Not fatal and NOT retried in a loop: the pairing screen (step 16)
@@ -724,6 +724,9 @@ export default function Onboarding() {
       priorities:              focusAreas,
       relationshipStartDate:   startDateISO,
       dailyTimeCommitmentMinutes: dailyMinutes ?? undefined,
+      // Saved to THIS user's own profile (independent of the partner's). The
+      // couple's combined interest profile is built later in DatePreferencesContext.
+      interests:               favoriteActivities.length > 0 ? favoriteActivities : undefined,
       favoriteActivities:      favoriteActivities.length > 0 ? favoriteActivities : undefined,
     });
     if (!res.ok) {
@@ -1161,9 +1164,9 @@ export default function Onboarding() {
             {step === 15 && (
               <View style={O.stepWrap}>
                 <View style={O.stepHeader}>
-                  <Text style={[O.title, { color: colors.foreground }]}>What do you both enjoy doing?</Text>
+                  <Text style={[O.title, { color: colors.foreground }]}>What do you enjoy?</Text>
                   <Text style={[O.subtitle, { color: colors.mutedForeground }]}>
-                    Pick a few activities you enjoy. We'll use these to personalize your date ideas.
+                    Pick a few activities you enjoy. We'll combine your choices with your partner's to personalize your date ideas.
                   </Text>
                 </View>
 

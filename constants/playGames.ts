@@ -57,8 +57,7 @@ const g = (
 
 export const PLAY_GAMES: Game[] = [
   // ── Conversation ──
-  g("this-or-that",       "This or That",         "Quick-fire picks — see how many of your instincts match.", "Conversation", "swap-horizontal-outline", "Popular", "5 min", "Easy"),
-  g("two-truths-a-lie",   "Two Truths and a Lie", "Spot the lie hidden between two truths.",           "Conversation", "shuffle-outline",           "3 min",   "3 min",  "Easy"),
+  g("rank-it",            "Rank It",              "Drag five things into your order — then see how your rankings compare.", "Conversation", "list-outline", "New", "5 min", "Easy"),
   g("finish-sentence",    "Finish the Sentence",  "Complete each other's thoughts and compare.",       "Conversation", "chatbubble-ellipses-outline","5 min",  "5 min",  "Easy"),
   g("twenty-questions",   "20 Questions",         "Guess what they're thinking in twenty or less.",    "Conversation", "help-circle-outline",       "Popular", "10 min", "Medium"),
   g("know-your-partner",  "How Well Do You Know Your Partner?", "Guess what your partner will choose before they answer.", "Conversation", "heart-half-outline", "New", "5 min", "Easy"),
@@ -83,10 +82,4 @@ export function gamesByCategory(category: GameCategory): Game[] {
 
 export function getGameById(id?: string): Game | undefined {
   return PLAY_GAMES.find(x => x.id === id);
-}
-
-// Featured game rotates once per (local) day across the whole catalog.
-export function getFeaturedGame(): Game {
-  const daySeed = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000);
-  return PLAY_GAMES[((daySeed % PLAY_GAMES.length) + PLAY_GAMES.length) % PLAY_GAMES.length];
 }

@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
+import { GameRulesButton } from "./GameRulesButton";
+import { GAME_RULES } from "../constants/gameRules";
 import Svg, { Line, Circle } from "react-native-svg";
 import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { GameSession, useGameSessionActions } from "../context/GameSessionContext";
@@ -121,7 +123,7 @@ function Content(props: Props & { session: GameSession; colors: FullThemeColors;
           <Ionicons name="close" size={24} color={colors.foreground} />
         </Pressable>
         <Text style={[S.navTitle, { color: colors.foreground }]}>Hangman</Text>
-        <View style={{ width: 40 }} />
+        <GameRulesButton rules={GAME_RULES.hangman} title="Hangman" color={ACCENT} />
       </View>
 
       <ScrollView contentContainerStyle={{ alignItems: "center", padding: 16, paddingBottom: insets.bottom + 24, gap: 14 }} showsVerticalScrollIndicator={false}>

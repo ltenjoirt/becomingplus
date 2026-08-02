@@ -207,7 +207,7 @@ export function DevTestingSection({ onClose }: { onClose: () => void }) {
       actions: [
         { label: "Reset Current Game", destructive: true, run: async () => { const n = await resetSessions({ onlyLatest: true }); return n ? "Current game reset." : "No active game."; } },
         { label: "Reset Tic Tac Toe", destructive: true, run: async () => { const n = await resetSessions({ gameType: "tic_tac_toe" }); return n ? `Reset ${n} Tic Tac Toe game(s).` : "No Tic Tac Toe games."; } },
-        { label: "Reset Would You Rather", destructive: true, run: async () => { const n = await resetSessions({ gameType: "would_you_rather" }); return n ? `Reset ${n} Would You Rather game(s).` : "No Would You Rather games."; } },
+        { label: "Reset Rank It", destructive: true, run: async () => { const n = await resetSessions({ gameType: "rank_it" }); return n ? `Reset ${n} Rank It game(s).` : "No Rank It games."; } },
         { label: "Reset Sketch & Guess", destructive: true, run: async () => { const n = await resetSessions({ gameType: "sketch_guess" }); return n ? `Reset ${n}.` : "No Sketch & Guess games (not built yet)."; } },
         { label: "Reset All Game Progress", destructive: true, run: async () => {
           const n = await resetSessions();

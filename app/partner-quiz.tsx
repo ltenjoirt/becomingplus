@@ -11,6 +11,8 @@ import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { useUser } from "../context/UserContext";
 import { GameArtwork } from "../components/play/GameArtwork";
 import { Confetti } from "../components/multiplayer/Confetti";
+import { GameRulesButton } from "../components/GameRulesButton";
+import { GAME_RULES } from "../constants/gameRules";
 import { getGameById } from "../constants/playGames";
 import {
   getPartnerQuizQuestion, renderQuizText, discussionForRound,
@@ -111,9 +113,12 @@ export default function PartnerQuizScreen() {
             <Text style={[S.navTitle, { color: colors.mutedForeground }]}>Question {round + 1} of {match?.questionIds.length ?? PQ_TOTAL_QUESTIONS}</Text>
           )}
         </View>
-        <Pressable onPress={exit} hitSlop={12} style={[S.navClose, { backgroundColor: colors.foreground + (darkMode ? "16" : "0C") }]} accessibilityRole="button" accessibilityLabel="Close">
-          <Ionicons name="close" size={20} color={colors.foreground} />
-        </Pressable>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <GameRulesButton rules={GAME_RULES["know-your-partner"]} title="Know Your Partner" color={ACCENT} />
+          <Pressable onPress={exit} hitSlop={12} style={[S.navClose, { backgroundColor: colors.foreground + (darkMode ? "16" : "0C") }]} accessibilityRole="button" accessibilityLabel="Close">
+            <Ionicons name="close" size={20} color={colors.foreground} />
+          </Pressable>
+        </View>
       </View>
 
       {/* Slim progress bar during play */}

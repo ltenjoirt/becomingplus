@@ -5,19 +5,17 @@ import {
 import { db } from "./firebase";
 
 export type PlayTogetherGameType =
-  | "would_you_rather"
-  | "this_or_that"
   | "most_likely"
   | "truth_or_dare"
   | "finish_sentence"
   | "caption_this"
-  | "two_truths_a_lie"
   | "draw_together"
   | "photo_prompt"
   | "tic_tac_toe"
   | "connect_four"
   | "dots_and_boxes"
-  | "hangman";
+  | "hangman"
+  | "rank_it";
 
 export type GameHistoryEntry = {
   id:            string;
@@ -37,9 +35,14 @@ export type GameHistoryEntry = {
 export async function saveGameHistory(
   coupleId: string,
   entry: Omit<GameHistoryEntry, "id">,
+  // Optional stable doc id. Pass a deterministic value (e.g. `${gameType}_${sessionId}`)
+  // when both partners may record the same completion at once, so the two writes
+  // collapse onto ONE doc instead of creating duplicate history entries. Omit for
+  // the legacy time-based id.
+  id?: string,
 ): Promise<void> {
-  const id = `${entry.gameType}_${Date.now()}`;
-  await setDoc(doc(db, "couples", coupleId, "gameHistory", id), entry);
+  const docId = id ?? `${entry.gameType}_${Date.now()}`;
+  await setDoc(doc(db, "couples", coupleId, "gameHistory", docId), entry);
 }
 
 export function useGameHistory(coupleId: string | null, capped: number = 50) {

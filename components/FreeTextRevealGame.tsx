@@ -12,6 +12,10 @@ import { GameSession, useGameSessionActions } from "../context/GameSessionContex
 import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { haptic } from "../lib/playTogetherHaptics";
 import { useRevealGameFlow } from "./useRevealGameFlow";
+import { useGameRestart } from "./useGameRestart";
+import { GameRestartButton, StartingOverOverlay } from "./GameRestartButton";
+import { GameRulesButton } from "./GameRulesButton";
+import { GAME_RULES } from "../constants/gameRules";
 
 // ── Free-text reveal engine ───────────────────────────────────────────────────
 // The reusable player for every WRITE-then-REVEAL conversation game (Finish the
@@ -100,6 +104,7 @@ function FreeTextRevealContent(props: FreeTextRevealGameProps & { session: GameS
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { restart, restarting } = useGameRestart(session.id);
   const { setResponseReaction } = useGameSessionActions();
   const S = useMemo(() => makeStyles(colors), [colors]);
 
@@ -191,7 +196,10 @@ function FreeTextRevealContent(props: FreeTextRevealGameProps & { session: GameS
         ? <Pressable onPress={onClose} hitSlop={16} style={S.navBtn}><Ionicons name="close" size={24} color={colors.foreground} /></Pressable>
         : <View style={{ width: 40 }} />}
       <Text style={[S.navTitle, { color: colors.foreground }]} numberOfLines={1}>{title}</Text>
-      <View style={{ width: 40 }} />
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <GameRulesButton rules={GAME_RULES[session.gameType]} title={title} color={accentColor} />
+        <GameRestartButton onPress={restart} color={colors.mutedForeground} disabled={restarting} />
+      </View>
     </View>
   );
 
@@ -380,6 +388,7 @@ function FreeTextRevealContent(props: FreeTextRevealGameProps & { session: GameS
           )}
         </View>
       )}
+      <StartingOverOverlay visible={restarting} />
     </KeyboardAvoidingView>
   );
 }
