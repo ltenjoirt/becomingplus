@@ -39,7 +39,7 @@ export type MarriageLessonContent = {
   biblicalPerspective:  string[]; // 3-4 short sentences
   whatYoullLearn:       string[]; // 3 short checklist phrases
   reflectionQuestions:  string[]; // 2 questions, each rendered as its own card
-  challengeSubtitle:    string; // "Today's Challenge" card subtitle
+  challengeSubtitle:    string; // "Today's Action" card description (the action)
   challengeSteps:       string[]; // exactly 3 short illustrated steps
 };
 

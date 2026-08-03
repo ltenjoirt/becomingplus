@@ -16,7 +16,9 @@ import {
   chooseCaptionCategory, pickCaption, reactCaption, toggleCaptionFavorite,
   nextCaptionRound, finalizeCaptionThis,
 } from "../lib/captionThis/service";
-import { CAPTION_CATEGORIES, CaptionScene, captionSceneById } from "../lib/playTogetherContent/captionThis";
+import { CAPTION_CATEGORIES } from "../lib/playTogetherContent/captionThis";
+import { CaptionRoundImage } from "../lib/captionThis/model";
+import { useResolvedCaptionImage, prefetchCaptionImage } from "../lib/captionThis/imageService";
 
 // ── Caption This — couples laughter game ──────────────────────────────────────
 // Host picks a category → each round a funny image fills the screen and both
@@ -46,24 +48,42 @@ export function CaptionThisGameScreen(props: Props) {
   );
 }
 
-// The funny image centerpiece — a real photo when the scene has a `source`, else
-// a clean themed placeholder built from its description. No emoji-prompt system.
-function CaptionImage({ scene, colors, S, style }: { scene: CaptionScene | null; colors: FullThemeColors; S: any; style?: any }) {
-  if (scene?.source) {
-    return (
-      <View style={[S.imageCard, { borderColor: colors.border + "40" }, style]}>
-        <Image source={scene.source} style={StyleSheet.absoluteFill} resizeMode="cover" accessible accessibilityLabel={scene.alt} />
-      </View>
-    );
-  }
+// A subtle shimmering skeleton shown ONLY while a remote image loads. Never text —
+// the game never displays a written description in place of the picture.
+function ImageSkeleton({ colors, reduceMotion }: { colors: FullThemeColors; reduceMotion: boolean }) {
+  const pulse = useRef(new Animated.Value(0.5)).current;
+  useEffect(() => {
+    if (reduceMotion) { pulse.setValue(0.7); return; }
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, { toValue: 1, duration: 700, useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 0.5, duration: 700, useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [pulse, reduceMotion]);
   return (
-    <View style={[S.imageCard, style]}>
-      <LinearGradient colors={[ACCENT + "26", ACCENT2 + "14"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center", padding: 28 }]}>
-        <View style={[S.imageIconTile, { backgroundColor: colors.background + "CC" }]}>
-          <Ionicons name="image-outline" size={30} color={ACCENT} />
-        </View>
-        <Text style={[S.imageAlt, { color: colors.foreground }]}>{scene?.alt ?? "A funny moment"}</Text>
-      </LinearGradient>
+    <Animated.View style={[StyleSheet.absoluteFill, { opacity: pulse, alignItems: "center", justifyContent: "center" }]}>
+      <LinearGradient colors={[ACCENT + "26", ACCENT2 + "14"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+      <ActivityIndicator size="small" color={ACCENT} />
+    </Animated.View>
+  );
+}
+
+// The funny image centerpiece — ALWAYS a real picture (bundled offline data URI or
+// a downloaded/cached remote image, with a bundled fallback on any failure). While a
+// remote image loads, a subtle skeleton fills the frame; the round is gated on
+// `ready` so an empty box is never shown. The accessibility description is exposed to
+// screen readers only (accessibilityLabel) — it never appears visually.
+function CaptionImage({ image, colors, S, style, reduceMotion }: {
+  image: CaptionRoundImage | null; colors: FullThemeColors; S: any; style?: any; reduceMotion: boolean;
+}) {
+  const { source, description, ready } = useResolvedCaptionImage(image);
+  return (
+    <View style={[S.imageCard, { borderColor: colors.border + "40" }, style]}>
+      {source ? (
+        <Image source={source} style={StyleSheet.absoluteFill} resizeMode="cover" accessible accessibilityLabel={description || "Caption This image"} />
+      ) : null}
+      {(!ready || !source) && <ImageSkeleton colors={colors} reduceMotion={reduceMotion} />}
     </View>
   );
 }
@@ -116,6 +136,13 @@ function Content({ session, myCode, myName, partnerName, onClose, onGameComplete
   // One-shot advance lock per round (Next button; reset when the round changes).
   const advancedRef = useRef(false);
   useEffect(() => { advancedRef.current = false; }, [round]);
+
+  // Preload the NEXT round's image (download + cache) so it's ready before this
+  // round ends — seamless, no waiting. Best-effort; bundled images are no-ops.
+  useEffect(() => {
+    const next = st?.rounds?.[round]?.image;   // round is 1-based → index `round` is the next round
+    if (next) prefetchCaptionImage(next);
+  }, [st?.rounds, round]);
   const goNext = () => {
     if (advancedRef.current) return;
     advancedRef.current = true;                    // disable immediately
@@ -203,9 +230,8 @@ function Content({ session, myCode, myName, partnerName, onClose, onGameComplete
       .sort((a, b) => a.round - b.round)
       .map(({ k, round }) => {
         const r = st.rounds[round - 1];
-        const scene = r ? captionSceneById(r.sceneId) : undefined;
         const mine = st.picks[k]?.[myCode];
-        return { round, alt: scene?.alt ?? "", caption: mine != null && r ? r.options[mine] : "" };
+        return { round, alt: r?.image?.description ?? "", caption: mine != null && r ? r.options[mine] : "" };
       });
     return (
       <View style={[S.root, { backgroundColor: colors.background }]}>
@@ -246,7 +272,7 @@ function Content({ session, myCode, myName, partnerName, onClose, onGameComplete
   }
 
   // ── PLAYING: SELECTING or REVEAL ──
-  const scene = view.scene;
+  const image = view.image;
   return (
     <View style={[S.root, { backgroundColor: colors.background }]}>
       {header("Caption This", `Image ${round} of ${view.totalRounds}${view.categoryName ? ` · ${view.categoryName}` : ""}`)}
@@ -255,7 +281,7 @@ function Content({ session, myCode, myName, partnerName, onClose, onGameComplete
         <View style={{ flex: 1 }}>
           {/* Image = the centerpiece (~65% of the play area) */}
           <View style={{ flex: 0.66, paddingHorizontal: 16, paddingTop: 6 }}>
-            <CaptionImage scene={scene} colors={colors} S={S} style={{ flex: 1 }} />
+            <CaptionImage image={image} colors={colors} S={S} style={{ flex: 1 }} reduceMotion={reduceMotion} />
           </View>
           <View style={{ flex: 0.34 }}>
             <Text style={[S.prompt, { color: colors.foreground }]}>
@@ -278,7 +304,7 @@ function Content({ session, myCode, myName, partnerName, onClose, onGameComplete
       ) : (
         // REVEAL
         <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 16 }} showsVerticalScrollIndicator={false}>
-          <CaptionImage scene={scene} colors={colors} S={S} style={{ height: 220, marginTop: 6 }} />
+          <CaptionImage image={image} colors={colors} S={S} style={{ height: 220, marginTop: 6 }} reduceMotion={reduceMotion} />
 
           <Animated.View style={{
             opacity: revealAnim,

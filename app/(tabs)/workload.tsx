@@ -2,7 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Modal,
   TextInput, KeyboardAvoidingView, Platform, ActivityIndicator,
-  Animated, LayoutAnimation, UIManager, Image, Dimensions, Keyboard,
+  Animated, LayoutAnimation, UIManager, Image, Dimensions, Keyboard, Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { NAV_CLEARANCE } from "../../constants/navigation";
@@ -798,9 +798,24 @@ export default function WorkloadScreen() {
   const { colors }              = useTheme();
   const S                       = useMemo(() => makeStyles(colors), [colors]);
   const {
-    tasks, loading,
+    tasks: allTasks, loading,
     addTask, toggleTask, updateTask, requestDelete, undoDelete,
+    deleteAllTasks, deleteCompletedTasks, archiveCompletedTasks,
   } = useWorkload();
+
+  // Overflow menu + sort state.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [sortMode, setSortMode] = useState<"smart" | "az">("smart");
+
+  // Archived tasks are filed away — hidden from the board (kept in Firestore).
+  // Sort mode reorders within the pending/completed groups the sections keep.
+  const tasks = useMemo(() => {
+    const visible = allTasks.filter(t => !t.archived);
+    if (sortMode === "az") {
+      return [...visible].sort((a, b) => a.title.localeCompare(b.title));
+    }
+    return visible;
+  }, [allTasks, sortMode]);
 
   const isCouple  = mode === "paired";
   const router    = useRouter();
@@ -915,6 +930,52 @@ export default function WorkloadScreen() {
     setSnackbar({ taskId });
   };
 
+  // ── Overflow menu actions ──────────────────────────────────────────────────────
+  const hasCompleted = useMemo(() => allTasks.some(t => t.completed && !t.archived), [allTasks]);
+  const hasAny       = allTasks.length > 0;
+
+  const onSortTasks = () => {
+    const next = sortMode === "smart" ? "az" : "smart";
+    setSortMode(next);
+    setMenuOpen(false);
+    setToast(next === "az" ? "Sorted A–Z" : "Sorted: Smart");
+  };
+  const onArchiveCompleted = async () => {
+    setMenuOpen(false);
+    if (!hasCompleted) { setToast("No completed tasks to archive"); return; }
+    await archiveCompletedTasks();
+    tryHaptic("success");
+    setToast("Completed tasks archived.");
+  };
+  const onDeleteCompleted = async () => {
+    setMenuOpen(false);
+    if (!hasCompleted) { setToast("No completed tasks to delete"); return; }
+    await deleteCompletedTasks();
+    tryHaptic("success");
+    setToast("Completed tasks deleted.");
+  };
+  const onDeleteAll = () => {
+    setMenuOpen(false);
+    if (!hasAny) { setToast("No tasks to delete"); return; }
+    // Destructive confirmation — native dialog (red "Delete All" on iOS).
+    Alert.alert(
+      "Delete all tasks?",
+      "This will permanently remove every shared task for both partners. This action cannot be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete All",
+          style: "destructive",
+          onPress: async () => {
+            await deleteAllTasks();   // both partners refresh via the shared listener
+            tryHaptic("success");
+            setToast("All tasks deleted.");
+          },
+        },
+      ],
+    );
+  };
+
   // ── Render ───────────────────────────────────────────────────────────────────
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -935,6 +996,10 @@ export default function WorkloadScreen() {
               <Text style={S.headerCoupleNames}>{user.name} {"& "}{partner.name}</Text>
             )}
           </View>
+          {/* Overflow menu — quiet three-dot in the top-right (no extra button). */}
+          <Pressable onPress={() => setMenuOpen(true)} hitSlop={12} style={S.headerMenuBtn} accessibilityRole="button" accessibilityLabel="More options">
+            <Ionicons name="ellipsis-vertical" size={20} color={colors.foreground} />
+          </Pressable>
         </View>
 
         <View style={S.content}>
@@ -1051,6 +1116,31 @@ export default function WorkloadScreen() {
         </View>
       </ScrollView>
 
+      {/* ── Overflow menu ─────────────────────────────────────────────────────── */}
+      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+        <Pressable style={S.menuBackdrop} onPress={() => setMenuOpen(false)}>
+          <View style={[S.menuCard, { top: insets.top + 54, backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
+            <Pressable style={S.menuRow} onPress={onSortTasks} accessibilityRole="button">
+              <Ionicons name="swap-vertical-outline" size={18} color={colors.foreground} />
+              <Text style={[S.menuLabel, { color: colors.foreground }]}>Sort Tasks</Text>
+            </Pressable>
+            <Pressable style={S.menuRow} onPress={onArchiveCompleted} accessibilityRole="button">
+              <Ionicons name="archive-outline" size={18} color={colors.foreground} />
+              <Text style={[S.menuLabel, { color: colors.foreground }]}>Archive Completed</Text>
+            </Pressable>
+            <View style={[S.menuDivider, { backgroundColor: colors.border + "50" }]} />
+            <Pressable style={S.menuRow} onPress={onDeleteCompleted} accessibilityRole="button">
+              <Ionicons name="trash-outline" size={18} color="#EF4444" />
+              <Text style={[S.menuLabel, { color: "#EF4444" }]}>Delete Completed Tasks</Text>
+            </Pressable>
+            <Pressable style={S.menuRow} onPress={onDeleteAll} accessibilityRole="button">
+              <Ionicons name="trash-outline" size={18} color="#EF4444" />
+              <Text style={[S.menuLabel, { color: "#EF4444" }]}>Delete All Tasks</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
+
       {/* ── Delete Confirm ────────────────────────────────────────────────────── */}
       <Modal visible={!!confirmDelete} animationType="fade" transparent onRequestClose={() => setConfirmDelete(null)}>
         <View style={S.alertOverlay}>
@@ -1132,6 +1222,13 @@ export default function WorkloadScreen() {
 const makeStyles = (c: ThemeColors) => StyleSheet.create({
   header:            { paddingHorizontal: 20, paddingBottom: 14, alignItems: "center" },
   headerBackBtn:     { position: "absolute", left: 20, top: 0, width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  headerMenuBtn:     { position: "absolute", right: 20, top: 0, width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  // Overflow menu (anchored top-right under the three-dot button)
+  menuBackdrop:      { flex: 1, backgroundColor: "rgba(0,0,0,0.14)" },
+  menuCard:          { position: "absolute", right: 14, minWidth: 232, borderRadius: 16, borderWidth: 1, paddingVertical: 6, shadowColor: "#000", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.16, shadowRadius: 20, elevation: 10 },
+  menuRow:           { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 13, paddingHorizontal: 16 },
+  menuLabel:         { fontSize: 15, fontWeight: "600" },
+  menuDivider:       { height: 1, marginVertical: 5, marginHorizontal: 12 },
   title:             { fontSize: 27, fontWeight: "800", color: c.foreground, textAlign: "center", letterSpacing: -0.5 },
   headerCoupleNames: { fontSize: 16, color: c.primary, fontWeight: "800", marginTop: 4 },
   content:           { paddingHorizontal: 16, gap: 24 },

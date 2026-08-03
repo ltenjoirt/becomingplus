@@ -129,7 +129,7 @@ function Content(props: Props & { session: GameSession; promptId: string; colors
   const [restoring, setRestoring] = useState<boolean>(!inMem && !mySubmitted); // skip restore if already submitted
   const [recovery, setRecovery] = useState<null | "file-missing" | "corrupt">(null);
   const draftRef = useRef<PhotoPromptDraft | null>(null);
-  const [permUi, setPermUi] = useState<null | "camera" | "library">(null);
+  const [permUi, setPermUi] = useState<null | "camera">(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [preparing, setPreparing] = useState(false);
@@ -210,18 +210,9 @@ function Content(props: Props & { session: GameSession; promptId: string; colors
     finally { setBusy(false); }
   };
 
-  const chooseLibrary = async () => {
-    if (busy || preparing) return; setBusy(true); setError(null);
-    try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) { setPermUi("library"); return; } // "limited" reports granted → allowed
-      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: "images" as any, allowsEditing: false, quality: 1, selectionLimit: 1, exif: false });
-      if (r.canceled) return;
-      const v = validatePicked(r.assets[0], { source: "library", sessionId: session.id, userId: myCode, promptId });
-      if (v.ok) await persistAndCommit(v.photo); else setError(v.error);
-    } catch { setError("Couldn't open your photos. Please try again."); }
-    finally { setBusy(false); }
-  };
+  // NOTE: choosing from the photo library was intentionally removed — Photo
+  // Prompt is a capture-in-the-moment feature, so the ONLY source is a live
+  // camera shot (takePhoto → ImagePicker.launchCameraAsync).
 
   const openSettings = () => { Linking.openSettings().catch(() => {}); };
 
@@ -342,12 +333,11 @@ function Content(props: Props & { session: GameSession; promptId: string; colors
         <ScrollView contentContainerStyle={S.center}>
           <Ionicons name="image-outline" size={46} color={colors.mutedForeground} />
           <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>Your saved photo could not be restored.</Text>
-          <Text style={[S.instruction, { color: colors.mutedForeground }]}>Choose another photo or take a new one for this prompt — your session and prompt stay the same.</Text>
+          <Text style={[S.instruction, { color: colors.mutedForeground }]}>Take a new photo for this prompt — your session and prompt stay the same.</Text>
           <View style={{ width: "100%", gap: 10, marginTop: 8 }}>
-            <Pressable style={[S.primaryWrap, (busy || preparing) && { opacity: 0.6 }]} disabled={busy || preparing} onPress={chooseLibrary} accessibilityRole="button" accessibilityLabel="Choose another photo">
-              <LinearGradient colors={[ACCENT, ACCENT2]} style={S.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}><Ionicons name="images-outline" size={18} color="#fff" /><Text style={S.primaryTxt}>Choose Another Photo</Text></LinearGradient>
+            <Pressable style={[S.primaryWrap, (busy || preparing) && { opacity: 0.6 }]} disabled={busy || preparing} onPress={takePhoto} accessibilityRole="button" accessibilityLabel="Take a new photo">
+              <LinearGradient colors={[ACCENT, ACCENT2]} style={S.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}><Ionicons name="camera" size={18} color="#fff" /><Text style={S.primaryTxt}>Take a New Photo</Text></LinearGradient>
             </Pressable>
-            <Pressable style={[S.secondary, { borderColor: colors.border + "80" }, (busy || preparing) && { opacity: 0.6 }]} disabled={busy || preparing} onPress={takePhoto} accessibilityRole="button" accessibilityLabel="Take a new photo"><Ionicons name="camera-outline" size={18} color={colors.foreground} /><Text style={[S.secondaryTxt, { color: colors.foreground }]}>Take a New Photo</Text></Pressable>
             {missing && (
               <Pressable style={S.doneBtn} onPress={() => void restore()} accessibilityRole="button" accessibilityLabel="Try again"><Text style={[S.doneTxt, { color: colors.mutedForeground }]}>Try Again</Text></Pressable>
             )}
@@ -359,21 +349,23 @@ function Content(props: Props & { session: GameSession; promptId: string; colors
     );
   }
 
-  // ── PERMISSION DENIED ──
+  // ── CAMERA PERMISSION DENIED ──
+  // Photo Prompt is camera-only, so camera access is required. Explain that and
+  // offer a direct path to the device settings (plus a retry). Never trap: Cancel
+  // returns to the prompt.
   if (permUi) {
-    const isCam = permUi === "camera";
     return (
       <View style={[S.root, { backgroundColor: colors.background }]}>
         <Header back={() => setPermUi(null)} />
         <ScrollView contentContainerStyle={S.center}>
-          <Ionicons name={isCam ? "camera-outline" : "images-outline"} size={46} color={colors.mutedForeground} />
-          <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>{isCam ? "Camera access is needed to take a photo." : "Photo access is needed to choose a photo."}</Text>
+          <Ionicons name="camera-outline" size={46} color={colors.mutedForeground} />
+          <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>Camera access is required for Photo Prompt.</Text>
+          <Text style={[S.instruction, { color: colors.mutedForeground }]}>Photo Prompt is all about capturing the moment together, so it needs your camera. Enable camera access in Settings to continue.</Text>
           <View style={{ width: "100%", gap: 10, marginTop: 8 }}>
-            <Pressable style={S.primaryWrap} onPress={isCam ? takePhoto : chooseLibrary} accessibilityRole="button" accessibilityLabel="Try again">
-              <LinearGradient colors={[ACCENT, ACCENT2]} style={S.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}><Text style={S.primaryTxt}>Try Again</Text></LinearGradient>
+            <Pressable style={S.primaryWrap} onPress={openSettings} accessibilityRole="button" accessibilityLabel="Open settings">
+              <LinearGradient colors={[ACCENT, ACCENT2]} style={S.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}><Text style={S.primaryTxt}>Open Settings</Text></LinearGradient>
             </Pressable>
-            <Pressable style={[S.secondary, { borderColor: colors.border + "80" }]} onPress={openSettings} accessibilityRole="button" accessibilityLabel="Open settings"><Text style={[S.secondaryTxt, { color: colors.foreground }]}>Open Settings</Text></Pressable>
-            <Pressable style={[S.secondary, { borderColor: colors.border + "80" }]} onPress={() => { setPermUi(null); isCam ? chooseLibrary() : takePhoto(); }} accessibilityRole="button" accessibilityLabel={isCam ? "Choose from library" : "Take photo"}><Text style={[S.secondaryTxt, { color: colors.foreground }]}>{isCam ? "Choose From Library" : "Take Photo"}</Text></Pressable>
+            <Pressable style={[S.secondary, { borderColor: colors.border + "80" }]} onPress={takePhoto} accessibilityRole="button" accessibilityLabel="Try again"><Text style={[S.secondaryTxt, { color: colors.foreground }]}>Try Again</Text></Pressable>
             <Pressable style={S.doneBtn} onPress={() => setPermUi(null)}><Text style={[S.doneTxt, { color: colors.mutedForeground }]}>Cancel</Text></Pressable>
           </View>
         </ScrollView>
@@ -395,7 +387,7 @@ function Content(props: Props & { session: GameSession; promptId: string; colors
           </View>
           <View style={S.notSubmitted}>
             <Ionicons name="lock-open-outline" size={13} color={colors.mutedForeground} />
-            <Text style={[S.notSubmittedText, { color: colors.mutedForeground }]}>Not submitted — retake or choose a different photo before submitting.</Text>
+            <Text style={[S.notSubmittedText, { color: colors.mutedForeground }]}>Not submitted — retake before submitting if you'd like a different shot.</Text>
           </View>
           <View style={[S.imageWrap, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
             <Image
@@ -410,15 +402,12 @@ function Content(props: Props & { session: GameSession; promptId: string; colors
               <View style={S.imgLoadingOverlay}><ActivityIndicator size="small" color={ACCENT} /></View>
             )}
           </View>
-          {imgLoadError && <Text style={[S.errText, { marginTop: 10 }]}>This photo couldn't be loaded. Retake or choose a different one.</Text>}
+          {imgLoadError && <Text style={[S.errText, { marginTop: 10 }]}>This photo couldn't be loaded. Please retake it.</Text>}
           {submitError && <Text style={[S.errText, { marginTop: 10 }]}>{submitError}</Text>}
         </View>
 
         <View style={[S.footer, { paddingBottom: insets.bottom + 14, gap: 10 }]}>
-          <View style={{ flexDirection: "row", gap: 10 }}>
-            <Pressable style={[S.secondary, { flex: 1, borderColor: colors.border + "80" }, (submitting || busy || preparing) && { opacity: 0.5 }]} disabled={submitting || busy || preparing} onPress={takePhoto} accessibilityRole="button" accessibilityLabel="Retake photo"><Ionicons name="camera-outline" size={17} color={colors.foreground} /><Text style={[S.secondaryTxt, { color: colors.foreground }]}>Retake Photo</Text></Pressable>
-            <Pressable style={[S.secondary, { flex: 1, borderColor: colors.border + "80" }, (submitting || busy || preparing) && { opacity: 0.5 }]} disabled={submitting || busy || preparing} onPress={chooseLibrary} accessibilityRole="button" accessibilityLabel="Choose a different photo"><Ionicons name="images-outline" size={17} color={colors.foreground} /><Text style={[S.secondaryTxt, { color: colors.foreground }]}>Choose Different</Text></Pressable>
-          </View>
+          <Pressable style={[S.secondary, { borderColor: colors.border + "80" }, (submitting || busy || preparing) && { opacity: 0.5 }]} disabled={submitting || busy || preparing} onPress={takePhoto} accessibilityRole="button" accessibilityLabel="Retake photo"><Ionicons name="camera-outline" size={17} color={colors.foreground} /><Text style={[S.secondaryTxt, { color: colors.foreground }]}>Retake</Text></Pressable>
           <Pressable style={[S.primaryWrap, (submitting || !imgLoaded) && { opacity: 0.6 }]} disabled={submitting || !imgLoaded} onPress={() => setConfirmSubmit(true)} accessibilityRole="button" accessibilityLabel={submitError ? "Retry submitting photo" : "Submit photo"}>
             <LinearGradient colors={[ACCENT, ACCENT2]} style={S.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}><Ionicons name={submitError ? "refresh" : "cloud-upload-outline"} size={18} color="#fff" /><Text style={S.primaryTxt}>{submitting ? "Submitting…" : submitError ? "Retry" : "Submit Photo"}</Text></LinearGradient>
           </Pressable>
@@ -470,14 +459,11 @@ function Content(props: Props & { session: GameSession; promptId: string; colors
           <Text style={[S.promptLabel, { color: ACCENT }]}>TODAY'S PROMPT</Text>
           <Text style={[S.promptBig, { color: colors.foreground }]}>{promptText}</Text>
         </View>
-        <Text style={[S.instruction, { color: colors.mutedForeground }]}>Take one photo that best matches today's prompt. You'll reveal your photos together after both of you submit.</Text>
+        <Text style={[S.instruction, { color: colors.mutedForeground }]}>Take one photo, right now, that best matches today's prompt. You'll reveal your photos together after both of you submit.</Text>
         {error && <Text style={S.errText}>{error}</Text>}
         <View style={{ width: "100%", gap: 12, marginTop: 4 }}>
           <Pressable style={[S.primaryWrap, (busy || preparing) && { opacity: 0.6 }]} disabled={busy || preparing} onPress={takePhoto} accessibilityRole="button" accessibilityLabel="Take photo">
             <LinearGradient colors={[ACCENT, ACCENT2]} style={S.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}><Ionicons name="camera" size={18} color="#fff" /><Text style={S.primaryTxt}>Take Photo</Text></LinearGradient>
-          </Pressable>
-          <Pressable style={[S.secondary, { borderColor: colors.border + "80" }, (busy || preparing) && { opacity: 0.6 }]} disabled={busy || preparing} onPress={chooseLibrary} accessibilityRole="button" accessibilityLabel="Choose from library">
-            <Ionicons name="images-outline" size={18} color={colors.foreground} /><Text style={[S.secondaryTxt, { color: colors.foreground }]}>Choose From Library</Text>
           </Pressable>
         </View>
       </ScrollView>

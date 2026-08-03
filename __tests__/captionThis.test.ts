@@ -7,10 +7,12 @@ import {
   reactState, nextRoundState, toggleFavoriteState, deriveCaptionView, bothPicked,
   laughsShared, CAPTION_OPTIONS_PER_ROUND,
 } from "../lib/captionThis/model";
+import { CAPTION_BUNDLED_IMAGES } from "../lib/captionThis/images";
 
 const A = "AAAA", B = "BBBB", NOW = "2026-01-01T00:00:00.000Z";
+const POOL = CAPTION_BUNDLED_IMAGES;
 const start = () => createCaptionThisState([A, B], A, NOW);
-const playing = () => chooseCategoryState(start(), "pets", buildCaptionRounds("pets", () => 0))!;
+const playing = () => chooseCategoryState(start(), "pets", buildCaptionRounds(POOL, "pets", [], () => 0))!;
 const bothPick = (s: any, r: number, ai = 0, bi = 1) => pickCaptionState(pickCaptionState(s, A, r, ai)!, B, r, bi)!;
 
 describe("setup + category", () => {
@@ -23,11 +25,15 @@ describe("setup + category", () => {
     expect(deriveCaptionView(s, B).phase).toBe("waiting_host");
   });
 
-  it("buildCaptionRounds gives scenes each with a shared set of caption cards", () => {
-    const rounds = buildCaptionRounds("pets", () => 0);
+  it("buildCaptionRounds gives a real image per round + a shared set of caption cards", () => {
+    const rounds = buildCaptionRounds(POOL, "pets", [], () => 0);
     expect(rounds.length).toBeGreaterThan(0);
     for (const r of rounds) {
-      expect(typeof r.sceneId).toBe("string");
+      expect(typeof r.image.id).toBe("string");
+      expect(typeof r.image.description).toBe("string");
+      // Every round must resolve to a real image source (bundled or remote) —
+      // never a text-only placeholder.
+      expect(r.image.bundledKey ?? r.image.storageUrl).toBeTruthy();
       expect(r.options).toHaveLength(CAPTION_OPTIONS_PER_ROUND);
     }
   });
@@ -38,7 +44,7 @@ describe("setup + category", () => {
     expect(s.currentRound).toBe(1);
     expect(s.category).toBe("pets");
     expect(s.totalRounds).toBe(s.rounds.length);
-    expect(chooseCategoryState(s, "food", buildCaptionRounds("food", () => 0))).toBeNull(); // already chosen
+    expect(chooseCategoryState(s, "food", buildCaptionRounds(POOL, "food", [], () => 0))).toBeNull(); // already chosen
   });
 });
 

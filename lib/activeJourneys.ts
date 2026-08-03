@@ -60,6 +60,7 @@ export type ActiveJourney = {
   state:    ActiveJourneyState;
   statusText: string; // meaningful, type-specific — never "Continue"
   progress:   number; // 0-100
+  startedAt:  number; // epoch ms the journey was created/started — for "newest first" ordering in the carousel
   dueToday:         boolean; // sort tier 1
   waitingOnPartner: boolean; // sort tier 2
   nearlyComplete:   boolean; // sort tier 3 (progress >= 80, not completed)
@@ -183,7 +184,7 @@ export function goalToActiveJourney(goal: Goal, ctx: GoalAdapterCtx): ActiveJour
   return {
     id: `goal:${goal.id}`, kind: "goal", sourceId: goal.id,
     title: goal.title, emoji: goal.emoji, color,
-    state, statusText, progress: goal.progress,
+    state, statusText, progress: goal.progress, startedAt: Date.parse(goal.createdAt) || 0,
     dueToday, waitingOnPartner, nearlyComplete: goal.progress >= 80,
     paused: !!goal.paused,
     navigate: { type: "goal-details", goalId: goal.id },
@@ -299,7 +300,7 @@ export function challengeToActiveJourney(c: Challenge, ctx: ChallengeAdapterCtx)
   return {
     id: `grow_challenge:${c.id}`, kind: "grow_challenge", sourceId: c.id,
     title: c.title, icon, color,
-    state, statusText, progress,
+    state, statusText, progress, startedAt: Date.parse(c.createdAt) || 0,
     dueToday, waitingOnPartner, nearlyComplete: progress >= 80,
     paused: !!c.paused,
     // Devotional, Marriage Journey, Home Project, and Gratitude Journey jump
@@ -373,7 +374,7 @@ export function fitnessToActiveJourney(f: FitnessAdapterInput): ActiveJourney | 
   return {
     id: "fitness:workout", kind: "fitness", sourceId: "fitness",
     title: "Workout Together", icon: "barbell-outline", color: PRIORITY_ACCENT.blue,
-    state, statusText, progress,
+    state, statusText, progress, startedAt,
     dueToday, waitingOnPartner, nearlyComplete: progress >= 80,
     paused: f.paused,
     navigate: { type: "fitness" },

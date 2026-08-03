@@ -43,6 +43,7 @@ export type Task = {
   source:            TaskSource;
   challengeId:       string | null;  // set only when source === "choreChallenge"
   choreTemplateId:   string | null;  // link back to the reusable Household Chore Library entry
+  archived:          boolean;        // "Archive Completed" filed it away — hidden from the board, kept in Firestore
 };
 
 // ── Household Chore Library ─────────────────────────────────────────────────
@@ -135,6 +136,10 @@ type CtxType = {
   updateTask:    (taskId: string, patch: TaskPatch) => Promise<void>;
   requestDelete: (task: Task) => Promise<void>;
   undoDelete:    (taskId: string) => Promise<void>;
+  // ── Bulk actions (overflow menu) ──
+  deleteAllTasks:        () => Promise<void>;   // permanently remove every shared task for the couple
+  deleteCompletedTasks:  () => Promise<void>;   // permanently remove completed tasks only
+  archiveCompletedTasks: () => Promise<void>;   // file completed tasks away (hidden from the board, kept in Firestore)
   // ── Household Chore Library ──
   choreTemplates:      ChoreTemplate[];
   addChoreTemplate:    (input: NewChoreTemplateInput) => Promise<string | null>;
@@ -190,6 +195,7 @@ function normalizeTask(
       source:            data.source            ?? "manual",
       challengeId:       data.challengeId       ?? null,
       choreTemplateId:   data.choreTemplateId   ?? null,
+      archived:          data.archived === true,
     };
   }
 
@@ -231,6 +237,7 @@ function normalizeTask(
     source:            data.source            ?? "manual",
     challengeId:       data.challengeId       ?? null,
     choreTemplateId:   data.choreTemplateId   ?? null,
+    archived:          data.archived === true,
   };
 }
 
@@ -345,6 +352,9 @@ const Ctx = createContext<CtxType>({
   updateTask:    async () => {},
   requestDelete: async () => {},
   undoDelete:    async () => {},
+  deleteAllTasks:        async () => {},
+  deleteCompletedTasks:  async () => {},
+  archiveCompletedTasks: async () => {},
   choreTemplates: [],
   addChoreTemplate:    async () => null,
   addChoreTemplates:   async () => [],
@@ -631,6 +641,40 @@ export function WorkloadProvider({ children }: { children: React.ReactNode }) {
     await addDoc(collection(db, "workloadTasks"), data).catch(() => {});
   };
 
+  // ── Bulk actions ──────────────────────────────────────────────────────────────
+  // All operate over the couple's current tasks (rawTasks — the full shared set)
+  // and commit in a single Firestore batch, so both partners' listeners refresh
+  // at once. Batches cap at 500 ops; a couple's board is far under that.
+  const batchOverTasks = async (
+    predicate: (t: Task) => boolean,
+    apply: (batch: ReturnType<typeof writeBatch>, id: string) => void,
+  ) => {
+    const targets = rawTasks.filter(predicate);
+    if (targets.length === 0) return;
+    const batch = writeBatch(db);
+    for (const t of targets) apply(batch, t.id);
+    await batch.commit().catch(() => {});
+  };
+
+  // Permanently remove EVERY shared task for the couple.
+  const deleteAllTasks = async () => {
+    await batchOverTasks(() => true, (batch, id) => batch.delete(doc(db, "workloadTasks", id)));
+  };
+
+  // Permanently remove completed tasks only.
+  const deleteCompletedTasks = async () => {
+    await batchOverTasks(t => t.completed, (batch, id) => batch.delete(doc(db, "workloadTasks", id)));
+  };
+
+  // File completed tasks away: hidden from the board, preserved in Firestore.
+  const archiveCompletedTasks = async () => {
+    const now = new Date().toISOString();
+    await batchOverTasks(
+      t => t.completed && !t.archived,
+      (batch, id) => batch.update(doc(db, "workloadTasks", id), { archived: true, updatedAt: now }),
+    );
+  };
+
   // ── Household Chore Library CRUD ──────────────────────────────────────────────
 
   // Adds a reusable chore to the library. Case-insensitive de-dupe against
@@ -837,6 +881,7 @@ export function WorkloadProvider({ children }: { children: React.ReactNode }) {
       progress,
       analytics,
       addTask, toggleTask, updateTask, requestDelete, undoDelete,
+      deleteAllTasks, deleteCompletedTasks, archiveCompletedTasks,
       choreTemplates,
       addChoreTemplate, addChoreTemplates, updateChoreTemplate, deleteChoreTemplate,
       activeChallengeTaskCount, startChoreChallenge,

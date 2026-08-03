@@ -153,9 +153,10 @@ export const COMING_SOON_ITEMS: ComingSoonItem[] = [
   // placeholders: its section is hidden entirely (like Faith) and Home Project is
   // the only activity shown. (Cleaning Sprint / Grocery List were removed so they
   // can't reappear from cached or conditional data.)
-  // Money — Debt Payoff is now a real feature (bespoke option → /debt-payoff).
-  { label: "Budget Together",    icon: "pie-chart-outline",     category: "Money" },
-  { label: "No Spend Challenge", icon: "ban-outline",           category: "Money" },
+  // Money — Debt Payoff is the only live feature and is the sole card shown; no
+  // "Coming Soon" placeholders, so its section is hidden entirely (like Faith /
+  // Home). Budget Together, No Spend Challenge, Emergency Fund, Net Worth, etc.
+  // are added here (or as real CREATION_OPTIONS) only once they actually ship.
   // Custom
   { label: "Create Your Own Habit",     icon: "add-circle-outline", category: "Custom" },
   { label: "Create Your Own Challenge", icon: "flag-outline",       category: "Custom" },

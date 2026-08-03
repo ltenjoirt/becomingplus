@@ -59,6 +59,14 @@ service firebase.storage {
       allow write: if isCoupleMember(coupleId) && validImage();
     }
 
+    // Living Your Faith — Monthly Mission documentation photos. Path:
+    //   livingFaith/{coupleId}/{monthKey}/{file}
+    // Readable and writable ONLY by members of that couple, images only.
+    match /livingFaith/{coupleId}/{monthKey}/{file} {
+      allow read:  if isCoupleMember(coupleId);
+      allow write: if isCoupleMember(coupleId) && validImage();
+    }
+
     // Default deny.
     match /{allPaths=**} {
       allow read, write: if false;

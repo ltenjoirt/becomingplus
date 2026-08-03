@@ -33,6 +33,8 @@ import { RelationshipSnapshotProvider } from "../context/RelationshipSnapshotCon
 import { FitnessProvider } from "../context/FitnessContext";
 import { ConnectionProvider } from "../context/ConnectionContext";
 import { DevotionalProvider } from "../context/DevotionalContext";
+import { LivingFaithProvider } from "../context/LivingFaithContext";
+import { WeeklyConnectionProvider } from "../context/WeeklyConnectionContext";
 import { InspirationProvider } from "../context/InspirationContext";
 import { SavedInspirationsProvider } from "../context/SavedInspirationsContext";
 import { UsScoreProvider } from "../context/UsScoreContext";
@@ -485,6 +487,8 @@ function AuthenticatedApp() {
     <FitnessProvider>
     <ConnectionProvider>
     <DevotionalProvider>
+    <LivingFaithProvider>
+    <WeeklyConnectionProvider>
     <InspirationProvider>
     <SavedInspirationsProvider>
     <UsScoreProvider>
@@ -503,6 +507,8 @@ function AuthenticatedApp() {
     </UsScoreProvider>
     </SavedInspirationsProvider>
     </InspirationProvider>
+    </WeeklyConnectionProvider>
+    </LivingFaithProvider>
     </DevotionalProvider>
     </ConnectionProvider>
     </FitnessProvider>

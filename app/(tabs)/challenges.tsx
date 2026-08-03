@@ -6,6 +6,7 @@ import {
 
 const { width: SW } = Dimensions.get("window");
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
 import { NAV_CLEARANCE } from "../../constants/navigation";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
@@ -25,6 +26,7 @@ import { ChoreRaceGameScreen } from "../../components/ChoreRaceGameScreen";
 import { ChoreRelaySetup } from "../../components/ChoreRelaySetup";
 import { FitnessBaselineModal } from "../../components/FitnessBaselineModal";
 import { updateUserFitnessBaseline, fetchUserFitnessBaselines } from "../../lib/pairingService";
+import { FITNESS_CATEGORIES, FitnessCategoryDef, FitnessChallengeDef } from "../../constants/fitnessBattles";
 import { sendConnectionPush } from "../../lib/pairingService";
 import { drawFromBag } from "../../lib/outcomeRandomizer";
 import { wheelRoleState } from "../../lib/challengeWheel";
@@ -72,7 +74,7 @@ type ChallengeExperience = {
 // ── Compete: 1v1 named experiences ───────────────────────────────────────────
 const COMPETE_EXPERIENCES: ChallengeExperience[] = [
   {
-    id: "gym", icon: "barbell-outline", name: "Gym Gauntlet", tagline: "Choose your exercise — push-ups, squats, plank & more",
+    id: "gym", icon: "barbell-outline", name: "Fitness", tagline: "Choose your battle — challenges, personal bests, head-to-head & more",
     unit: "workouts", category: "Fitness", gradient: ["#22C55E","#16A34A"],
     showInBeta: true, section: "Fitness",
     // Achievable, realistic presets — not intimidating numbers like 500.
@@ -742,6 +744,7 @@ function CompetitionHistoryCard({
 
 export default function ChallengesScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { colors, darkMode } = useTheme();
   const { user, partner, mode, coupleId, updateUser } = useUser();
   const outcomeCoupleId = coupleId ?? user?.inviteCode ?? null;
@@ -780,6 +783,10 @@ export default function ChallengesScreen() {
   const [wizTarget,         setWizTarget]         = useState<number | null>(null);
   // Drill-down sub-picker for experiences with `variants` (e.g. Gym Gauntlet's battles)
   const [battlePickerExp, setBattlePickerExp] = useState<ChallengeExperience | null>(null);
+  // Fitness is category-first: pick a category (Choose Your Battle) → then a
+  // challenge within it (Choose Your Challenge). battlePickerCat holds the chosen
+  // category while battlePickerExp is the Fitness experience.
+  const [battlePickerCat, setBattlePickerCat] = useState<FitnessCategoryDef | null>(null);
   // Gym Gauntlet adaptive ability balancing — staged targets (skips the
   // generic goal-quantity step) + the one-time baseline capture prompt.
   const [wizAdaptiveTargets, setWizAdaptiveTargets] = useState<{ p1: number; p2: number } | null>(null);
@@ -1021,6 +1028,7 @@ export default function ChallengesScreen() {
     setWizStep(1); setWizName(""); setWizExperience(null);
     setWizGoalIndex(-1); setWizCustomTarget(""); setWizTarget(null);
     setBattlePickerExp(null);
+    setBattlePickerCat(null);
     setWizAdaptiveTargets(null);
     setShowVerseDifficulty(false);
     setShowTriviaDifficulty(false);
@@ -1073,6 +1081,7 @@ export default function ChallengesScreen() {
   const handleVariantSelect = async (parentExp: ChallengeExperience, variant: ChallengeVariant) => {
     try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
     setBattlePickerExp(null);
+    setBattlePickerCat(null);
 
     if (!isPaired || !partner?.inviteCode || !user?.inviteCode) {
       setWizExperience({ ...parentExp, unit: variant.unit, goals: variant.goals });
@@ -1575,7 +1584,8 @@ export default function ChallengesScreen() {
 
   const handleWizBack = () => {
     if (wizStep === 1) {
-      if (battlePickerExp) { setBattlePickerExp(null); }
+      if (battlePickerCat) { setBattlePickerCat(null); }        // challenge list → category list
+      else if (battlePickerExp) { setBattlePickerExp(null); }   // category list → experience picker
       else if (showVerseDifficulty) { setShowVerseDifficulty(false); }
       else if (showTriviaDifficulty) { setShowTriviaDifficulty(false); }
       else { setShowWizard(false); }
@@ -1982,34 +1992,71 @@ export default function ChallengesScreen() {
             {wizStep === 1 && (
               <View style={{ marginTop: 8 }}>
                 {battlePickerExp ? (
-                  // ── Drill-down: choose a battle within an experience (e.g. Gym Gauntlet) ──
-                  <View>
-                    <Pressable
-                      onPress={() => setBattlePickerExp(null)}
-                      hitSlop={10}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 18 }}
-                    >
-                      <Ionicons name="chevron-back" size={16} color={colors.mutedForeground} />
-                      <Text style={{ fontSize: 13, fontWeight: "700", color: colors.mutedForeground }}>Back</Text>
-                    </Pressable>
-                    <Text style={[S.wizStepTitle, { color: colors.foreground }]}>Choose Your Battle</Text>
-                    <Text style={[S.wizStepSub, { color: colors.mutedForeground }]}>{battlePickerExp.name}</Text>
-                    <View style={{ gap: 10 }}>
-                      {battlePickerExp.variants!.map(v => (
-                        <Pressable
-                          key={v.id}
-                          onPress={() => handleVariantSelect(battlePickerExp, v)}
-                          style={[S.variantRow, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}
-                        >
-                          <View style={[S.variantIconTile, { backgroundColor: battlePickerExp.gradient[0] + "16" }]}>
-                            <Ionicons name={v.icon} size={18} color={battlePickerExp.gradient[0]} />
-                          </View>
-                          <Text style={[S.variantName, { color: colors.foreground }]}>{v.name}</Text>
-                          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
-                        </Pressable>
-                      ))}
+                  battlePickerCat ? (
+                    // ── Phase 2: choose a challenge within the selected category ──
+                    <View>
+                      <Pressable
+                        onPress={() => setBattlePickerCat(null)}
+                        hitSlop={10}
+                        style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 18 }}
+                      >
+                        <Ionicons name="chevron-back" size={16} color={colors.mutedForeground} />
+                        <Text style={{ fontSize: 13, fontWeight: "700", color: colors.mutedForeground }}>Back</Text>
+                      </Pressable>
+                      <Text style={[S.wizStepTitle, { color: colors.foreground }]}>{battlePickerCat.detailTitle}</Text>
+                      <Text style={[S.wizStepSub, { color: colors.mutedForeground }]}>{battlePickerCat.title}</Text>
+                      <View style={{ gap: 10 }}>
+                        {battlePickerCat.challenges.map(ch => (
+                          <Pressable
+                            key={ch.id}
+                            onPress={() => handleVariantSelect(battlePickerExp, ch as ChallengeVariant)}
+                            style={[S.variantRow, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}
+                          >
+                            <View style={[S.variantIconTile, { backgroundColor: battlePickerExp.gradient[0] + "16" }]}>
+                              <Ionicons name={ch.icon} size={18} color={battlePickerExp.gradient[0]} />
+                            </View>
+                            <Text style={[S.variantName, { color: colors.foreground }]}>{ch.name}</Text>
+                            <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+                          </Pressable>
+                        ))}
+                      </View>
+                      {!!battlePickerCat.footnote && (
+                        <Text style={[S.battleFootnote, { color: colors.mutedForeground }]}>{battlePickerCat.footnote}</Text>
+                      )}
                     </View>
-                  </View>
+                  ) : (
+                    // ── Phase 1: choose the TYPE of fitness battle (category cards) ──
+                    <View>
+                      <Pressable
+                        onPress={() => setBattlePickerExp(null)}
+                        hitSlop={10}
+                        style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 18 }}
+                      >
+                        <Ionicons name="chevron-back" size={16} color={colors.mutedForeground} />
+                        <Text style={{ fontSize: 13, fontWeight: "700", color: colors.mutedForeground }}>Back</Text>
+                      </Pressable>
+                      <Text style={[S.wizStepTitle, { color: colors.foreground }]}>Choose Your Battle</Text>
+                      <Text style={[S.wizStepSub, { color: colors.mutedForeground }]}>{battlePickerExp.name}</Text>
+                      <View style={{ gap: 10 }}>
+                        {FITNESS_CATEGORIES.map(cat => (
+                          <Pressable
+                            key={cat.id}
+                            onPress={() => setBattlePickerCat(cat)}
+                            style={[S.variantRow, { backgroundColor: colors.card, borderColor: colors.border + "40", alignItems: "flex-start" }]}
+                          >
+                            <View style={[S.variantIconTile, { backgroundColor: battlePickerExp.gradient[0] + "16" }]}>
+                              <Ionicons name={cat.icon} size={18} color={battlePickerExp.gradient[0]} />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={[S.battleCatTitle, { color: colors.foreground }]}>{cat.title}</Text>
+                              <Text style={[S.battleCatDesc, { color: colors.mutedForeground }]}>{cat.description}</Text>
+                            </View>
+                            <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} style={{ marginTop: 2 }} />
+                          </Pressable>
+                        ))}
+                      </View>
+                    </View>
+                  )
                 ) : showVerseDifficulty ? (
                   // ── Verse Duel's only question: difficulty picks which verse both partners get ──
                   <View>
@@ -2093,6 +2140,14 @@ export default function ChallengesScreen() {
                                   setShowTriviaDifficulty(true);
                                   return;
                                 }
+                                if (exp.id === "steps") {
+                                  // Step Showdown has its own setup + acceptance
+                                  // flow (Health-connected). Close the wizard,
+                                  // then open the dedicated route.
+                                  setShowWizard(false);
+                                  setTimeout(() => router.push("/step-showdown" as any), 350);
+                                  return;
+                                }
                                 if (exp.id === "chores") {
                                   // Record the selection like every other battle, then close
                                   // the wizard BEFORE opening ChoreRelaySetup — two <Modal>s
@@ -2109,6 +2164,7 @@ export default function ChallengesScreen() {
                                   return;
                                 }
                                 if (exp.variants?.length) {
+                                  setBattlePickerCat(null);   // always start at the category picker
                                   setBattlePickerExp(exp);
                                   return;
                                 }
@@ -2852,6 +2908,9 @@ const makeStyles = (c: ThemeColors) => StyleSheet.create({
   },
   variantIconTile: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   variantName:     { flex: 1, fontSize: 15, fontWeight: "700" },
+  battleCatTitle:  { fontSize: 15, fontWeight: "700" },
+  battleCatDesc:   { fontSize: 12.5, fontWeight: "500", marginTop: 3, lineHeight: 17 },
+  battleFootnote:  { fontSize: 12.5, fontWeight: "500", textAlign: "center", marginTop: 16, fontStyle: "italic" },
 
   // Step 2 — Suggestion cards
   suggCard:     { flexDirection: "row", alignItems: "center", gap: 12, padding: 16, borderRadius: 16, borderWidth: 1.5 },

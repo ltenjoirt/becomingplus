@@ -152,41 +152,45 @@ function ReflectQuestionCard({ index, question, colors }: { index: number; quest
   );
 }
 
-const CHALLENGE_STEP_EMOJI = ["👤", "❤️", "🔄"];
-
-function TodaysChallengeCard({ subtitle, steps = [], onStart, colors }: {
-  subtitle: string; steps?: string[]; onStart: () => void; colors: Colors;
+// Today's Action — the moment couples put the lesson into practice. No "start":
+// the steps are clear instructions the couple can begin immediately, and the only
+// primary action ("We Did This Together") lives just below (completion section).
+function TodaysActionCard({ subtitle, steps = [], colors }: {
+  subtitle: string; steps?: string[]; colors: Colors;
 }) {
-  const safeSteps = steps ?? [];
+  const safeSteps = (steps ?? []).filter(s => !!s && s.trim().length > 0);
   return (
     <View style={[styles.challengeCard, { backgroundColor: colors.card, borderColor: colors.purple + "30", shadowColor: colors.purple }]}>
       <View style={styles.challengeHeaderRow}>
         <LinearGradient colors={PURPLE_GRADIENT} style={styles.challengeIconWrap}>
-          <Ionicons name="flame" size={18} color="#fff" />
+          <Ionicons name="heart-outline" size={18} color="#fff" />
         </LinearGradient>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.challengeTitle, { color: colors.foreground }]}>Today's Challenge</Text>
-          <Text style={[styles.challengeSubtitle, { color: colors.mutedForeground }]}>{subtitle}</Text>
+          <Text style={[styles.challengeTitle, { color: colors.foreground }]}>Today's Action</Text>
         </View>
       </View>
 
-      <View style={{ gap: 12, marginTop: 20 }}>
-        {safeSteps.map((s, i) => (
-          <View key={i} style={styles.challengeStepRow}>
-            <View style={[styles.challengeStepIcon, { backgroundColor: colors.surface }]}>
-              <Text style={{ fontSize: 18 }}>{CHALLENGE_STEP_EMOJI[i] ?? "✨"}</Text>
-            </View>
-            <Text style={[styles.challengeStepText, { color: colors.foreground }]}>{s}</Text>
-          </View>
-        ))}
-      </View>
+      {!!subtitle && (
+        <Text style={[styles.actionDescription, { color: colors.foreground }]}>{subtitle}</Text>
+      )}
 
-      <Pressable onPress={onStart} style={{ borderRadius: 18, overflow: "hidden", marginTop: 22 }}>
-        <LinearGradient colors={PURPLE_GRADIENT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.startBtn}>
-          <Text style={styles.startBtnText}>Start Challenge</Text>
-          <Ionicons name="arrow-forward" size={18} color="#fff" />
-        </LinearGradient>
-      </Pressable>
+      {safeSteps.length > 0 && (
+        <>
+          <Text style={[styles.actionStepsLabel, { color: colors.mutedForeground }]}>Action Steps</Text>
+          <View style={{ gap: 12 }}>
+            {safeSteps.map((s, i) => (
+              <View key={i} style={styles.actionStepRow}>
+                <View style={[styles.actionBullet, { backgroundColor: colors.purple }]} />
+                <Text style={[styles.challengeStepText, { color: colors.foreground }]}>{s}</Text>
+              </View>
+            ))}
+          </View>
+        </>
+      )}
+
+      <Text style={[styles.takeYourTime, { color: colors.mutedForeground }]}>
+        Take your time. Come back when you've completed today's action together.
+      </Text>
     </View>
   );
 }
@@ -342,6 +346,12 @@ export default function MarriageJourneyScreen() {
     scrollRef.current?.scrollTo({ y: sectionY.current.complete, animated: true });
   };
 
+  // Once both partners have marked the action done, gently advance both to the
+  // Complete step (the celebration) — no manual scrolling needed.
+  useEffect(() => {
+    if (bothComplete) { const t = setTimeout(scrollToComplete, 350); return () => clearTimeout(t); }
+  }, [bothComplete]);
+
   if (!challenge || !topic || !topicMeta) {
     return (
       <View style={[styles.screen, { backgroundColor: colors.background, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }]}>
@@ -433,10 +443,9 @@ export default function MarriageJourneyScreen() {
           </View>
 
           <View onLayout={e => { sectionY.current.challenge = e.nativeEvent.layout.y; }}>
-            <TodaysChallengeCard
+            <TodaysActionCard
               subtitle={lesson.content.challengeSubtitle}
               steps={lesson.content.challengeSteps}
-              onStart={scrollToComplete}
               colors={colors}
             />
           </View>
@@ -451,7 +460,7 @@ export default function MarriageJourneyScreen() {
               <>
                 <View style={[styles.doneBadge, { backgroundColor: colors.primary + "14", borderColor: colors.primary + "35" }]}>
                   <Ionicons name="checkmark-circle" size={18} color={colors.primary} />
-                  <Text style={[styles.doneBadgeText, { color: colors.primary }]}>You completed today's challenge</Text>
+                  <Text style={[styles.doneBadgeText, { color: colors.primary }]}>You completed today's action</Text>
                 </View>
                 {isPaired && <PartnerStatusPill partnerName={partnerName} partnerDone={partnerDone} />}
                 {isPaired && (
@@ -528,17 +537,18 @@ const styles = StyleSheet.create({
   reflectBadgeText:  { fontSize: 14, fontWeight: "800" },
   reflectQuestion:   { flex: 1, fontSize: 15.5, lineHeight: 23, fontWeight: "500" },
 
-  // Today's Challenge
+  // Today's Action
   challengeCard:       { borderRadius: 28, borderWidth: 1.5, padding: 22, shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.18, shadowRadius: 24, elevation: 8 },
   challengeHeaderRow:  { flexDirection: "row", alignItems: "center", gap: 14 },
   challengeIconWrap:   { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   challengeTitle:      { fontSize: 19, fontWeight: "800", letterSpacing: -0.3 },
   challengeSubtitle:   { fontSize: 14, lineHeight: 20, marginTop: 2 },
-  challengeStepRow:    { flexDirection: "row", alignItems: "center", gap: 14 },
-  challengeStepIcon:   { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  challengeStepText:   { flex: 1, fontSize: 14.5, fontWeight: "500", lineHeight: 20 },
-  startBtn:     { paddingVertical: 17, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  startBtnText: { fontSize: 16, fontWeight: "800", color: "#fff" },
+  challengeStepText:   { flex: 1, fontSize: 14.5, fontWeight: "500", lineHeight: 21 },
+  actionDescription:   { fontSize: 15.5, lineHeight: 23, marginTop: 14, fontWeight: "500" },
+  actionStepsLabel:    { fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", marginTop: 20, marginBottom: 12 },
+  actionStepRow:       { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  actionBullet:        { width: 7, height: 7, borderRadius: 3.5, marginTop: 7 },
+  takeYourTime:        { fontSize: 13.5, lineHeight: 20, fontWeight: "600", marginTop: 20, fontStyle: "italic" },
 
   // Waiting / done status pill
   statusPill:     { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 24, borderWidth: 1 },

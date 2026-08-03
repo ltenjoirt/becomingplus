@@ -649,6 +649,17 @@ export default function UsScreen() {
           <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
         </Pressable>
 
+        <Pressable style={S.linkCard} onPress={() => router.push("/weekly-connection-settings")}>
+          <View style={[S.linkIcon, { backgroundColor: "#FF6B5B18" }]}>
+            <Ionicons name="calendar-outline" size={20} color="#FF6B5B" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={S.linkTitle}>Weekly Connection</Text>
+            <Text style={S.linkSub}>The day & time for your weekly ritual together</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+        </Pressable>
+
         <Pressable style={S.linkCard} onPress={() => setShowAchievementsModal(true)}>
           <View style={[S.linkIcon, { backgroundColor: "#F59E0B18" }]}>
             <Ionicons name="trophy-outline" size={20} color="#F59E0B" />

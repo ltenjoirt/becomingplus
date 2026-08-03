@@ -5,6 +5,18 @@
 jest.mock("../lib/firebase", () => ({ db: {} }));
 jest.mock("../lib/playTogetherStatsService", () => ({ recordPlayTogetherCompletion: jest.fn(async () => {}) }));
 
+// Remote image loading (Firestore/AsyncStorage/FileSystem) is exercised elsewhere;
+// here the service uses the bundled pack only and the cache calls are no-ops.
+jest.mock("../lib/captionThis/imageService", () => {
+  const { CAPTION_BUNDLED_IMAGES } = require("../lib/captionThis/images");
+  return {
+    loadCaptionImagePool: jest.fn(async () => CAPTION_BUNDLED_IMAGES),
+    loadRecentImageKeys: jest.fn(async () => []),
+    rememberImageKeys: jest.fn(async () => {}),
+    prefetchCaptionImage: jest.fn(async () => {}),
+  };
+});
+
 jest.mock("../lib/trackedListeners", () => {
   const store = new Map<string, any>();
   const versions = new Map<string, number>();
@@ -40,6 +52,7 @@ jest.mock("../lib/trackedListeners", () => {
 
 import { chooseCaptionCategory, pickCaption, nextCaptionRound, finalizeCaptionThis } from "../lib/captionThis/service";
 import { createCaptionThisState, chooseCategoryState, buildCaptionRounds } from "../lib/captionThis/model";
+import { CAPTION_BUNDLED_IMAGES } from "../lib/captionThis/images";
 const tl = require("../lib/trackedListeners");
 const mockStats = require("../lib/playTogetherStatsService").recordPlayTogetherCompletion as jest.Mock;
 
@@ -51,7 +64,7 @@ const seed = (captionThis: any, over: any = {}) => tl.__store.set(`gameSessions/
   id: SID, gameType: "caption_this", title: "Caption This", coupleId: COUPLE, createdBy: A,
   participantIds: [A, B], status: "in_progress", createdAt: NOW, captionThis, ...over,
 });
-const playingState = () => chooseCategoryState(createCaptionThisState([A, B], A, NOW), "pets", buildCaptionRounds("pets", () => 0))!;
+const playingState = () => chooseCategoryState(createCaptionThisState([A, B], A, NOW), "pets", buildCaptionRounds(CAPTION_BUNDLED_IMAGES, "pets", [], () => 0))!;
 
 beforeEach(() => { tl.__reset(); mockStats.mockClear(); });
 

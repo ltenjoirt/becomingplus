@@ -9,6 +9,9 @@ import {
   reactState, nextRoundState, toggleFavoriteState, laughsShared,
 } from "./model";
 import { captionCategoryName } from "../playTogetherContent/captionThis";
+import { CAPTION_BUNDLED_IMAGES } from "./images";
+import { loadCaptionImagePool, loadRecentImageKeys, rememberImageKeys, prefetchCaptionImage } from "./imageService";
+import { imageKey } from "./images";
 
 // ── Caption This — Firestore service ──────────────────────────────────────────
 // Every mutation is a transaction that re-reads the live doc and re-checks the
@@ -59,14 +62,31 @@ async function mutate(
 // generated once here (in the transaction winner) so BOTH devices share the exact
 // same images + caption cards.
 export async function chooseCaptionCategory(sessionId: string, code: string | null, categoryId: string): Promise<CaptionActionResult> {
-  return mutate(sessionId, (st) => {
+  // Load the merged pool (bundled + any remote packs) and recent-image memory
+  // BEFORE the transaction — remote loading is time-boxed and failure-safe, so it
+  // never blocks the game; on any issue we build from the bundled pack alone.
+  const [pool, recent] = await Promise.all([
+    loadCaptionImagePool(CAPTION_BUNDLED_IMAGES).catch(() => CAPTION_BUNDLED_IMAGES),
+    loadRecentImageKeys().catch(() => [] as string[]),
+  ]);
+  const rounds = buildCaptionRounds(pool, categoryId, recent);
+
+  const result = await mutate(sessionId, (st) => {
     const host = st.hostId ?? st.playerIds?.[0];
     if (!code || code !== host) return null;               // host only
     if (st.status !== "category_select") return null;      // dedupe double taps
-    const rounds = buildCaptionRounds(categoryId);
+    if (rounds.length === 0) return null;                  // never start with no images
     log("category chosen", { category: captionCategoryName(categoryId), rounds: rounds.length, host: code });
     return chooseCategoryState(st, categoryId, rounds);
   }, "chooseCategory");
+
+  // Remember what we showed (avoid repeats next game) + warm the first images'
+  // cache. Best-effort; never affects the game outcome.
+  if (result.ok) {
+    rememberImageKeys(rounds.map(r => imageKey(r.image))).catch(() => {});
+    rounds.slice(0, 2).forEach(r => prefetchCaptionImage(r.image));
+  }
+  return result;
 }
 
 export async function pickCaption(sessionId: string, code: string, round: number, optionIndex: number): Promise<CaptionActionResult> {

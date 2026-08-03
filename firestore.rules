@@ -20,7 +20,7 @@ rules_version = '2';
 //    • gameSessions docs carry `participantIds: string[]` (invite CODES, not
 //      a coupleId field) — the old draft assumed a coupleId field that does
 //      not exist there. Fixed to check code membership via the new
-//      userCodesByUid reverse index (see below).
+//      userCodes reverse index (see below).
 //  Thirteen collections that exist in the app (goals, coupleMemories,
 //  familyNightEvents, nudges, plannedDates, savedDates, savedMeals,
 //  choreTemplates [confirmed correct], fitness_profiles, reflections,
@@ -53,13 +53,13 @@ service cloud.firestore {
     // by exact path, never "find the doc where field X equals Y". Without
     // this, there is no way for a rule to answer "does the signed-in user own
     // ANY of these codes" (needed for gameSessions, fitness_profiles,
-    // checkIns). See userCodesByUid/{uid} rules + required code change #2.
+    // checkIns). See userCodes/{uid} rules + required code change #2.
     function myCode() {
-      return get(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid)).data.code;
+      return get(/databases/$(database)/documents/userCodes/$(request.auth.uid)).data.inviteCode;
     }
     function ownsCode(code) {
       return signedIn()
-        && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+        && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
         && myCode() == code;
     }
 
@@ -78,14 +78,20 @@ service cloud.firestore {
       return request.resource.data.coupleId;
     }
 
-    // ── userCodesByUid/{uid} — reverse index, owner-only ──────────────────────
-    // { code: "1234" }. Written once at registration alongside users/{code}'s
-    // ownerUid (same transaction/call site — see required code change #2).
-    // Immutable: a code, once bound to a uid, never changes hands client-side.
-    match /userCodesByUid/{uid} {
-      allow read:   if isOwnerUid(uid);
-      allow create: if isOwnerUid(uid) && bounded(request.resource.data.code, 10);
-      allow update, delete: if false; // set once at registration; never reassigned by a client
+    // ── userCodes/{uid} — reverse index (uid → invite code), owner-only ───────
+    // Written by lib/pairingService.ts upsertUserCodeIndex() at every app start
+    // via setDoc(..., { merge: true }) with { uid, inviteCode, updatedAt }. That
+    // is an upsert, so BOTH create and update must be permitted — but ONLY for
+    // the doc whose {uid} path segment is the caller's own uid. isOwnerUid(uid)
+    // (request.auth.uid == uid) guarantees a user can only write their OWN entry
+    // and can never modify another user's. The stored `uid` field is pinned to
+    // the path segment so the index can't be misattributed to a different uid.
+    match /userCodes/{uid} {
+      allow read:          if isOwnerUid(uid);
+      allow create, update: if isOwnerUid(uid)
+        && request.resource.data.uid == uid
+        && bounded(request.resource.data.inviteCode, 10);
+      allow delete:        if isOwnerUid(uid); // account deletion clears its own index
     }
 
     // ── users/{code} — PRIVATE per-owner profile ──────────────────────────────
@@ -195,17 +201,17 @@ service cloud.firestore {
     // of codes instead). ownsCode(myCode()) would be circular/redundant, so
     // this checks membership in the array directly via the reverse index.
     match /gameSessions/{id} {
-      allow read: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+      allow read: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
         && myCode() in resource.data.participantIds;
-      allow create: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+      allow create: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
         && myCode() in request.resource.data.participantIds;
-      allow update: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+      allow update: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
         && myCode() in resource.data.participantIds;
       allow delete: if false; // sessions are never deleted by the app today
 
       match /answers/{answerId} {
         allow read, write: if signedIn()
-          && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+          && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
           && myCode() in get(/databases/$(database)/documents/gameSessions/$(id)).data.participantIds;
       }
     }
@@ -214,11 +220,11 @@ service cloud.firestore {
     // from gameSessions). Same membership model: only a participant (by invite
     // code, via the reverse index) may read/create/update; never deleted here.
     match /sketchGuessMatches/{id} {
-      allow read: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+      allow read: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
         && myCode() in resource.data.participants;
-      allow create: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+      allow create: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
         && myCode() in request.resource.data.participants;
-      allow update: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+      allow update: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
         && myCode() in resource.data.participants;
       allow delete: if false;
 
@@ -226,9 +232,9 @@ service cloud.firestore {
       // Artist (so the Guesser's device can never fetch the answer); writable by
       // any participant (the Artist prepares choices / records their pick).
       match /secret/{doc} {
-        allow read: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+        allow read: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
           && myCode() == get(/databases/$(database)/documents/sketchGuessMatches/$(id)).data.artistCode;
-        allow write: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+        allow write: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
           && myCode() in get(/databases/$(database)/documents/sketchGuessMatches/$(id)).data.participants;
       }
     }
@@ -239,11 +245,11 @@ service cloud.firestore {
     // the client (a rematch resets the same doc). No secret subcollection — each
     // round's picks are compared only after both partners have submitted.
     match /partnerQuizMatches/{id} {
-      allow read: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+      allow read: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
         && myCode() in resource.data.participants;
-      allow create: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+      allow create: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
         && myCode() in request.resource.data.participants;
-      allow update: if signedIn() && exists(/databases/$(database)/documents/userCodesByUid/$(request.auth.uid))
+      allow update: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
         && myCode() in resource.data.participants;
       allow delete: if false;
     }
@@ -310,6 +316,52 @@ service cloud.firestore {
     match /feedback/{id} {
       allow create: if signedIn() && bounded(request.resource.data.message, 2000);
       allow read, update, delete: if false;
+    }
+
+    // ── captionThisImages — global Caption This image packs (admin-curated) ───
+    // Read-only content for the whole app: any signed-in user may read the active
+    // image metadata (Firebase Storage URLs) so remote packs load without an app
+    // build. Writes are admin-only (Firebase Console / Admin SDK) so packs are
+    // reviewed before going live — never client-writable.
+    match /captionThisImages/{id} {
+      allow read:  if signedIn();
+      allow write: if false;
+    }
+
+    // ── Step Showdown challenges (Phase 6) ───────────────────────────────────
+    // One shared doc per challenge, scoped to a couple. Both partners (couple
+    // members) can read; the creator creates; either participant can update
+    // (accept / decline / activate). Per-participant STEP TOTALS live in the
+    // participants subcollection and get their own stricter rules in Phase 7
+    // (each partner may only write their OWN participant doc, never the other's).
+    match /stepChallenges/{challengeId} {
+      allow read:   if signedIn() && isCoupleMember(resource.data.coupleId);
+      allow create: if signedIn()
+                     && isCoupleMember(request.resource.data.coupleId)
+                     && ownsCode(request.resource.data.createdBy);
+      allow update: if signedIn() && isCoupleMember(resource.data.coupleId);
+      allow delete: if signedIn() && ownsCode(resource.data.createdBy);
+
+      // Per-user step progress. A user may write ONLY their own doc (path
+      // segment {userId} must be the writer's own invite code), and totals may
+      // never decrease. Both partners may READ both docs (couple membership).
+      match /participants/{userId} {
+        allow read:   if signedIn() && isCoupleMember(resource.data.coupleId);
+        allow create: if signedIn()
+                       && ownsCode(userId)
+                       && userId == request.resource.data.userId
+                       && isCoupleMember(request.resource.data.coupleId)
+                       && request.resource.data.steps is number
+                       && request.resource.data.steps >= 0;
+        allow update: if signedIn()
+                       && ownsCode(userId)
+                       && isCoupleMember(resource.data.coupleId)
+                       && request.resource.data.userId == resource.data.userId
+                       && request.resource.data.coupleId == resource.data.coupleId
+                       && request.resource.data.steps is number
+                       && request.resource.data.steps >= resource.data.steps;   // monotonic
+        allow delete: if false;
+      }
     }
 
     // ── Default deny — anything not explicitly matched above is forbidden ─────

@@ -1,7 +1,5 @@
-import {
-  CaptionScene, captionSceneById, pickCaptionScenes, sampleCaptionCards,
-  captionCategoryName, CAPTION_ROUNDS_PER_GAME,
-} from "../playTogetherContent/captionThis";
+import { sampleCaptionCards, captionCategoryName, CAPTION_ROUNDS_PER_GAME } from "../playTogetherContent/captionThis";
+import { CaptionImage, pickCaptionImages } from "./images";
 
 // ── Caption This — pure model (no Firestore) ──────────────────────────────────
 // A cooperative couples game: pick a category → for each round a funny image +
@@ -24,7 +22,18 @@ export const CAPTION_REACTIONS: { id: CaptionReactionId; emoji: string; label: s
 ];
 
 export type CaptionThisStatus = "category_select" | "playing" | "summary";
-export type CaptionRound = { sceneId: string; options: string[] };
+
+// The image shown for a round, denormalized onto the session so BOTH partners
+// resolve the identical picture. `bundledKey` → offline data URI; `storageUrl` →
+// remote (download+cache, bundled fallback). Serializable (no require() refs).
+export type CaptionRoundImage = {
+  id:          string;
+  category:    string;
+  description: string;               // accessibility only
+  bundledKey?: string | null;
+  storageUrl?: string | null;
+};
+export type CaptionRound = { image: CaptionRoundImage; options: string[] };
 
 export type CaptionThisState = {
   hostId:       string;              // creator — the only one who picks the category
@@ -51,11 +60,18 @@ export function createCaptionThisState(playerIds: string[], hostId: string, nowI
   };
 }
 
-// Build the fixed round sequence for a category: N scenes, each with its own
-// shared set of caption cards (identical for both partners).
-export function buildCaptionRounds(categoryId: string, rand: () => number = Math.random): CaptionRound[] {
-  return pickCaptionScenes(categoryId, CAPTION_ROUNDS_PER_GAME, rand)
-    .map(s => ({ sceneId: s.id, options: sampleCaptionCards(CAPTION_OPTIONS_PER_ROUND, rand) }));
+function toRoundImage(im: CaptionImage): CaptionRoundImage {
+  return { id: im.id, category: im.category, description: im.description, bundledKey: im.bundledKey ?? null, storageUrl: im.storageUrl ?? null };
+}
+
+// Build the fixed round sequence for a category from the combined image pool
+// (bundled + remote). Each round gets a REAL image (avoiding recent/back-to-back
+// repeats) plus its own shared set of caption cards (identical for both partners).
+export function buildCaptionRounds(
+  pool: CaptionImage[], categoryId: string, recentKeys: string[] = [], rand: () => number = Math.random,
+): CaptionRound[] {
+  return pickCaptionImages(pool, categoryId, CAPTION_ROUNDS_PER_GAME, recentKeys, rand)
+    .map(im => ({ image: toRoundImage(im), options: sampleCaptionCards(CAPTION_OPTIONS_PER_ROUND, rand) }));
 }
 
 const roundKey = (round: number) => String(round);
@@ -124,7 +140,7 @@ export type CaptionView = {
   isHost:          boolean;
   roundNumber:     number;
   totalRounds:     number;
-  scene:           CaptionScene | null;
+  image:           CaptionRoundImage | null;
   options:         string[];
   myPick:          number | null;
   partnerPick:     number | null;
@@ -144,7 +160,7 @@ export function deriveCaptionView(s: CaptionThisState | null | undefined, code: 
     isHost: !!code && host === code,
     roundNumber: s?.currentRound ?? 0,
     totalRounds: s?.totalRounds ?? 0,
-    scene: null as CaptionScene | null,
+    image: null as CaptionRoundImage | null,
     options: [] as string[],
     myPick: null as number | null,
     partnerPick: null as number | null,
@@ -172,7 +188,7 @@ export function deriveCaptionView(s: CaptionThisState | null | undefined, code: 
   const both = bothPicked(s, round);
   const filled = {
     ...base,
-    scene: r ? captionSceneById(r.sceneId) ?? null : null,
+    image: r?.image ?? null,
     options: r?.options ?? [],
     myPick, partnerPick,
     iPicked: myPick != null,

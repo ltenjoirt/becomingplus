@@ -8,7 +8,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { NAV_CLEARANCE } from "../../constants/navigation";
 import { LinearGradient } from "expo-linear-gradient";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { ThemeColors } from "../../constants/Themes";
@@ -19,11 +19,12 @@ import { selectHero, type HeroContext } from "../../lib/homeHero";
 import { usePlayTogetherStats } from "../../lib/playTogetherStatsService";
 import { useDevOverrides, applyCelebrationOverride } from "../../lib/devOverrides";
 import { devNow, devNowMs, useDevClock } from "../../lib/devClock";
+import { useLocalDateKey } from "../../lib/dailyCycle";
+import { useSharedPriorityOrder } from "../../lib/homePriorityOrder";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-// Persistence key for the Home carousel's per-day completion log (timestamps
-// used to order completed cards toward the back, vending-machine style).
-const HOME_COMPLETION_LOG_KEY = "usplus_home_daily_completion_v1";
+// (Home carousel's completion-order log moved to lib/homePriorityOrder.ts —
+// couple-shared for paired partners, local fallback for solo.)
 // Per-day "not tonight" dismissal flag for the Date Night card.
 const DATE_NIGHT_DISMISS_KEY = "usplus_home_datenight_dismissed_v1";
 
@@ -52,6 +53,8 @@ import { parseRelationshipDate } from "../../components/TimeTogether";
 import { CalendarPickerModal } from "../../components/CalendarPickerModal";
 import { useRelationshipSnapshot } from "../../context/RelationshipSnapshotContext";
 import { useDevotional } from "../../context/DevotionalContext";
+import { useLivingFaith } from "../../context/LivingFaithContext";
+import { useWeeklyConnection } from "../../context/WeeklyConnectionContext";
 import { useNotifications } from "../../context/NotificationsContext";
 import { useFitness } from "../../context/FitnessContext";
 import { useUsScore, getTier } from "../../context/UsScoreContext";
@@ -611,10 +614,17 @@ function MonthCalendar({ history, colors }: { history: string[]; colors: FullThe
 // only a ~12% tint behind the icon plus the icon glyph itself at full
 // strength. Title/subtitle/chevron-adjacent text all stay fixed white/gray.
 function PriorityCard({
-  icon, emoji, color, title, statusText, badge, paused, completed,
+  icon, iconFamily = "ionicons", emoji, color, title, subtitle, statusText, badge, paused, completed,
   width, height, onPress, onLongPress, S, index = 0,
 }: {
   icon?:            string;
+  // Optional descriptor line under the title (e.g. "Monthly Mission"). When set,
+  // the title's reserved 2-line height is relaxed so the three lines stack tightly.
+  subtitle?:        string;
+  // Which glyph set `icon` belongs to. Defaults to Ionicons (every existing card);
+  // "mci" lets a card use a MaterialCommunityIcons glyph (e.g. a faith cross) that
+  // Ionicons doesn't have, at the same size/weight so the design language holds.
+  iconFamily?:      "ionicons" | "mci";
   emoji?:           string;
   color:            string;
   title:            string;
@@ -730,7 +740,9 @@ function PriorityCard({
           <Text style={{ fontSize: 22 }}>{emoji}</Text>
         ) : (
           <View style={[S.priorityIconTile, { backgroundColor: color + "1F" }]}>
-            <Ionicons name={(icon as any) ?? "sparkles-outline"} size={16} color={color} />
+            {iconFamily === "mci"
+              ? <MaterialCommunityIcons name={(icon as any) ?? "cross-outline"} size={17} color={color} />
+              : <Ionicons name={(icon as any) ?? "sparkles-outline"} size={16} color={color} />}
           </View>
         )}
 
@@ -744,7 +756,8 @@ function PriorityCard({
             reserved second line empty — that keeps the title top and the status
             line at the same vertical position on every card. */}
         <View style={S.priorityBottomBlock}>
-          <Text style={S.priorityTitle} numberOfLines={2}>{title}</Text>
+          {!!subtitle && <Text style={S.prioritySubLabel} numberOfLines={1}>{subtitle}</Text>}
+          <Text style={[S.priorityTitle, subtitle ? { minHeight: 0 } : null]} numberOfLines={2}>{title}</Text>
           <View style={S.priorityStatusRow}>
             <Text style={S.prioritySubtitle} numberOfLines={1}>{statusText}</Text>
             {/* Reserved badge slot — permanent, identical space on every card
@@ -1514,6 +1527,8 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   const { notes: partnerNotes, hasUnread: notesUnread, sending: notesSending, sendNote, markRead: markNotesRead } = usePartnerNotes();
   const { snapshot: relSnapshot } = useRelationshipSnapshot();
   const { devotional, myProgress: devotMyProg, partnerProgress: devotPartnerProg, bothComplete: devotBothComplete, myComplete: devotMyComplete } = useDevotional();
+  const livingFaith = useLivingFaith();
+  const weeklyConnection = useWeeklyConnection();
   const {
     todayWorkout: fitnessTodayWorkout, completedDates: fitnessCompleted,
     bothDoneToday: fitnessBothDone, partnerTodayDone: fitnessPartnerDone,
@@ -1673,6 +1688,11 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // production. `devClockOffset` re-renders when the simulated time is shifted.
   const devOv = useDevOverrides();
   const devClockOffset = useDevClock();
+  // Re-render at local midnight so the daily reset (unfinished daily priorities
+  // back to the front; completed-order log cleared) takes effect at the start of
+  // the new day even if the app is left open. Derived completion already reads
+  // the app clock; this just guarantees a recompute at the day boundary.
+  useLocalDateKey();
 
   // ── Daily Check-In celebration window ────────────────────────────────────────
   // Celebrate the moment both partners are checked in, then transition the hero
@@ -1863,7 +1883,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // locally, keyed by date, so they clear automatically on a new day.
   type DailyCard = {
     id:               string;
-    type:             "checkin" | "devotional" | "play" | "datenight" | "journey";
+    type:             "checkin" | "devotional" | "living_faith" | "play" | "weekly_connection" | "journey";
     title:            string;
     defaultPriority:  number;
     isAvailable:      boolean;   // partner / faith / set-up gating — unavailable cards are skipped
@@ -1898,7 +1918,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   });
   // 2 — Daily Devotional (core; faith users)
   dailyCards.push({
-    id: "devotional", type: "devotional", title: "Daily Devotional", defaultPriority: 200,
+    id: "devotional", type: "devotional", title: "Daily Devotional", defaultPriority: 400,
     isAvailable: isFaithUser, isCompletedToday: devotionalDone, canMoveToBack: true,
     render: (i) => (
       <PriorityCard key="devotional" icon="book-outline" color={PRIORITY_ACCENT.purple}
@@ -1909,13 +1929,49 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
     ),
   });
+  // 2b — Monthly Mission (Living Your Faith; faith couples). Featured card that
+  // stays visible after completion (shows its Completed state in place, never
+  // sinks to the back). Same footprint/behavior as every other carousel card;
+  // tapping opens the ONE Living Your Faith route, which derives what to show
+  // from the shared record's status.
+  dailyCards.push({
+    id: "living_faith", type: "living_faith", title: "Monthly Mission", defaultPriority: 700,
+    isAvailable: livingFaith.available,
+    isCompletedToday: livingFaith.status === "completed", canMoveToBack: false,
+    render: (i) => (
+      // Fixed feature name ("Live Your Faith") — the card represents the whole
+      // Monthly Mission feature, not the specific mission title. The month +
+      // status is the progress line; a faith cross replaces the per-mission icon.
+      <PriorityCard key="living_faith" icon="cross-outline" iconFamily="mci" color={PRIORITY_ACCENT.indigo}
+        title="Live Your Faith"
+        subtitle="Monthly Mission"
+        statusText={`${livingFaith.monthLabel} · ${livingFaith.statusLabel}`}
+        onPress={() => router.push("/living-your-faith" as any)}
+        completed={livingFaith.status === "completed"}
+        width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
+    ),
+  });
   // 3 — Started journeys (Goals / Fitness / Gratitude / …). The devotional
   // grow-challenge is dropped here (Devotional is now a core card), and PAUSED
   // journeys are removed entirely — pausing/ending/leaving a journey takes its
   // daily card off the Home carousel (its long-term progress is untouched).
-  activeJourneys.filter(j => j.navigate.type !== "devotional" && !j.paused).forEach((j, idx) => {
+  // Active daily journeys. Gratitude Journey holds a dedicated high slot (tier 3,
+  // ahead of Daily Devotional); every other active journey sits in the journey
+  // group (tier 5), ordered newest-started first. (Marriage / Fitness / Faith /
+  // Bible / Prayer / any future multi-day journey with a daily action.)
+  const activeJourneyCards = activeJourneys.filter(j => j.navigate.type !== "devotional" && !j.paused);
+  const orderedActiveJourneys = [...activeJourneyCards].sort((a, b) => {
+    const ag = a.navigate.type === "gratitude-journey" ? 0 : 1;
+    const bg = b.navigate.type === "gratitude-journey" ? 0 : 1;
+    if (ag !== bg) return ag - bg;                       // Gratitude Journey first
+    return (b.startedAt ?? 0) - (a.startedAt ?? 0);       // then newest journey first
+  });
+  let otherJourneyIdx = 0;
+  orderedActiveJourneys.forEach(j => {
+    const isGratitude = j.navigate.type === "gratitude-journey";
+    const defaultPriority = isGratitude ? 300 : 500 + otherJourneyIdx++;
     dailyCards.push({
-      id: `journey:${j.id}`, type: "journey", title: j.title, defaultPriority: 300 + idx,
+      id: `journey:${j.id}`, type: "journey", title: j.title, defaultPriority,
       isAvailable: true,
       isCompletedToday: j.state === "completed_today" || j.state === "completed",
       canMoveToBack: true, journeyId: j.id,
@@ -1928,7 +1984,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   });
   // 4 — Play Together (core; NEVER completes, NEVER moves for being played)
   dailyCards.push({
-    id: "play", type: "play", title: "Play Together", defaultPriority: 800,
+    id: "play", type: "play", title: "Play Together", defaultPriority: 600,
     isAvailable: mode === "paired", isCompletedToday: false, canMoveToBack: false,
     render: (i) => (
       <PriorityCard key="play" icon="game-controller-outline" color="#EC4899"
@@ -1938,20 +1994,23 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
     ),
   });
-  // 5 — Date Night (core; gated on partner + set-up preferences). Completing OR
-  // dismissing ("Not tonight") sends it to the back; only a real completion
-  // shows the green done badge.
-  if (dailyDateRec) dailyCards.push({
-    id: "datenight", type: "datenight", title: dailyDateRec.title, defaultPriority: 900,
-    isAvailable: mode === "paired" && hasDatePrefs,
-    isCompletedToday: dateNightDoneToday || dateNightDismissedToday, canMoveToBack: true,
+  // 5 — Weekly Connection (replaces the Date Night card; the primary weekly
+  // relationship ritual). Only appears on the couple's chosen connection day
+  // (Phase 1: a fixed default; Phase 2 makes it a setting). Once completed it
+  // stays on the day showing its completed state + next connection day. The
+  // Date Night idea/wheel lives elsewhere in the app (reused in Phase 3).
+  dailyCards.push({
+    id: "weekly_connection", type: "weekly_connection", title: "Weekly Connection", defaultPriority: 200,
+    isAvailable: weeklyConnection.available,
+    isCompletedToday: weeklyConnection.status === "completed", canMoveToBack: true,
     render: (i) => (
-      <PriorityCard key={`daterec:${dailyDateRec.id}`} icon="heart-outline" color={PRIORITY_ACCENT.coral}
-        title={dailyDateRec.title}
-        statusText={dateNightDoneToday ? "Date night done for today"
-          : dateNightDismissedToday ? "Maybe another day"
-          : `${dailyDateRec.cost} · ${dailyDateRec.time}`}
-        onPress={openDateRecModal} completed={dateNightDoneToday}
+      <PriorityCard key="weekly_connection" icon="heart-circle-outline" color={PRIORITY_ACCENT.coral}
+        title="Weekly Connection"
+        statusText={weeklyConnection.status === "completed"
+          ? `Completed · Next ${weeklyConnection.dayLabel}`
+          : "Set aside intentional time together."}
+        onPress={() => router.push("/weekly-connection" as any)}
+        completed={weeklyConnection.status === "completed"}
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
     ),
   });
@@ -1961,44 +2020,25 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // today AND is allowed to move (Play Together is repeatable, so never does).
   const isDone = (c: DailyCard) => c.isCompletedToday && c.canMoveToBack;
   const completedCardIds = availableCards.filter(isDone).map(c => c.id);
-  const completedKey = completedCardIds.slice().sort().join("|");
 
-  // Per-day completion log (timestamps) — persisted locally, keyed by date, so
-  // the completed-tier order survives an app restart on the same day and clears
-  // itself on a new day. Completion STATE itself is derived (already daily), so
-  // only these ordering timestamps need storing.
-  const [completionLog, setCompletionLog] = useState<{ date: string; stamps: Record<string, string> }>({ date: todayStr(), stamps: {} });
-  const [completionLogLoaded, setCompletionLogLoaded] = useState(false);
-  useEffect(() => {
-    (async () => {
-      try {
-        const raw = await AsyncStorage.getItem(HOME_COMPLETION_LOG_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed?.date === todayStr() && parsed.stamps) setCompletionLog({ date: parsed.date, stamps: parsed.stamps });
-        }
-      } catch {}
-      setCompletionLogLoaded(true);
-    })();
-  }, []);
-  useEffect(() => {
-    if (!completionLogLoaded) return;
-    const today = todayStr();
-    setCompletionLog(prev => {
-      const base = prev.date === today ? prev : { date: today, stamps: {} as Record<string, string> };
-      const stamps = { ...base.stamps };
-      const now = new Date().toISOString();
-      let changed = base !== prev;
-      for (const id of completedCardIds) if (!stamps[id]) { stamps[id] = now; changed = true; }
-      for (const id of Object.keys(stamps)) if (!completedCardIds.includes(id)) { delete stamps[id]; changed = true; }
-      if (!changed) return prev;
-      const next = { date: today, stamps };
-      AsyncStorage.setItem(HOME_COMPLETION_LOG_KEY, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
-  }, [completedKey, completionLogLoaded]);
+  // Completion-order log — couple-shared (paired) so BOTH partners see the same
+  // back-tier ordering live, or local (solo). Only the ordering timestamps are
+  // stored; completion STATE + the whole carousel order stay derived from state.
+  const completionLog = useSharedPriorityOrder(coupleId, completedCardIds);
 
+  // Phase 4: a FULLY-completed monthly mission pins Live Your Faith to the very
+  // end of the carousel for the rest of the month — behind even completed daily
+  // cards. LYF keeps canMoveToBack:false (so it never joins the daily completion
+  // log and is untouched by the daily reset); this end-pin is driven purely by
+  // the monthly status, so it survives daily resets and only releases when a new
+  // month's mission makes the status active again (then LYF returns to its
+  // normal priority-700 position — Phase 3 behavior).
+  const missionComplete = livingFaith.status === "completed";
   const orderedCards = [...availableCards].sort((a, b) => {
+    const aEnd = a.id === "living_faith" && missionComplete;
+    const bEnd = b.id === "living_faith" && missionComplete;
+    if (aEnd !== bEnd) return aEnd ? 1 : -1;                    // completed mission → absolute end
+
     const aDone = isDone(a), bDone = isDone(b);
     if (aDone !== bDone) return aDone ? 1 : -1;                 // unfinished first
     if (aDone && bDone) {                                        // completed: oldest→newest (newest furthest back)
@@ -2372,6 +2412,11 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
                   decelerationRate="fast"
                   snapToInterval={PRIORITY_CARD_WIDTH + PRIORITY_CARD_GAP}
                   snapToAlignment="start"
+                  // Lock the row to its horizontal axis (iOS) so a vertical drag
+                  // always falls through to the Home scroll — no gesture conflict,
+                  // never blocks the page scroll, no diagonal jitter mid-reorder.
+                  directionalLockEnabled
+                  nestedScrollEnabled
                   style={{ marginHorizontal: -PRIORITY_OUTER_PAD, marginTop: -PRIORITY_BADGE_HEADROOM }}
                   contentContainerStyle={{ paddingHorizontal: PRIORITY_OUTER_PAD, gap: PRIORITY_CARD_GAP, paddingTop: PRIORITY_BADGE_HEADROOM }}
                 >
@@ -3185,6 +3230,10 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   // flex:1 lets the status fill the width left of the badge slot; minWidth:0 lets
   // it ellipsize rather than push the badge out.
   prioritySubtitle: { flex: 1, minWidth: 0, fontSize: 10, fontWeight: "400", color: c.homeCardSubtitle, lineHeight: 12.5 },
+  // Eyebrow label (special/time-based cards only): ONE uniform muted lavender-gray
+  // (#A8A4B8 @ 75%), ALL CAPS, SemiBold, wide tracking, sitting 6px above the
+  // title. No color coding — the icon carries the accent identity.
+  prioritySubLabel: { fontSize: 10.5, fontWeight: "600", letterSpacing: 2.5, textTransform: "uppercase", lineHeight: 13, marginBottom: 6, color: "#A8A4B8BF" },
 
   // ── Weekly mini-bars on score card ──
   weeklyRow: { flexDirection: "row", gap: 4, marginTop: 16, height: 32 },

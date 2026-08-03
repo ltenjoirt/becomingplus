@@ -25,7 +25,7 @@ const { width: SW } = Dimensions.get("window");
 
 type MemoryCategory =
   | "date" | "milestone" | "vacation" | "challenge" | "goal"
-  | "anniversary" | "memory" | "reflection" | "family";
+  | "anniversary" | "memory" | "reflection" | "family" | "living_faith" | "weekly_connection";
 
 type Memory = {
   id:          string;
@@ -42,21 +42,53 @@ type Memory = {
   createdAt:   string;
   coupleId:    string;
   createdBy:   string;
+  // ── Living Your Faith Monthly Mission memories (optional; present when source === "living_faith") ──
+  source?:        string;
+  reflection?:    string | null;
+  location?:      string | null;
+  lesson?:        string | null;
+  prayer?:        string | null;
+  scriptureRef?:  string;
+  scriptureText?: string;
+  badgeName?:     string | null;
+  partnerNames?:  string[];
+  monthLabel?:    string;
+  year?:          number;
 };
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const CAT: Record<MemoryCategory, { label: string; emoji: string; color: string }> = {
-  date:        { label: "Date Night",   emoji: "❤️",  color: "#F0427A" },
-  milestone:   { label: "Milestone",    emoji: "🏆",  color: "#F59E0B" },
-  vacation:    { label: "Vacation",     emoji: "✈️",  color: "#06B6D4" },
-  challenge:   { label: "Challenge",    emoji: "💪",  color: "#8B5CF6" },
-  goal:        { label: "Goal",         emoji: "🎯",  color: "#22C55E" },
-  anniversary: { label: "Anniversary",  emoji: "💍",  color: "#EC4899" },
-  memory:      { label: "Memory",       emoji: "📸",  color: "#F97316" },
-  reflection:  { label: "Reflection",   emoji: "✨",  color: "#60A5FA" },
-  family:      { label: "Family Night", emoji: "👨‍👩‍👧‍👦", color: "#14B8A6" },
+// `icon` (Ionicons) is used instead of `emoji` when present — Living Your Faith is
+// icon-based (no emojis). Rendered via <CatGlyph/>.
+const CAT: Record<MemoryCategory, { label: string; emoji: string; color: string; icon?: string }> = {
+  date:         { label: "Date Night",   emoji: "❤️",  color: "#F0427A" },
+  milestone:    { label: "Milestone",    emoji: "🏆",  color: "#F59E0B" },
+  vacation:     { label: "Vacation",     emoji: "✈️",  color: "#06B6D4" },
+  challenge:    { label: "Challenge",    emoji: "💪",  color: "#8B5CF6" },
+  goal:         { label: "Goal",         emoji: "🎯",  color: "#22C55E" },
+  anniversary:  { label: "Anniversary",  emoji: "💍",  color: "#EC4899" },
+  memory:       { label: "Memory",       emoji: "📸",  color: "#F97316" },
+  reflection:   { label: "Reflection",   emoji: "✨",  color: "#60A5FA" },
+  family:       { label: "Family Night", emoji: "👨‍👩‍👧‍👦", color: "#14B8A6" },
+  living_faith: { label: "Live Your Faith", emoji: "", color: "#6366F1", icon: "compass-outline" },
+  weekly_connection: { label: "Weekly Connection", emoji: "", color: "#FF6B5B", icon: "heart-circle-outline" },
 };
+
+// Renders a category's icon (Living Your Faith) or its emoji (everything else).
+function CatGlyph({ cat, size }: { cat: { emoji: string; color: string; icon?: string }; size: number }) {
+  if (cat.icon) return <Ionicons name={cat.icon as any} size={size} color={cat.color} />;
+  return <Text style={{ fontSize: size }}>{cat.emoji}</Text>;
+}
+
+// A labelled detail line inside the Memory viewer (Living Your Faith fields).
+function LyfDetail({ label, value }: { label: string; value: string }) {
+  return (
+    <View>
+      <Text style={{ fontSize: 10.5, fontWeight: "800", letterSpacing: 0.4, textTransform: "uppercase", color: "rgba(255,255,255,0.45)" }}>{label}</Text>
+      <Text style={{ fontSize: 14, color: "rgba(255,255,255,0.8)", lineHeight: 21, marginTop: 2 }}>{value}</Text>
+    </View>
+  );
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -181,7 +213,7 @@ function MemoryCard({ mem, onPress }: { mem: Memory; onPress: () => void }) {
       }}>
         <View style={{ backgroundColor: cat.color + "0D", paddingHorizontal: 18, paddingVertical: 20, flexDirection: "row", alignItems: "center", gap: 16 }}>
           <View style={{ width: 54, height: 54, borderRadius: 16, backgroundColor: cat.color + "1E", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-            <Text style={{ fontSize: 26 }}>{cat.emoji}</Text>
+            <CatGlyph cat={cat} size={26} />
           </View>
           <View style={{ flex: 1, gap: 5 }}>
             <Text style={{ fontSize: 15, fontWeight: "800", color: colors.foreground, lineHeight: 20 }} numberOfLines={2}>{mem.title}</Text>
@@ -228,7 +260,7 @@ function MemoryCard({ mem, onPress }: { mem: Memory; onPress: () => void }) {
         </LinearGradient>
         {/* Category badge */}
         <View style={{ position: "absolute", top: 12, right: 12, backgroundColor: "rgba(0,0,0,0.42)", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <Text style={{ fontSize: 11 }}>{cat.emoji}</Text>
+          {cat.icon ? <Ionicons name={cat.icon as any} size={11} color="#fff" /> : <Text style={{ fontSize: 11 }}>{cat.emoji}</Text>}
           <Text style={{ fontSize: 10, color: "#fff", fontWeight: "700" }}>{cat.label}</Text>
         </View>
       </View>
@@ -322,7 +354,7 @@ function MemoryViewer({ memory, visible, onClose, onFavorite, onDelete, canDelet
         ) : (
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
             <View style={{ width: 130, height: 130, borderRadius: 32, backgroundColor: cat.color + "25", alignItems: "center", justifyContent: "center" }}>
-              <Text style={{ fontSize: 64 }}>{cat.emoji}</Text>
+              <CatGlyph cat={cat} size={64} />
             </View>
           </View>
         )}
@@ -330,14 +362,38 @@ function MemoryViewer({ memory, visible, onClose, onFavorite, onDelete, canDelet
         {/* Info panel */}
         <View style={{ backgroundColor: "rgba(14,14,14,0.97)", paddingHorizontal: 22, paddingTop: 20, paddingBottom: Math.max(insets.bottom + 20, 36), gap: 6 }}>
           <View style={{ backgroundColor: cat.color + "28", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 5, marginBottom: 2 }}>
-            <Text style={{ fontSize: 12 }}>{cat.emoji}</Text>
-            <Text style={{ fontSize: 11, fontWeight: "700", color: cat.color }}>{cat.label}</Text>
+            {cat.icon ? <Ionicons name={cat.icon as any} size={12} color={cat.color} /> : <Text style={{ fontSize: 12 }}>{cat.emoji}</Text>}
+            <Text style={{ fontSize: 11, fontWeight: "700", color: cat.color }}>{memory.source === "living_faith" ? "Live Your Faith · Monthly Mission" : cat.label}</Text>
           </View>
           <Text style={{ fontSize: 22, fontWeight: "900", color: "#fff", letterSpacing: -0.5, lineHeight: 28 }}>{memory.title}</Text>
           <Text style={{ fontSize: 13, color: "rgba(255,255,255,0.45)" }}>{displayDate}</Text>
           {note ? (
             <Text style={{ fontSize: 14, color: "rgba(255,255,255,0.75)", lineHeight: 22, marginTop: 6 }}>{note}</Text>
           ) : null}
+
+          {/* Living Your Faith specifics */}
+          {memory.source === "living_faith" && (
+            <View style={{ marginTop: 10, gap: 10 }}>
+              {memory.location ? <LyfDetail label="Where you served" value={memory.location} /> : null}
+              {memory.lesson ? <LyfDetail label="What you learned" value={memory.lesson} /> : null}
+              {memory.prayer ? <LyfDetail label="Prayer or takeaway" value={memory.prayer} /> : null}
+              {memory.badgeName ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 2 }}>
+                  <Ionicons name="ribbon-outline" size={16} color={cat.color} />
+                  <Text style={{ fontSize: 13, fontWeight: "800", color: "rgba(255,255,255,0.9)" }}>Badge earned: {memory.badgeName}</Text>
+                </View>
+              ) : null}
+              {memory.scriptureText ? (
+                <View style={{ marginTop: 4 }}>
+                  <Text style={{ fontSize: 14, fontStyle: "italic", color: "rgba(255,255,255,0.85)", lineHeight: 21 }}>&ldquo;{memory.scriptureText}&rdquo;</Text>
+                  <Text style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", marginTop: 3 }}>{memory.scriptureRef}</Text>
+                </View>
+              ) : null}
+              {memory.partnerNames && memory.partnerNames.length === 2 ? (
+                <Text style={{ fontSize: 12.5, color: "rgba(255,255,255,0.5)", marginTop: 2 }}>{memory.partnerNames[0]} & {memory.partnerNames[1]}</Text>
+              ) : null}
+            </View>
+          )}
         </View>
       </View>
     </Modal>
@@ -354,7 +410,7 @@ function FilterSheet({ visible, current, onSelect, onClose, colors }: {
   colors: ThemeColors;
 }) {
   const insets = useSafeAreaInsets();
-  const OPTS: { key: MemoryCategory | "all" | "favorites"; label: string; emoji: string; color: string }[] = [
+  const OPTS: { key: MemoryCategory | "all" | "favorites"; label: string; emoji: string; color: string; icon?: string }[] = [
     { key: "all",       label: "All Memories", emoji: "🗂️",  color: "#6B7280" },
     { key: "favorites", label: "Favorites",    emoji: "❤️",  color: "#F43F5E" },
     ...Object.entries(CAT).map(([k, v]) => ({ key: k as MemoryCategory, ...v })),
@@ -374,7 +430,7 @@ function FilterSheet({ visible, current, onSelect, onClose, colors }: {
                   onPress={() => { onSelect(opt.key); onClose(); }}
                   style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 14, backgroundColor: active ? opt.color + "18" : colors.card, borderWidth: 1.5, borderColor: active ? opt.color : colors.border + "50" }}
                 >
-                  <Text style={{ fontSize: 14 }}>{opt.emoji}</Text>
+                  {opt.icon ? <Ionicons name={opt.icon as any} size={14} color={opt.color} /> : <Text style={{ fontSize: 14 }}>{opt.emoji}</Text>}
                   <Text style={{ fontSize: 12, fontWeight: "700", color: active ? opt.color : colors.mutedForeground }}>{opt.label}</Text>
                 </Pressable>
               );
@@ -396,7 +452,9 @@ function AddMemoryModal({ visible, onClose, coupleId, userId }: {
 }) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const CATS = Object.entries(CAT) as [MemoryCategory, typeof CAT[MemoryCategory]][];
+  // Living Your Faith memories are created automatically on mission completion —
+  // never hand-picked here.
+  const CATS = (Object.entries(CAT) as [MemoryCategory, typeof CAT[MemoryCategory]][]).filter(([k]) => k !== "living_faith" && k !== "weekly_connection");
 
   const [newTitle,     setNewTitle]     = useState("");
   const [newNote,      setNewNote]      = useState("");
