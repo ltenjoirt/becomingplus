@@ -798,16 +798,10 @@ export default function ChallengesScreen() {
   const [showTriviaDifficulty, setShowTriviaDifficulty] = useState(false);
   // Chore Relay's bespoke setup flow — pick chore count, then build the shared checklist
   const [showChoreRelaySetup, setShowChoreRelaySetup] = useState(false);
-  // Date Night Quest's bespoke setup flow (frequency → budget → style)
-  const [showDateNightSetup, setShowDateNightSetup] = useState(false);
-  // Daily Devotional's bespoke setup flow (translation → schedule → reminder)
-  const [showDevotionalSetup, setShowDevotionalSetup] = useState(false);
-  // Pray Together's bespoke setup flow (frequency → focus → reminder)
-  const [showPraySetup, setShowPraySetup] = useState(false);
-  // Evening Walk's bespoke setup flow (frequency → length → conversation prompts)
-  const [showWalkSetup, setShowWalkSetup] = useState(false);
-  // Gratitude Journey's bespoke setup flow (frequency → entry style → reminder)
-  const [showGratitudeSetup, setShowGratitudeSetup] = useState(false);
+  // NOTE: the bespoke grow-journey setup flows (Date Night / Devotional / Pray /
+  // Walk / Gratitude) that once lived here were removed — grow journeys are
+  // started from the Grow tab now, and Challenges is competition-only. Their
+  // dead setup state was deleted in the navigation-philosophy cleanup.
   const [wizDuration,       setWizDuration]       = useState<number | null>(30);
   const [wizReward,         setWizReward]         = useState("");
   const [wizRewardInput,    setWizRewardInput]    = useState("");

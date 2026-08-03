@@ -16,7 +16,9 @@ import { scheduleGoalSpecificReminder } from "../lib/notificationService";
 import { sendConnectionPush } from "../lib/pairingService";
 import {
   LifeCategory, CATEGORY_ORDER, CREATION_OPTIONS, COMING_SOON_ITEMS, CreationOption, getCategoryColor,
+  GROW_ACTIVITY_META,
 } from "../lib/growTogetherCategories";
+import { isJourneyActivity, findActivePersonalJourney } from "../lib/journeys";
 import { GrowTogetherDashboard } from "../components/GrowTogetherDashboard";
 import { DateNightQuestSetup, DateNightFrequency, DateNightBudget, DateNightStyle } from "../components/DateNightQuestSetup";
 import { DailyDevotionalSetup } from "../components/DailyDevotionalSetup";
@@ -42,7 +44,7 @@ function pendingBadgeFor(s: GameSession, myCode: string, partnerName: string): {
 // Marriage-only real features that don't fit the Challenge/journey system —
 // each is its own standalone route, tapped directly from this category screen.
 const MARRIAGE_FEATURE_ROWS: { route: string; icon: string; label: string; sub: string }[] = [
-  { route: "/deep-conversations",      icon: "chatbubbles-outline",      label: "Deep Conversations",     sub: "Guided prompts for meaningful, face-to-face talks" },
+  { route: "/deep-conversations",      icon: "chatbubbles-outline",      label: "Conversation Starters",  sub: "Guided prompts for meaningful, face-to-face talks" },
   { route: "/reflection",              icon: "moon-outline",            label: "Reflection",              sub: "A private moment to check in with yourself" },
   { route: "/communication-exercises", icon: "chatbox-ellipses-outline", label: "Communication Exercises", sub: "Short guided exercises to build healthy habits" },
   { route: "/conflict-resolution",     icon: "hand-left-outline",       label: "Conflict Resolution",      sub: "A calm, guided path through disagreements" },
@@ -87,7 +89,7 @@ function findActiveFor(opt: CreationOption, activeChallenges: Challenge[], goals
 }
 
 export default function GrowTogetherCategoryScreen() {
-  const { category, focus } = useLocalSearchParams<{ category: string; focus?: string }>();
+  const { category, focus, startTopic } = useLocalSearchParams<{ category: string; focus?: string; startTopic?: string }>();
   const cat = (CATEGORY_ORDER.find(c => c.key === category)?.key ?? "Custom") as LifeCategory;
   const meta = CATEGORY_ORDER.find(c => c.key === cat)!;
 
@@ -95,7 +97,7 @@ export default function GrowTogetherCategoryScreen() {
   const router  = useRouter();
   const { colors } = useTheme();
   const { user, partner, mode } = useUser();
-  const { pendingChallenges, activeChallenges, completedChallenges, addChallenge, logGrowTogether } = useChallenges();
+  const { pendingChallenges, activeChallenges, completedChallenges, addChallenge, logGrowTogether, archiveChallenge } = useChallenges();
   const { goals } = useGoals();
   const { recordActivity } = useStreak();
   const { setTranslation: setDevotionalTranslation } = useDevotional();
@@ -114,6 +116,12 @@ export default function GrowTogetherCategoryScreen() {
   const [activeSetup, setActiveSetup] = useState<string | null>(null);
   const [genericOption, setGenericOption] = useState<Extract<CreationOption, { kind: "generic_gt" }> | null>(null);
 
+  // ── One-active-journey gate ───────────────────────────────────────────────
+  // Set when the user starts a new focused journey while another is active.
+  // `start` is a thunk so the same gate serves both option-based starts and a
+  // specific-topic start deep-linked from the Explore library.
+  const [journeyGate, setJourneyGate] = useState<{ current: Challenge; start: () => void } | null>(null);
+
   // ── Viewing an already-active journey ─────────────────────────────────────
   const [viewChallenge, setViewChallenge] = useState<Challenge | null>(null);
   const [showViewDash, setShowViewDash] = useState(false);
@@ -125,6 +133,30 @@ export default function GrowTogetherCategoryScreen() {
     if (!logChallengeId) return;
     await logGrowTogether(logChallengeId, logAmount);
     setLogChallengeId(null);
+  };
+
+  // Open an already-active grow_together journey (mirrors the active-branch
+  // routing below) — used by "Continue Current Journey" in the one-journey gate.
+  const openActiveChallenge = (c: Challenge) => {
+    if (c.growActivity === "home") { router.push({ pathname: "/home-project", params: { challengeId: c.id } } as any); return; }
+    if (c.growActivity === "gratitude") { router.push({ pathname: "/gratitude-journey", params: { challengeId: c.id } } as any); return; }
+    setViewChallenge(c); setShowViewDash(true);
+  };
+
+  // The actual "start this journey" tail — opens the option's creation setup.
+  // Split out of openOption so the one-journey gate's Replace action can start
+  // the new journey directly WITHOUT re-tripping the gate on the (not-yet-synced)
+  // just-archived journey.
+  const beginOption = (opt: CreationOption) => {
+    if (opt.id === "gratitude") {
+      (async () => {
+        const newId = await startGratitudeJourney();
+        if (newId) router.push({ pathname: "/gratitude-journey", params: { challengeId: newId } } as any);
+      })();
+      return;
+    }
+    if (opt.kind === "generic_gt") { setGenericOption(opt); setActiveSetup(opt.id); return; }
+    setActiveSetup(opt.id);
   };
 
   const openOption = (opt: CreationOption) => {
@@ -144,15 +176,25 @@ export default function GrowTogetherCategoryScreen() {
     }
     if (active?.kind === "challenge") { setViewChallenge(active.challenge); setShowViewDash(true); return; }
     if (active?.kind === "goal") { router.push(`/goal-details?goalId=${active.goal.id}` as any); return; }
-    if (opt.id === "gratitude") {
-      (async () => {
-        const newId = await startGratitudeJourney();
-        if (newId) router.push({ pathname: "/gratitude-journey", params: { challengeId: newId } } as any);
-      })();
-      return;
+
+    // One active journey at a time — if this option would START a new focused
+    // personal journey and a DIFFERENT one is already active, prompt
+    // Continue-vs-Replace instead of silently creating a second journey.
+    // Fitness + daily habits (devotional/gratitude/pray) are exempt (see
+    // lib/journeys.ts) and always fall through to start immediately.
+    startJourney(optionGrowActivityId(opt), () => beginOption(opt));
+  };
+
+  // Gate-aware start: if `activity` is a focused personal journey and a
+  // DIFFERENT one is already active, prompt Continue-vs-Replace; otherwise run
+  // `start` immediately. Shared by option taps and the Explore "Start Journey"
+  // deep-link (which starts a specific journey/topic directly).
+  const startJourney = (activity: string | undefined, start: () => void) => {
+    if (isJourneyActivity(activity)) {
+      const current = findActivePersonalJourney(activeChallenges);
+      if (current) { setJourneyGate({ current, start }); return; }
     }
-    if (opt.kind === "generic_gt") { setGenericOption(opt); setActiveSetup(opt.id); return; }
-    setActiveSetup(opt.id);
+    start();
   };
   const closeSetup = () => {
     setActiveSetup(null);
@@ -243,6 +285,23 @@ export default function GrowTogetherCategoryScreen() {
         { type: "challenge_invite", challengeId: newId }).catch(() => {});
     }
   };
+
+  // Explore library deep-link: "Start Journey" for a specific Marriage topic
+  // arrives as ?startTopic=<topic>. Start that exact topic (through the
+  // one-active-journey gate), then drop into the Marriage Journey screen —
+  // skipping the in-app topic picker since the choice was already made.
+  const startTopicHandledRef = React.useRef(false);
+  React.useEffect(() => {
+    if (startTopicHandledRef.current || !startTopic) return;
+    const topic = MARRIAGE_TOPICS.find(t => t.id === startTopic)?.id;
+    if (!topic) return;
+    startTopicHandledRef.current = true;
+    startJourney("book", async () => {
+      await startMarriageJourney(topic);
+      router.push("/marriage-journey" as any);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startTopic, activeChallenges]);
 
   // Play Together — instant games (see context/GameSessionContext.tsx). Not
   // a Challenge, and no invitation/waiting room/partner-online requirement
@@ -496,6 +555,57 @@ export default function GrowTogetherCategoryScreen() {
         onMenu={() => setShowViewDash(false)}
       />
 
+      {/* ── One active journey at a time — Continue vs Replace ── */}
+      <Modal visible={!!journeyGate} animationType="fade" transparent onRequestClose={() => setJourneyGate(null)}>
+        <Pressable style={logStyles.overlay} onPress={() => setJourneyGate(null)}>
+          <Pressable style={[gateStyles.card, { backgroundColor: colors.background }]} onPress={e => e.stopPropagation()}>
+            <View style={[gateStyles.iconTile, { backgroundColor: colors.primary + "16" }]}>
+              <Ionicons name="leaf-outline" size={26} color={colors.primary} />
+            </View>
+            <Text style={[gateStyles.title, { color: colors.foreground }]}>You already have an active journey</Text>
+            <Text style={[gateStyles.body, { color: colors.mutedForeground }]}>
+              Us+ keeps you focused on one journey at a time. Finish this one, or replace it to begin the new one.
+            </Text>
+
+            {journeyGate && (
+              <View style={[gateStyles.currentRow, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
+                <View style={[gateStyles.currentIcon, { backgroundColor: colors.primary + "14" }]}>
+                  <Ionicons name={(GROW_ACTIVITY_META[journeyGate.current.growActivity ?? "custom_gt"]?.icon ?? "sparkles-outline") as any} size={20} color={colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[gateStyles.currentLabel, { color: colors.mutedForeground }]}>CURRENT JOURNEY</Text>
+                  <Text style={[gateStyles.currentTitle, { color: colors.foreground }]} numberOfLines={1}>{journeyGate.current.title}</Text>
+                </View>
+              </View>
+            )}
+
+            <Pressable
+              style={{ borderRadius: 16, overflow: "hidden", marginTop: 4 }}
+              onPress={() => { const g = journeyGate; setJourneyGate(null); if (g) openActiveChallenge(g.current); }}
+            >
+              <LinearGradient colors={[colors.primary, colors.purple]} style={gateStyles.primaryBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+                <Text style={gateStyles.primaryBtnText}>Continue Current Journey</Text>
+              </LinearGradient>
+            </Pressable>
+
+            <Pressable
+              style={[gateStyles.secondaryBtn, { borderColor: colors.border + "70" }]}
+              onPress={() => {
+                const g = journeyGate;
+                setJourneyGate(null);
+                if (!g) return;
+                // Replace = end the current journey (archived, history kept),
+                // then start the new one. Intentional: focus over quantity.
+                archiveChallenge(g.current.id).catch(() => {});
+                g.start();
+              }}
+            >
+              <Text style={[gateStyles.secondaryBtnText, { color: colors.foreground }]}>Replace Journey</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       {/* ── Generic "Log Together" amount entry ── */}
       <Modal visible={!!logChallengeId} animationType="slide" transparent onRequestClose={() => setLogChallengeId(null)}>
         <Pressable style={logStyles.overlay} onPress={() => setLogChallengeId(null)}>
@@ -632,6 +742,22 @@ function GenericGrowJourneySetup({ visible, option, colors, onClose, onComplete 
     </Modal>
   );
 }
+
+// ── One-active-journey gate modal ────────────────────────────────────────────
+const gateStyles = StyleSheet.create({
+  card:         { width: "100%", maxWidth: 420, alignSelf: "center", marginTop: "auto", marginBottom: "auto", marginHorizontal: 24, borderRadius: 28, padding: 24, gap: 12 },
+  iconTile:     { width: 54, height: 54, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  title:        { fontSize: 20, fontWeight: "900", letterSpacing: -0.4, marginTop: 4 },
+  body:         { fontSize: 14, lineHeight: 20, fontWeight: "500" },
+  currentRow:   { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 18, padding: 14, marginTop: 4, marginBottom: 4 },
+  currentIcon:  { width: 40, height: 40, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  currentLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 1 },
+  currentTitle: { fontSize: 16, fontWeight: "800", marginTop: 2 },
+  primaryBtn:     { paddingVertical: 16, alignItems: "center", justifyContent: "center" },
+  primaryBtnText: { fontSize: 15, fontWeight: "800", color: "#fff" },
+  secondaryBtn:     { paddingVertical: 15, alignItems: "center", justifyContent: "center", borderRadius: 16, borderWidth: 1.5 },
+  secondaryBtnText: { fontSize: 15, fontWeight: "800" },
+});
 
 // ── Shared styles for the small "Log Together" amount-entry modal ────────────
 const logStyles = StyleSheet.create({

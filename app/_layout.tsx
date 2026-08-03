@@ -40,6 +40,7 @@ import { SavedInspirationsProvider } from "../context/SavedInspirationsContext";
 import { UsScoreProvider } from "../context/UsScoreContext";
 import { PlannedDatesProvider } from "../context/PlannedDatesContext";
 import { DatePreferencesProvider } from "../context/DatePreferencesContext";
+import { FaithJourneyProvider } from "../context/FaithJourneyContext";
 import { FamilyNightProvider } from "../context/FamilyNightContext";
 import { GameSessionProvider } from "../context/GameSessionContext";
 import { Notifications } from "../lib/notificationService";
@@ -487,6 +488,7 @@ function AuthenticatedApp() {
     <FitnessProvider>
     <ConnectionProvider>
     <DevotionalProvider>
+    <FaithJourneyProvider>
     <LivingFaithProvider>
     <WeeklyConnectionProvider>
     <InspirationProvider>
@@ -509,6 +511,7 @@ function AuthenticatedApp() {
     </InspirationProvider>
     </WeeklyConnectionProvider>
     </LivingFaithProvider>
+    </FaithJourneyProvider>
     </DevotionalProvider>
     </ConnectionProvider>
     </FitnessProvider>

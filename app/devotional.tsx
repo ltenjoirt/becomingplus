@@ -1996,7 +1996,7 @@ export default function DevotionalScreen() {
             <Text style={{ fontSize: 17, fontWeight: "800", letterSpacing: -0.3, color: colors.foreground }}>
               {!isLoading && devotional
                 ? (currentPage < SECTION_PAGES.length ? SECTION_LABELS[SECTION_PAGES[currentPage]] : "Complete!")
-                : "Daily Devotional"}
+                : "Today's Devotional"}
             </Text>
             <Text style={{ fontSize: 11, fontWeight: "500", color: colors.mutedForeground }}>{dateLabel}</Text>
           </View>

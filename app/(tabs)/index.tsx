@@ -14,6 +14,7 @@ import { useRouter } from "expo-router";
 import { ThemeColors } from "../../constants/Themes";
 import { FullThemeColors } from "../../context/ThemeContext";
 import { HomeLayout } from "../../constants/homeLayout";
+import { PLAY_GAMES } from "../../constants/playGames";
 import { HomeHero } from "../../components/HomeHero";
 import { selectHero, type HeroContext } from "../../lib/homeHero";
 import { usePlayTogetherStats } from "../../lib/playTogetherStatsService";
@@ -614,13 +615,10 @@ function MonthCalendar({ history, colors }: { history: string[]; colors: FullThe
 // only a ~12% tint behind the icon plus the icon glyph itself at full
 // strength. Title/subtitle/chevron-adjacent text all stay fixed white/gray.
 function PriorityCard({
-  icon, iconFamily = "ionicons", emoji, color, title, subtitle, statusText, badge, paused, completed,
+  icon, iconFamily = "ionicons", emoji, color, title, statusText, badge, paused, completed,
   width, height, onPress, onLongPress, S, index = 0,
 }: {
   icon?:            string;
-  // Optional descriptor line under the title (e.g. "Monthly Mission"). When set,
-  // the title's reserved 2-line height is relaxed so the three lines stack tightly.
-  subtitle?:        string;
   // Which glyph set `icon` belongs to. Defaults to Ionicons (every existing card);
   // "mci" lets a card use a MaterialCommunityIcons glyph (e.g. a faith cross) that
   // Ionicons doesn't have, at the same size/weight so the design language holds.
@@ -708,7 +706,10 @@ function PriorityCard({
     <Animated.View style={{ opacity: entryOpacity, transform: [{ scale: cardScale }, { translateY: entryY }] }}>
       <Pressable
         style={[
-          S.priorityCard, { width, height },
+          // minHeight (not a fixed height) so a 2-line title never overflows the
+          // card — it grows to fit. Titles here nearly all wrap to two lines, so
+          // the grid rows stay even.
+          S.priorityCard, { width, minHeight: height },
           paused && S.goalCardPaused,
           completed && !paused && { opacity: 0.93 }, // subtle de-emphasis; text stays readable
         ]}
@@ -737,12 +738,12 @@ function PriorityCard({
             no glow, no oversized shadow. Sits at the card's top-left; the
             title/subtitle stay anchored at the bottom via space-between. */}
         {emoji ? (
-          <Text style={{ fontSize: 22 }}>{emoji}</Text>
+          <Text style={{ fontSize: 30 }}>{emoji}</Text>
         ) : (
           <View style={[S.priorityIconTile, { backgroundColor: color + "1F" }]}>
             {iconFamily === "mci"
-              ? <MaterialCommunityIcons name={(icon as any) ?? "cross-outline"} size={17} color={color} />
-              : <Ionicons name={(icon as any) ?? "sparkles-outline"} size={16} color={color} />}
+              ? <MaterialCommunityIcons name={(icon as any) ?? "cross-outline"} size={25} color={color} />
+              : <Ionicons name={(icon as any) ?? "sparkles-outline"} size={24} color={color} />}
           </View>
         )}
 
@@ -756,8 +757,9 @@ function PriorityCard({
             reserved second line empty — that keeps the title top and the status
             line at the same vertical position on every card. */}
         <View style={S.priorityBottomBlock}>
-          {!!subtitle && <Text style={S.prioritySubLabel} numberOfLines={1}>{subtitle}</Text>}
-          <Text style={[S.priorityTitle, subtitle ? { minHeight: 0 } : null]} numberOfLines={2}>{title}</Text>
+          {/* No category eyebrow — just the large title (wraps to 2 lines) over
+              a short status line. Cleaner, easier to scan. */}
+          <Text style={S.priorityTitle} numberOfLines={2}>{title}</Text>
           <View style={S.priorityStatusRow}>
             <Text style={S.prioritySubtitle} numberOfLines={1}>{statusText}</Text>
             {/* Reserved badge slot — permanent, identical space on every card
@@ -1496,8 +1498,12 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // and inter-card gap match the page grid every other section uses.
   const PRIORITY_OUTER_PAD  = HomeLayout.pagePadding;
   const PRIORITY_CARD_GAP   = HomeLayout.cardGap;
-  const PRIORITY_CARD_WIDTH  = (screenWidth - PRIORITY_OUTER_PAD - PRIORITY_CARD_GAP * 2) / 2.3;
-  const PRIORITY_CARD_HEIGHT = PRIORITY_CARD_WIDTH;
+  // Today's Priorities — a static 3-column grid (all cards visible at once),
+  // matching the premium reference. Card width = a third of the padded content
+  // row; height is taller than wide for the roomier, Apple-Fitness feel.
+  const PRIORITY_COLS = 3;
+  const PRIORITY_CARD_WIDTH  = (screenWidth - PRIORITY_OUTER_PAD * 2 - PRIORITY_CARD_GAP * (PRIORITY_COLS - 1)) / PRIORITY_COLS;
+  const PRIORITY_CARD_HEIGHT = Math.round(PRIORITY_CARD_WIDTH * 1.46);   // minimum; leaves a balanced icon→title gap, grows for 2-line titles
   // Space reserved above the Today's Priorities ScrollView's content so its
   // own frame doesn't clip PriorityCard's top-right NotificationBadge (which
   // intentionally pokes ~6-9px above/past the card corner). Comfortably
@@ -1516,10 +1522,9 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     activeChallenges: allActiveChallenges, completedChallenges: allCompletedChallenges,
     logGrowTogether, pauseChallenge, resumeChallenge, restartChallenge, archiveChallenge,
   } = useChallenges();
-  // Home's "Active Challenge" surfacing is compete-only — Grow Together
-  // journeys are surfaced separately (see the Grow Together Today section)
-  // so the two systems are never visually mixed on Home.
-  const activeChallenges    = useMemo(() => allActiveChallenges.filter(c => c.mode !== "grow_together"), [allActiveChallenges]);
+  // Home no longer renders a compete-challenge widget (competition lives on the
+  // Challenges tab). Only completed grow-excluded challenges are still read, for
+  // the hero's daily-progress stats.
   const completedChallenges = useMemo(() => allCompletedChallenges.filter(c => c.mode !== "grow_together"), [allCompletedChallenges]);
   const { streak, recordActivity, freezeJustUsedToday, clearFreezeNotice } = useStreak();
   const { events } = useCalendar();
@@ -1905,9 +1910,9 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     render: (i) => (
       <PriorityCard key="checkin" icon="heart-outline" color={PRIORITY_ACCENT.pink}
         title="Daily Check-In"
-        statusText={bothCheckedIn ? "You're both checked in."
-          : checkedInToday ? "Waiting for your partner to check in…"
-          : "Complete today's check-in"}
+        statusText={bothCheckedIn ? "Complete"
+          : checkedInToday ? "Waiting"
+          : "Ready"}
         onPress={() => bothCheckedIn ? router.push("/check-in-reflection" as any)
           : checkedInToday ? router.push("/check-in-answers" as any)
           : setShowCheckInModal(true)}
@@ -1916,14 +1921,16 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
     ),
   });
-  // 2 — Daily Devotional (core; faith users)
+  // 2 — Today's Devotional (core; faith users). Home's QUICK DAILY HABIT — one
+  // devotional a day, refreshes daily. Distinct from Grow's "Faith Journey"
+  // (long-term guided learning); the two are never named the same.
   dailyCards.push({
-    id: "devotional", type: "devotional", title: "Daily Devotional", defaultPriority: 400,
+    id: "devotional", type: "devotional", title: "Today's Devotional", defaultPriority: 300,
     isAvailable: isFaithUser, isCompletedToday: devotionalDone, canMoveToBack: true,
     render: (i) => (
       <PriorityCard key="devotional" icon="book-outline" color={PRIORITY_ACCENT.purple}
-        title="Daily Devotional"
-        statusText={devotionalDone ? "Today's devotional complete." : "Read today's devotional"}
+        title="Today's Devotional"
+        statusText={devotionalDone ? "Complete" : "5 min read"}
         onPress={() => router.push("/devotional" as any)}
         completed={devotionalDone}
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
@@ -1944,32 +1951,26 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       // status is the progress line; a faith cross replaces the per-mission icon.
       <PriorityCard key="living_faith" icon="cross-outline" iconFamily="mci" color={PRIORITY_ACCENT.indigo}
         title="Live Your Faith"
-        subtitle="Monthly Mission"
-        statusText={`${livingFaith.monthLabel} · ${livingFaith.statusLabel}`}
+        statusText={livingFaith.status === "completed" ? "Complete" : `${livingFaith.monthLabel} Mission`}
         onPress={() => router.push("/living-your-faith" as any)}
         completed={livingFaith.status === "completed"}
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
     ),
   });
-  // 3 — Started journeys (Goals / Fitness / Gratitude / …). The devotional
-  // grow-challenge is dropped here (Devotional is now a core card), and PAUSED
-  // journeys are removed entirely — pausing/ending/leaving a journey takes its
-  // daily card off the Home carousel (its long-term progress is untouched).
-  // Active daily journeys. Gratitude Journey holds a dedicated high slot (tier 3,
-  // ahead of Daily Devotional); every other active journey sits in the journey
-  // group (tier 5), ordered newest-started first. (Marriage / Fitness / Faith /
-  // Bible / Prayer / any future multi-day journey with a daily action.)
-  const activeJourneyCards = activeJourneys.filter(j => j.navigate.type !== "devotional" && !j.paused);
-  const orderedActiveJourneys = [...activeJourneyCards].sort((a, b) => {
-    const ag = a.navigate.type === "gratitude-journey" ? 0 : 1;
-    const bg = b.navigate.type === "gratitude-journey" ? 0 : 1;
-    if (ag !== bg) return ag - bg;                       // Gratitude Journey first
-    return (b.startedAt ?? 0) - (a.startedAt ?? 0);       // then newest journey first
-  });
-  let otherJourneyIdx = 0;
+  // 3 — Gratitude Journey ONLY. Home now answers "what should we do today?" and
+  // no longer duplicates the Grow tab: lesson-based journeys (Marriage, Prayer,
+  // Walk, Date Night, Home Project, savings/standard goals, etc.) live exclusively
+  // on the Grow tab. Gratitude stays because it's a quick daily habit and one of
+  // the six default Home cards. Fitness is re-inserted separately (its own card)
+  // only when a Fitness journey is active — see the Fitness card block below.
+  // The devotional grow-challenge is likewise excluded (it's a fixed core card),
+  // and PAUSED journeys never appear.
+  const activeJourneyCards = activeJourneys.filter(
+    j => j.navigate.type === "gratitude-journey" && !j.paused,
+  );
+  const orderedActiveJourneys = activeJourneyCards;
   orderedActiveJourneys.forEach(j => {
-    const isGratitude = j.navigate.type === "gratitude-journey";
-    const defaultPriority = isGratitude ? 300 : 500 + otherJourneyIdx++;
+    const defaultPriority = 400;   // Gratitude sits just after Daily Devotional
     dailyCards.push({
       id: `journey:${j.id}`, type: "journey", title: j.title, defaultPriority,
       isAvailable: true,
@@ -1982,13 +1983,35 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       ),
     });
   });
+  // 3b — Fitness (Phase 3 exception). Fitness is NOT bound by the one-active-
+  // journey rule — it runs ALONGSIDE the couple's focused journey because it's
+  // something engaged with throughout the day, not in a single sitting. So it
+  // gets its OWN Home priority card whenever a Fitness journey is active (a
+  // plan exists and isn't archived). The card is a quick summary — tapping it
+  // opens the full Fitness experience (steps, workout, streak, partner, active
+  // challenge, HealthKit). It disappears automatically when the journey ends.
+  const fitnessJourney = activeJourneys.find(j => j.kind === "fitness" && !j.paused);
+  if (fitnessJourney) {
+    dailyCards.push({
+      id: "fitness", type: "journey", title: "Fitness", defaultPriority: 500,
+      isAvailable: true,
+      isCompletedToday: fitnessJourney.state === "completed_today" || fitnessJourney.state === "completed",
+      canMoveToBack: true, journeyId: fitnessJourney.id,
+      render: (i) => (
+        <ActiveJourneyCard key="fitness" journey={{ ...fitnessJourney, title: "Fitness" }} S={S}
+          width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT}
+          onPress={() => router.push("/fitness" as any)}
+          onLongPress={() => setJourneyActionTarget(fitnessJourney)} index={i} />
+      ),
+    });
+  }
   // 4 — Play Together (core; NEVER completes, NEVER moves for being played)
   dailyCards.push({
     id: "play", type: "play", title: "Play Together", defaultPriority: 600,
     isAvailable: mode === "paired", isCompletedToday: false, canMoveToBack: false,
     render: (i) => (
       <PriorityCard key="play" icon="game-controller-outline" color="#EC4899"
-        title="Play Together" statusText="Play a game together"
+        title="Play Together" statusText={`${PLAY_GAMES.length} games`}
         onPress={() => router.push("/play-together" as any)}
         completed={false}
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
@@ -2000,15 +2023,15 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // stays on the day showing its completed state + next connection day. The
   // Date Night idea/wheel lives elsewhere in the app (reused in Phase 3).
   dailyCards.push({
-    id: "weekly_connection", type: "weekly_connection", title: "Weekly Connection", defaultPriority: 200,
+    id: "weekly_connection", type: "weekly_connection", title: "Weekly Check-In", defaultPriority: 200,
     isAvailable: weeklyConnection.available,
     isCompletedToday: weeklyConnection.status === "completed", canMoveToBack: true,
     render: (i) => (
+      // The couple's weekly date — the same Weekly Connection experience (date +
+      // finance/family/marriage/prayer/reflection), surfaced as "Weekly Check-In".
       <PriorityCard key="weekly_connection" icon="heart-circle-outline" color={PRIORITY_ACCENT.coral}
-        title="Weekly Connection"
-        statusText={weeklyConnection.status === "completed"
-          ? `Completed · Next ${weeklyConnection.dayLabel}`
-          : "Set aside intentional time together."}
+        title="Weekly Check-In"
+        statusText={weeklyConnection.status === "completed" ? "Complete" : "Today"}
         onPress={() => router.push("/weekly-connection" as any)}
         completed={weeklyConnection.status === "completed"}
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
@@ -2384,44 +2407,24 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
                 <Text style={{ fontSize: 10, fontWeight: "800", color: colors.mutedForeground, letterSpacing: 1.2, textTransform: "uppercase", marginBottom: 10 }}>
                   TODAY'S PRIORITIES
                 </Text>
-                {/* Apple Music album-row style: fixed square cards (~2.3
-                    visible), native momentum scroll + snap, next card
-                    partially cut off on the right to invite swiping. No
-                    dots/indicators — the peeking card is the only cue.
-
-                    A horizontal ScrollView's own frame auto-sizes to exactly
-                    its tallest child (the card), then clips anything outside
-                    that frame — including PriorityCard's top-right
-                    NotificationBadge, which intentionally pokes a few px
-                    above/past the card corner (offsetTop/offsetRight in
-                    components/ui.tsx) for the "floating over the corner"
-                    look. No ancestor here sets overflow:"hidden" explicitly;
-                    the ScrollView's implicit frame clip was the culprit. Fix:
-                    reserve PRIORITY_BADGE_HEADROOM of space above the
-                    content (paddingTop) so the badge has room to render, then
-                    pull the ScrollView itself up by the same amount
-                    (marginTop) so the card's own on-screen position — and
-                    the "TODAY'S PRIORITIES" label spacing above it — doesn't
-                    move at all. Same bleed/compensate technique already used
-                    for the horizontal edges just below (marginHorizontal
-                    -PRIORITY_OUTER_PAD + contentContainerStyle's matching
-                    paddingHorizontal). */}
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  decelerationRate="fast"
-                  snapToInterval={PRIORITY_CARD_WIDTH + PRIORITY_CARD_GAP}
-                  snapToAlignment="start"
-                  // Lock the row to its horizontal axis (iOS) so a vertical drag
-                  // always falls through to the Home scroll — no gesture conflict,
-                  // never blocks the page scroll, no diagonal jitter mid-reorder.
-                  directionalLockEnabled
-                  nestedScrollEnabled
-                  style={{ marginHorizontal: -PRIORITY_OUTER_PAD, marginTop: -PRIORITY_BADGE_HEADROOM }}
-                  contentContainerStyle={{ paddingHorizontal: PRIORITY_OUTER_PAD, gap: PRIORITY_CARD_GAP, paddingTop: PRIORITY_BADGE_HEADROOM }}
+                {/* Static premium GRID (matches the reference): the dynamically
+                    ordered cards wrap into PRIORITY_COLS columns, all visible at
+                    once — no horizontal scroll, no peeking card. paddingTop gives
+                    each top-row card's floating NotificationBadge room to poke past
+                    the corner (a plain View doesn't clip like the old ScrollView
+                    frame did); marginTop pulls the grid back up by the same amount
+                    so the "TODAY'S PRIORITIES" label spacing above it is unchanged.
+                    The dynamic auto-ordering (active journeys to front, completed to
+                    back, mission end-pin) is unchanged — only the layout differs. */}
+                <View
+                  style={{
+                    flexDirection: "row", flexWrap: "wrap",
+                    columnGap: PRIORITY_CARD_GAP, rowGap: PRIORITY_CARD_GAP,
+                    marginTop: -PRIORITY_BADGE_HEADROOM, paddingTop: PRIORITY_BADGE_HEADROOM,
+                  }}
                 >
                   {orderedCards.map((c, i) => c.render(i))}
-                </ScrollView>
+                </View>
               </View>
             );
           })()}
@@ -3188,7 +3191,7 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   // light mode (homeCardBorderWidth = 0 in dark) so the dark card stays
   // borderless exactly as before.
   priorityCard: {
-    backgroundColor: c.homeCardCheckInBg, borderRadius: 24, padding: 12,
+    backgroundColor: c.homeCardCheckInBg, borderRadius: 24, padding: 15,
     justifyContent: "space-between",
     borderWidth: c.homeCardBorderWidth, borderColor: c.homeCardBorderSoft,
     shadowColor: c.homeCardShadow, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.06, shadowRadius: 10, elevation: 3,
@@ -3198,7 +3201,7 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
     // for the actual clipper this bug turned out to be.
     overflow: "visible",
   },
-  priorityIconTile: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center" },
+  priorityIconTile: { width: 52, height: 52, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   // Floating completion badge — solid green circle + white check, bottom-right,
   // inset from the corner, soft elevation shadow. Clean/minimal, no border/glow.
   // Bottom content: a full-width, up-to-two-line title stacked over a status
@@ -3226,14 +3229,10 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   // same height whether the title wraps to one line or two — this is what keeps
   // the title top and the status line aligned across every priority card. A
   // one-line title simply leaves its reserved second line empty.
-  priorityTitle:    { fontSize: 16, fontWeight: "800", color: c.homeCardText, letterSpacing: -0.2, lineHeight: 19, minHeight: 38 },
+  priorityTitle:    { fontSize: 18, fontWeight: "800", color: c.homeCardText, letterSpacing: -0.3, lineHeight: 22, minHeight: 44 },
   // flex:1 lets the status fill the width left of the badge slot; minWidth:0 lets
   // it ellipsize rather than push the badge out.
-  prioritySubtitle: { flex: 1, minWidth: 0, fontSize: 10, fontWeight: "400", color: c.homeCardSubtitle, lineHeight: 12.5 },
-  // Eyebrow label (special/time-based cards only): ONE uniform muted lavender-gray
-  // (#A8A4B8 @ 75%), ALL CAPS, SemiBold, wide tracking, sitting 6px above the
-  // title. No color coding — the icon carries the accent identity.
-  prioritySubLabel: { fontSize: 10.5, fontWeight: "600", letterSpacing: 2.5, textTransform: "uppercase", lineHeight: 13, marginBottom: 6, color: "#A8A4B8BF" },
+  prioritySubtitle: { flex: 1, minWidth: 0, fontSize: 12, fontWeight: "400", color: c.homeCardSubtitle, lineHeight: 15 },
 
   // ── Weekly mini-bars on score card ──
   weeklyRow: { flexDirection: "row", gap: 4, marginTop: 16, height: 32 },

@@ -121,12 +121,12 @@ export function goalToActiveJourney(goal: Goal, ctx: GoalAdapterCtx): ActiveJour
       const sessions = goal.totalSessions ?? 0;
       if (myDoneToday && (partnerDoneToday || !ctx.hasPartner)) {
         state = "completed_today";
-        statusText = streak > 0 ? `Completed Today • Streak ${streak}` : "Completed Today";
+        statusText = streak > 0 ? `Streak ${streak}` : "Complete";
       } else {
         // Each partner's daily check-in is independent — the other side not
         // having checked in yet isn't a blocking "wait" state.
         state = sessions === 0 ? "ready" : "in_progress";
-        statusText = streak > 0 ? `Day ${sessions} • Streak ${streak}` : `Day ${sessions}`;
+        statusText = streak > 0 ? `Streak ${streak}` : sessions === 0 ? "Ready" : `Day ${sessions}`;
         dueToday = !myDoneToday;
       }
       break;
@@ -137,19 +137,19 @@ export function goalToActiveJourney(goal: Goal, ctx: GoalAdapterCtx): ActiveJour
         if (goal.pendingConfirmedBy === ctx.mySlot) {
           state = "waiting_on_partner";
           waitingOnPartner = true;
-          statusText = `Waiting on ${ctx.partnerName}`;
+          statusText = "Waiting";
         } else {
           state = "ready";
           dueToday = true;
-          statusText = `${ctx.partnerName} is waiting for you to confirm`;
+          statusText = "Your turn";
         }
       } else if (goal.nextDateNight) {
         const days = daysUntil(goal.nextDateNight);
-        if (days <= 0) { state = "ready"; dueToday = true; statusText = "Ready to log tonight"; }
-        else           { statusText = `${days} day${days === 1 ? "" : "s"} until next date`; }
+        if (days <= 0) { state = "ready"; dueToday = true; statusText = "Tonight"; }
+        else           { statusText = `In ${days} day${days === 1 ? "" : "s"}`; }
       } else {
         state = "ready";
-        statusText = "Ready to log tonight";
+        statusText = "Ready";
       }
       break;
     }
@@ -158,7 +158,7 @@ export function goalToActiveJourney(goal: Goal, ctx: GoalAdapterCtx): ActiveJour
       const total  = (goal.p1Walks ?? 0) + (goal.p2Walks ?? 0);
       const target = (goal.weeklyWalkTarget ?? 5) * 2;
       state = total === 0 ? "ready" : "in_progress";
-      statusText = `${total} of ${target} walks this week`;
+      statusText = `${total}/${target} walks`;
       break;
     }
     case "savings": {
@@ -173,7 +173,7 @@ export function goalToActiveJourney(goal: Goal, ctx: GoalAdapterCtx): ActiveJour
       color = PRIORITY_ACCENT.green;
       if (goal.dueDate === today)      { dueToday = true; statusText = "Due today"; }
       else if (goal.dueDate && goal.dueDate < today) { dueToday = true; statusText = "Overdue"; }
-      else                             { statusText = goal.progress === 0 ? "Not started yet" : "In progress"; }
+      else                             { statusText = goal.progress === 0 ? "Not started" : "In progress"; }
       state = goal.progress === 0 ? "ready" : "in_progress";
       break;
     }
@@ -239,12 +239,12 @@ export function challengeToActiveJourney(c: Challenge, ctx: ChallengeAdapterCtx)
     const dv = ctx.devotional;
     if (dv.bothComplete) {
       state = "completed_today";
-      statusText = ctx.hasPartner ? "You completed today's devotional together." : "Today's devotional complete.";
+      statusText = "Complete";
     } else if (dv.myComplete && ctx.hasPartner) {
       state = "waiting_on_partner"; waitingOnPartner = true;
-      statusText = `Waiting on ${ctx.partnerName}`;
+      statusText = "Waiting";
     } else {
-      statusText = shared > 0 ? "Continue today's reading." : "Start today's reading.";
+      statusText = shared > 0 ? "Continue" : "5 min read";
       dueToday = true;
     }
   } else if (growActivity === "gratitude") {
@@ -252,33 +252,33 @@ export function challengeToActiveJourney(c: Challenge, ctx: ChallengeAdapterCtx)
     const mine   = isP1 ? entry?.p1 : entry?.p2;
     const theirs = isP1 ? entry?.p2 : entry?.p1;
     if (mine && (theirs || !ctx.hasPartner)) {
-      state = "completed_today"; statusText = "Completed Today";
+      state = "completed_today"; statusText = "Complete";
     } else if (mine && !theirs) {
-      state = "waiting_on_partner"; waitingOnPartner = true; statusText = `Waiting on ${ctx.partnerName}`;
+      state = "waiting_on_partner"; waitingOnPartner = true; statusText = "Waiting";
     } else if (!mine && theirs && ctx.hasPartner) {
       // Partner submitted first — surface a partner-specific action state so B's
       // Home card updates the moment the shared challenge doc syncs. Stays
       // dueToday so it sorts to the front. Never reveals the entry text.
-      statusText = `${ctx.partnerName} added today's gratitude. Your turn.`;
+      statusText = "Your turn";
       dueToday = true;
     } else {
-      statusText = "Add today's gratitude.";
+      statusText = "Ready";
       dueToday = true;
     }
   } else if (growActivity === "home") {
     const items = c.checklist ?? [];
     const done  = items.filter(it => it.done).length;
-    statusText  = `${done} of ${items.length} tasks done`;
+    statusText  = `${done}/${items.length} tasks`;
     state = done === 0 ? "ready" : "in_progress";
   } else if (growActivity === "save") {
     statusText = `$${shared} / $${total}`;
   } else if (growActivity === "book") {
     // Marriage Journey — same short action prompt as Devotional, no raw
     // day-count in the card copy (still tracked via `shared` for sorting).
-    statusText = shared > 0 ? "Continue today's lesson." : "Start today's lesson.";
+    statusText = shared > 0 ? "Continue" : "Ready";
   } else {
     const unit = GENERIC_UNIT_LABEL[growActivity] ?? "sessions";
-    statusText = `${shared} of ${total} ${unit}`;
+    statusText = `${shared}/${total} ${unit}`;
   }
 
   if (c.paused) state = "paused";
@@ -355,18 +355,18 @@ export function fitnessToActiveJourney(f: FitnessAdapterInput): ActiveJourney | 
   let waitingOnPartner = false;
 
   if (isRestDay) {
-    statusText = `Week ${weekNumber} · Rest day`;
+    statusText = "Rest day";
   } else if (f.bothDoneToday) {
     state = "completed_today";
-    statusText = f.hasPartner ? "Both completed today" : "Completed Today";
+    statusText = "Complete";
   } else if (myDoneToday && f.hasPartner && !f.partnerTodayDone) {
     state = "waiting_on_partner"; waitingOnPartner = true;
-    statusText = "Waiting for your partner…";
+    statusText = "Waiting";
   } else if (myDoneToday) {
-    state = "completed_today"; statusText = "Completed Today";
+    state = "completed_today"; statusText = "Complete";
   } else {
     state = "ready"; dueToday = true;
-    statusText = `Week ${weekNumber} · Day ${dayInWeek} of 7`;
+    statusText = `Day ${dayInWeek} of 7`;
   }
 
   if (f.paused) state = "paused";

@@ -1,5 +1,5 @@
 import React, { useMemo, useRef } from "react";
-import { View, Text, ScrollView, Pressable, StyleSheet, Animated, Modal } from "react-native";
+import { View, Text, ScrollView, Pressable, StyleSheet, Animated, Modal, Easing } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -9,6 +9,7 @@ import {
   CONVERSATION_CATEGORIES, ConversationCategoryId, getQuestionBank,
 } from "../lib/deepConversationsContent";
 import { getConversationCategoryTheme, ConversationCategoryTheme } from "../constants/conversationCategories";
+import { FadeInView } from "../components/FadeInView";
 
 const INTIMACY_GATE_KEY = "usplus_deep_conv_intimacy_ack_v1";
 
@@ -42,17 +43,18 @@ export default function DeepConversationsScreen() {
   return (
     <View style={[S.root, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 40 }} showsVerticalScrollIndicator={false}>
-        <View style={S.header}>
-          <Pressable onPress={() => router.back()} hitSlop={16} style={S.backBtn}>
+        <View style={S.nav}>
+          <Pressable onPress={() => router.back()} hitSlop={16} style={S.backBtn} accessibilityRole="button" accessibilityLabel="Go back">
             <Ionicons name="chevron-back" size={24} color={colors.foreground} />
           </Pressable>
-          <Text style={S.headerTitle}>Deep Conversations</Text>
-          <View style={{ width: 40 }} />
         </View>
 
-        <Text style={S.subtitle}>
-          Set the phones down. Pick a category and take turns talking — no typing, no chat, just you two.
-        </Text>
+        <FadeInView style={S.hero}>
+          <Text style={S.title} accessibilityRole="header">Conversation Starters</Text>
+          <Text style={S.subtitle}>
+            Put the phones down, choose a category, and enjoy meaningful conversations together.
+          </Text>
+        </FadeInView>
 
         <View style={S.grid}>
           {CONVERSATION_CATEGORIES.map((cat, i) => {
@@ -131,7 +133,8 @@ function CategoryCard({
 
   React.useEffect(() => {
     Animated.timing(enter, {
-      toValue: 1, duration: 280, delay: Math.min(index, 8) * 35, useNativeDriver: true,
+      toValue: 1, duration: 340, delay: Math.min(index, 8) * 45,
+      easing: Easing.out(Easing.cubic), useNativeDriver: true,
     }).start();
   }, []);
 
@@ -149,11 +152,15 @@ function CategoryCard({
       S.cardWrap,
       {
         opacity: enter,
-        transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }],
+        transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }],
       },
     ]}>
       <Animated.View style={[S.cardShadow, { transform: [{ scale: scaleAnim }] }]}>
-        <Pressable onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} style={S.card}>
+        <Pressable
+          onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} style={S.card}
+          accessibilityRole="button"
+          accessibilityLabel={`${label}. ${description}. ${count} questions.${ageGate ? " For couples 18 and older." : ""}`}
+        >
           <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.backgroundTint, borderRadius: 24 }]} />
 
           <View style={[S.cardIconTile, { backgroundColor: theme.iconTileTint }]}>
@@ -180,12 +187,15 @@ function CategoryCard({
 
 const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   root: { flex: 1 },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12 },
+  // Nav row holds only the back affordance; the title becomes a large,
+  // left-aligned hero below it for clearer hierarchy and scannability.
+  nav: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12 },
   backBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
-  headerTitle: { fontSize: 17, fontWeight: "800", color: c.foreground },
-  subtitle: { fontSize: 13, color: c.mutedForeground, textAlign: "center", lineHeight: 19, paddingHorizontal: 32, marginTop: 10, marginBottom: 20 },
+  hero: { paddingHorizontal: 24, marginTop: 4, marginBottom: 24 },
+  title: { fontSize: 30, fontWeight: "900", color: c.foreground, letterSpacing: -0.6, lineHeight: 35 },
+  subtitle: { fontSize: 15, color: c.mutedForeground, lineHeight: 22, marginTop: 9 },
 
-  grid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 16, gap: 12 },
+  grid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 16, gap: 13 },
   cardWrap: { width: "47%" },
   // Shadow lives on this outer wrapper (shadows and overflow:hidden don't mix
   // in RN) — no border, soft shadow only, per the "clean/no clutter" spec.
@@ -197,14 +207,14 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   // the category's own soft tint (painted as an absolute-fill layer inside),
   // not a plain white card.
   card: {
-    backgroundColor: c.card, borderRadius: 24, padding: 16, gap: 8,
-    overflow: "hidden", minHeight: 152,
+    backgroundColor: c.card, borderRadius: 24, padding: 17, gap: 9,
+    overflow: "hidden", minHeight: 156,
   },
-  cardIconTile: { width: 40, height: 40, borderRadius: 13, alignItems: "center", justifyContent: "center" },
-  cardTitle: { fontSize: 15, fontWeight: "800", color: c.foreground, marginTop: 2 },
-  cardDesc: { fontSize: 12, color: c.mutedForeground, lineHeight: 16.5, flex: 1 },
+  cardIconTile: { width: 42, height: 42, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  cardTitle: { fontSize: 16, fontWeight: "800", color: c.foreground, marginTop: 2, letterSpacing: -0.2 },
+  cardDesc: { fontSize: 12.5, color: c.mutedForeground, lineHeight: 17.5, flex: 1 },
   cardFooter: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 2 },
-  cardCount: { fontSize: 11, fontWeight: "700", color: c.mutedForeground },
+  cardCount: { fontSize: 11.5, fontWeight: "700", color: c.mutedForeground },
   agePill: { position: "absolute", top: 14, right: 14, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 3, backgroundColor: c.mutedForeground + "18" },
   agePillText: { fontSize: 10, fontWeight: "800", color: c.mutedForeground },
 
