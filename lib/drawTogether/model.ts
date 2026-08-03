@@ -16,8 +16,8 @@ import type { SGStroke } from "../sketchGuess"; // reuse the shared stroke primi
 // Cooperative — no scoring, no winner. (SGStroke reused only as a drawing shape.)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const DT_TOTAL_ROUNDS = 2;      // two separate drawings
-export const DT_TURNS_PER_ROUND = 2;   // a starter + a finisher
+export const DT_TOTAL_ROUNDS = 1;      // ONE shared drawing (one prompt, one canvas)
+export const DT_TURNS_PER_ROUND = 4;   // four turns on the SAME canvas: P1, P2, P1, P2
 export const DT_TOTAL_TURNS = DT_TOTAL_ROUNDS * DT_TURNS_PER_ROUND; // 4 — two per player
 export const DT_TURN_SECONDS = 15;     // fast "pass the pencil" turns
 export const DT_HANDOFF_SECONDS = 2;   // brief, smooth "Partner's Turn" transition (≤2s)
@@ -37,7 +37,8 @@ export const DRAW_REACTIONS: { id: DrawReactionId; emoji: string; label: string 
 
 export type DrawTogetherState = {
   hostId:       string;                 // creator — the only one who picks category/topic
-  category:     string | null;         // chosen category name (saved with the artwork)
+  category:     string | null;         // chosen category NAME (saved with the artwork)
+  categoryId:   string | null;         // chosen category id — the prompt is drawn from it AFTER both ready
   modifier:     string | null;
   status:       DrawTogetherStatus;
   totalRounds:  number;                 // 2
@@ -59,7 +60,7 @@ export function createInitialState(
   playerIds: string[], modifier: string | null, nowIso: string, hostId: string = playerIds[0],
 ): DrawTogetherState {
   return {
-    hostId, category: null, modifier, status: "category_select",
+    hostId, category: null, categoryId: null, modifier, status: "category_select",
     totalRounds: DT_TOTAL_ROUNDS, currentRound: 0, turnInRound: 0,
     activePlayerId: playerIds[0], playerIds, readyBy: [], turnStartedAt: null,
     rounds: [], liveStroke: null, startedAt: nowIso, reactions: {}, favorites: [],
@@ -74,17 +75,20 @@ export function starterForRound(playerIds: string[], round: number): string {
 }
 export function activeForTurn(playerIds: string[], round: number, turnInRound: number): string {
   const starter = starterForRound(playerIds, round);
-  if (turnInRound <= 1) return starter;
-  return playerIds.find(p => p !== starter) ?? starter;   // finisher = the other player
+  const other = playerIds.find(p => p !== starter) ?? starter;
+  // Alternate on the ONE shared canvas: turn 1→starter, 2→other, 3→starter, 4→other.
+  return turnInRound % 2 === 1 ? starter : other;
 }
 
-// Host-only: lock in the chosen category + the two rounds' prompts and advance to
-// the ready gate. Pure — the service wraps this in a host-verified transaction so
-// only ONE write ever sets it (partners can never pick conflicting prompts).
-export function chooseTopicState(s: DrawTogetherState, category: string, rounds: DrawRound[]): DrawTogetherState | null {
+// Host-only: lock in the chosen CATEGORY (name + id) and advance straight to the
+// ready gate. NO prompt is chosen here — the app auto-picks ONE shared prompt from
+// this category once BOTH players are ready (see the service's setDrawReady), so
+// there's no manual topic browsing. Pure; the service wraps it in a host-verified
+// transaction so only the host can set it.
+export function chooseCategoryState(s: DrawTogetherState, category: string, categoryId: string): DrawTogetherState | null {
   if (s.status !== "category_select") return null;
-  if (!category || rounds.length < DT_TOTAL_ROUNDS || rounds.some(r => !r.prompt)) return null;
-  return { ...s, category, rounds: rounds.map(r => ({ prompt: r.prompt, strokes: [] })), status: "intro" };
+  if (!category || !categoryId) return null;
+  return { ...s, category, categoryId, rounds: [], status: "intro" };
 }
 
 // Two-player ready gate: mark a player ready. Once BOTH are ready the game moves
@@ -160,9 +164,11 @@ export type DrawTogetherView = {
   state:          DrawTogetherViewState;
   roundNumber:    number;
   totalRounds:    number;
-  turnInRound:    number;          // 1 starter, 2 finisher
-  isStarter:      boolean;         // is the CURRENT turn the round's first (fresh canvas)?
-  prompt:         string;          // the current drawing's prompt
+  turnInRound:    number;          // 1..4 — which turn on the shared canvas
+  totalTurns:     number;          // 4
+  isStarter:      boolean;         // turn 1 — the fresh, empty canvas
+  isLastTurn:     boolean;         // turn 4 — the final pass that completes the drawing
+  prompt:         string;          // the ONE shared prompt
   currentStrokes: SGStroke[];      // the current drawing so far
   category:       string | null;
   modifier:       string | null;
@@ -181,7 +187,9 @@ export function deriveView(s: DrawTogetherState | null | undefined, code: string
     roundNumber: s?.currentRound ?? 0,
     totalRounds: s?.totalRounds ?? DT_TOTAL_ROUNDS,
     turnInRound: s?.turnInRound ?? 0,
+    totalTurns: DT_TURNS_PER_ROUND,
     isStarter: (s?.turnInRound ?? 0) <= 1,
+    isLastTurn: (s?.turnInRound ?? 0) >= DT_TURNS_PER_ROUND,
     prompt: curRound?.prompt ?? "",
     currentStrokes: curRound?.strokes ?? [],
     category: s?.category ?? null,

@@ -216,6 +216,26 @@ service cloud.firestore {
       }
     }
 
+    // ── gameSessionPointers/{coupleId:gameType} — one active session per couple
+    // per game type (race-safe find-or-create). Membership is derived from the
+    // DOCUMENT ID (coupleId:gameType), not resource.data — the find-or-create
+    // transaction reads this doc BEFORE it exists (resource == null), and a rule
+    // that dereferenced resource.data.coupleId would error on that read and deny
+    // it, breaking the whole transaction. The id is always present, so id-based
+    // membership works for the not-yet-created case too. Create/update also pin
+    // the stored coupleId to the id so it can't be spoofed.
+    match /gameSessionPointers/{id} {
+      function pointerCoupleId() { return id.split(':')[0]; }
+      allow read: if signedIn()
+        && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
+        && myCode() in pointerCoupleId().split('_');
+      allow create, update: if signedIn()
+        && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
+        && myCode() in pointerCoupleId().split('_')
+        && request.resource.data.coupleId == pointerCoupleId();
+      allow delete: if false;
+    }
+
     // ── sketchGuessMatches/{id} — Sketch & Guess (its OWN collection, separate
     // from gameSessions). Same membership model: only a participant (by invite
     // code, via the reverse index) may read/create/update; never deleted here.

@@ -20,8 +20,9 @@ import {
 } from "../constants/partnerQuizQuestions";
 import {
   PARTNER_QUIZ_COLLECTION, PQ_TOTAL_QUESTIONS,
-  createPartnerQuizMatch, findActivePartnerQuizMatch, usePartnerQuizMatch,
-  submitPartnerAnswer, bothAnswered, advancePartnerQuiz, rematchPartnerQuiz,
+  findOrCreatePartnerQuizMatch, listenActivePartnerQuizMatch, usePartnerQuizMatch,
+  submitPartnerAnswer, bothAnswered, advancePartnerQuiz,
+  pqEndView, isPartnerQuizOver, requestPlayAgainPartnerQuiz,
   subjectForRound, guesserForRound, outcomeForRound, computeResults,
 } from "../lib/partnerQuiz";
 import { useMatchPresence, isPresent } from "../lib/matchPresence";
@@ -54,20 +55,20 @@ export default function PartnerQuizScreen() {
   const [matchId, setMatchId] = useState<string | null>(params.matchId ?? null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const resolving = useRef(false);
+  // LOCAL (per-device) gate into the results screen — never written to Firestore,
+  // so one player tapping "See Results" never moves the other into results.
+  const [viewedResults, setViewedResults] = useState(false);
 
   const { match } = usePartnerQuizMatch(matchId);
   useMatchPresence(PARTNER_QUIZ_COLLECTION, matchId, myCode);
 
-  // On open with no explicit match, join the couple's active game if one exists
-  // (so the second partner drops into the SAME game). Otherwise stay on the
-  // intro until "Start Game" creates one.
+  // On the intro (no explicit match), LIVE-subscribe to the couple's active game
+  // so the SECOND partner auto-joins the SAME match the instant the first creates
+  // it — no tap, no duplicate. Unsubscribes as soon as we're in a match.
   useEffect(() => {
-    if (matchId || !coupleId || resolving.current) return;
-    resolving.current = true;
-    findActivePartnerQuizMatch(coupleId)
-      .then(m => { if (m) setMatchId(m.id); })
-      .finally(() => { resolving.current = false; });
+    if (matchId || !coupleId) return;
+    const unsub = listenActivePartnerQuizMatch(coupleId, m => { if (m) setMatchId(m.id); });
+    return () => unsub();
   }, [matchId, coupleId]);
 
   const startGame = async () => {
@@ -75,8 +76,9 @@ export default function PartnerQuizScreen() {
     if (!coupleId || !myCode || !partnerCode) { setError("You need to be paired with your partner to play."); return; }
     setStarting(true); setError(null); haptic("light");
     try {
-      const existing = await findActivePartnerQuizMatch(coupleId);
-      const id = existing?.id ?? await createPartnerQuizMatch(coupleId, [myCode, partnerCode], myCode);
+      // Race-safe: first tap creates the ONE shared match; a simultaneous second
+      // tap JOINS it (serialized on the couple's shared pointer) — never a duplicate.
+      const id = await findOrCreatePartnerQuizMatch(coupleId, [myCode, partnerCode], myCode);
       setMatchId(id);
     } catch {
       setError("Couldn't start the game. Please try again.");
@@ -94,9 +96,22 @@ export default function PartnerQuizScreen() {
   const myAnswered = !!(match && myCode && match.answers?.[round]?.[myCode] != null);
   const both = match ? bothAnswered(match, round) : false;
 
-  const phase: "intro" | "question" | "waiting" | "reveal" | "results" =
+  // Game over is derived from the SHARED answer data (both answered the final
+  // round) — NOT a shared "completed" status flag — so reaching the end never
+  // writes a phase that would navigate both devices.
+  const gameOver = !!(match && isPartnerQuizOver(match));
+  // Advancing INTO results is LOCAL per player (viewedResults is device-only):
+  // one player pressing "See Results" / "Play Again" never moves the other.
+  const inPlayAgain = !!(match && myCode && (match.playAgainBy ?? []).includes(myCode));
+  const endView = gameOver ? pqEndView({ viewedResults, inPlayAgain }) : null;
+
+  // Reset the local gate whenever we're NOT at the end (fresh game after a
+  // Play Again), so the next end-screen starts on the final reveal again.
+  useEffect(() => { if (!gameOver) setViewedResults(false); }, [gameOver]);
+
+  const phase: "intro" | "question" | "waiting" | "reveal" | "results" | "waiting_play_again" =
     !match ? "intro"
-    : match.status === "completed" ? "results"
+    : gameOver ? (endView === "reveal" ? "reveal" : (endView as "results" | "waiting_play_again"))
     : both ? "reveal"
     : myAnswered ? "waiting"
     : "question";
@@ -109,7 +124,7 @@ export default function PartnerQuizScreen() {
       <View style={[S.nav, { paddingTop: insets.top + 8 }]}>
         <View style={S.navBrand}>
           <Ionicons name="heart" size={18} color={ACCENT} />
-          {phase !== "intro" && phase !== "results" && (
+          {(phase === "question" || phase === "waiting" || phase === "reveal") && (
             <Text style={[S.navTitle, { color: colors.mutedForeground }]}>Question {round + 1} of {match?.questionIds.length ?? PQ_TOTAL_QUESTIONS}</Text>
           )}
         </View>
@@ -132,7 +147,7 @@ export default function PartnerQuizScreen() {
         <Intro colors={colors} darkMode={darkMode} S={S} starting={starting} error={error} onStart={startGame} insetsBottom={insets.bottom} />
       )}
 
-      {phase !== "intro" && !q && match?.status !== "completed" && (
+      {phase !== "intro" && !q && !gameOver && (
         <View style={S.center}><ActivityIndicator color={ACCENT} /></View>
       )}
 
@@ -155,7 +170,13 @@ export default function PartnerQuizScreen() {
           match={match} round={round} question={q}
           myCode={myCode} myName={myName} partnerName={partnerName}
           insetsBottom={insets.bottom}
-          onNext={() => { haptic("light"); advancePartnerQuiz(match.id, round); }}
+          onNext={() => {
+            haptic("light");
+            // FINAL round → "See Results" is a LOCAL move (this device only, no
+            // shared write). Earlier rounds → shared advance to the next question.
+            if (round >= match.questionIds.length - 1) setViewedResults(true);
+            else advancePartnerQuiz(match.id, round);
+          }}
         />
       )}
 
@@ -163,9 +184,27 @@ export default function PartnerQuizScreen() {
         <Results
           colors={colors} darkMode={darkMode} S={S}
           match={match} insetsBottom={insets.bottom}
-          onPlayAgain={() => { haptic("light"); rematchPartnerQuiz(match.id); }}
+          onPlayAgain={() => { if (myCode) { haptic("light"); requestPlayAgainPartnerQuiz(match.id, myCode); } }}
           onReturn={exit}
         />
+      )}
+
+      {/* Play Again is a SHARED handshake: this player has opted in and is waiting
+          for the partner. When both opt in, the match resets and both re-enter. */}
+      {phase === "waiting_play_again" && match && (
+        <View style={[S.center, { paddingBottom: insets.bottom + 24 }]}>
+          <View style={[S.waitGlow, { backgroundColor: ACCENT + "1A" }]}>
+            <Ionicons name="refresh" size={28} color={ACCENT} />
+          </View>
+          <Text style={[S.waitTitle, { color: colors.foreground }]}>Ready for another round</Text>
+          <View style={S.waitRow}>
+            <ActivityIndicator color={ACCENT} />
+            <Text style={[S.waitHint, { color: colors.mutedForeground }]}>Waiting for {partnerName}…</Text>
+          </View>
+          <Pressable onPress={exit} hitSlop={8} style={{ marginTop: 22, paddingVertical: 10, paddingHorizontal: 20 }} accessibilityRole="button" accessibilityLabel="Back to games">
+            <Text style={{ fontSize: 15, fontWeight: "800", color: colors.mutedForeground }}>Back to Games</Text>
+          </Pressable>
+        </View>
       )}
     </View>
   );

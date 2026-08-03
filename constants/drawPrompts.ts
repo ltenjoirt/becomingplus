@@ -132,6 +132,13 @@ export function getDrawTopics(categoryId: string): string[] {
   return DRAW_CATEGORIES.flatMap(c => c.topics);
 }
 
+// One random topic from a category (Random → across all). Used once, after both
+// players are ready, to auto-pick the ONE shared prompt for the drawing.
+export function pickDrawTopic(categoryId: string, rand: () => number = Math.random): string {
+  const topics = getDrawTopics(categoryId);
+  return topics.length ? topics[Math.floor(rand() * topics.length)] : "";
+}
+
 // A shuffled sample of `count` topics from a category (Random → across all).
 export function sampleDrawTopics(categoryId: string, count = 12, rand: () => number = Math.random): string[] {
   const pool = [...getDrawTopics(categoryId)];

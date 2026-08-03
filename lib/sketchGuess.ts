@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 import { doc, setDoc, onSnapshot, collection } from "./trackedListeners";
 import { getDocs, query, where, runTransaction, updateDoc, arrayUnion } from "firebase/firestore";
 import { db } from "./firebase";
+import { POINTER_COLLECTION, pointerDocId } from "./gameSession/pairing";
+
+// Shared multiplayer standard: this game joins the couple's single active-session
+// pointer (gameSessionPointers/{coupleId}:sketch_guess) so create-or-join is
+// race-safe — see findOrCreateSketchGuessMatch below.
+const SG_GAME_TYPE = "sketch_guess";
 
 // Dev-only turn tracing: round, current drawer, previous drawer, status, and the
 // exact reason a turn transition happened. Stripped from release builds.
@@ -334,6 +340,60 @@ export async function findResumableSketchGuessMatch(coupleId: string): Promise<S
   const { resume, staleIds } = triageSketchMatches(all);
   await Promise.all(staleIds.map(id => deleteSketchGuessMatch(id).catch(() => {})));
   return resume;
+}
+
+// Live listener → the couple's current joinable match (or null). Lets the SECOND
+// partner auto-join the SAME match the moment the first creates it — no tap.
+export function listenActiveSketchGuessMatch(coupleId: string, cb: (m: SketchGuessMatch | null) => void): () => void {
+  return onSnapshot(
+    query(collection(db, SKETCH_GUESS_COLLECTION), where("coupleId", "==", coupleId)),
+    (snap: any) => {
+      const all = snap.docs.map((d: any) => d.data() as SketchGuessMatch);
+      cb(triageSketchMatches(all).reuse);
+    },
+    () => cb(null),
+  );
+}
+
+// Race-safe create-or-join keyed by the couple's shared pointer: whoever taps
+// Start first creates the ONE match; a simultaneous second tap JOINS it (the two
+// transactions serialize on the pointer doc). No duplicate matches. Falls back to
+// the legacy find-then-create only if the transaction fails, so play is never
+// blocked.
+export async function findOrCreateSketchGuessMatch(
+  coupleId: string, participants: string[], createdBy: string,
+): Promise<string> {
+  const pointerRef = doc(db, POINTER_COLLECTION, pointerDocId(coupleId, SG_GAME_TYPE));
+  try {
+    return await runTransaction(db, async tx => {
+      const pSnap = await tx.get(pointerRef);
+      const activeId = pSnap.exists() ? (pSnap.data() as any).activeSessionId ?? null : null;
+      if (activeId) {
+        const mSnap = await tx.get(matchRef(activeId));
+        const m = mSnap.exists() ? (mSnap.data() as any) : null;
+        // Join only a still-playable match (valid, not expired, not completed).
+        if (m && isValidSketchMatch(m) && !isExpiredSketchMatch(m) && m.status !== "completed") {
+          return activeId as string;
+        }
+      }
+      const id = `sg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const now = new Date().toISOString();
+      const first = participants[Math.random() < 0.5 ? 0 : 1] ?? participants[0] ?? createdBy;
+      const match: SketchGuessMatch = {
+        id, coupleId, participants, createdBy, hostUserId: createdBy,
+        status: "category_select", totalRounds: SG_TOTAL_ROUNDS, round: 0, firstArtist: first, artistCode: first, presence: {}, ready: {},
+        categories: [], categoriesLocked: false,
+        promptChoices: [], prompt: null, category: null, strokes: [], liveStroke: null, guesses: [],
+        roundStartedAt: null, finalGuessStartedAt: null, solvedAt: null, scoreTotal: 0, results: [], createdAt: now, updatedAt: now,
+      };
+      tx.set(matchRef(id), match);
+      tx.set(pointerRef, { coupleId, gameType: SG_GAME_TYPE, activeSessionId: id, updatedAt: now });
+      return id;
+    });
+  } catch {
+    const existing = await findActiveSketchGuessMatch(coupleId);
+    return existing?.id ?? createSketchGuessMatch(coupleId, participants, createdBy);
+  }
 }
 
 // Commit the current round's strokes (on stroke release / undo / clear). Also

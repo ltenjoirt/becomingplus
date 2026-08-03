@@ -59,7 +59,6 @@ export const PLAY_GAMES: Game[] = [
   // ── Conversation ──
   g("rank-it",            "Rank It",              "Drag five things into your order — then see how your rankings compare.", "Conversation", "list-outline", "New", "5 min", "Easy"),
   g("finish-sentence",    "Finish the Sentence",  "Complete each other's thoughts and compare.",       "Conversation", "chatbubble-ellipses-outline","5 min",  "5 min",  "Easy"),
-  g("twenty-questions",   "20 Questions",         "Guess what they're thinking in twenty or less.",    "Conversation", "help-circle-outline",       "Popular", "10 min", "Medium"),
   g("know-your-partner",  "How Well Do You Know Your Partner?", "Guess what your partner will choose before they answer.", "Conversation", "heart-half-outline", "New", "5 min", "Easy"),
 
   // ── Competition ──

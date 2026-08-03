@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../context/ThemeContext";
@@ -15,6 +15,7 @@ import { CaptionThisGameScreen } from "../components/CaptionThisGameScreen";
 import { DrawTogetherGame } from "../components/drawTogether/DrawTogetherGame";
 import { PhotoPromptGameScreen } from "../components/PhotoPromptGameScreen";
 import { GameLoading } from "../components/play/GameLoading";
+import { replacementTarget, isReplaced } from "../lib/gameSession/restartNav";
 import { useGamePresence } from "../lib/gamePresence";
 import { TicTacToeGameScreen } from "../components/TicTacToeGameScreen";
 import { ConnectFourGameScreen } from "../components/ConnectFourGameScreen";
@@ -47,14 +48,21 @@ export default function PlayGameSessionScreen() {
   // this exact session so the server-side notification framework skips them.
   useGamePresence(session?.gameType ?? "", sessionId ?? null);
 
-  // Start Over: when THIS session gets discarded for a replacement (by either
-  // partner's in-game "Start Over"), move straight into the fresh session — for
-  // BOTH the initiator and the partner — so neither is ever left in the old game.
-  React.useEffect(() => {
-    if (session?.abandoned && session.replacedBy && session.replacedBy !== sessionId) {
-      router.replace({ pathname: "/play-game-session", params: { sessionId: session.replacedBy } } as any);
-    }
-  }, [session?.abandoned, session?.replacedBy, sessionId]);
+  // Start Over: when THIS session is discarded for a replacement (by EITHER
+  // partner), move straight into the fresh session — for BOTH the initiator and
+  // the partner. This is the ONE navigation authority (the restart handler no
+  // longer navigates), and it's guarded so it fires exactly once per session:
+  // that removes the double-navigation that trapped the initiator on a dead
+  // "partner started a new game" screen.
+  const hoppedFromRef = React.useRef<string | null>(null);
+  const goToReplacement = React.useCallback(() => {
+    const target = replacementTarget(session, sessionId ?? null, hoppedFromRef.current);
+    if (!target) return;
+    hoppedFromRef.current = sessionId ?? null;   // never hop away from this session twice
+    router.replace({ pathname: "/play-game-session", params: { sessionId: target } } as any);
+  }, [session?.abandoned, session?.replacedBy, sessionId, router]);
+
+  React.useEffect(() => { goToReplacement(); }, [goToReplacement]);
 
   const handleClose = () => router.back();
 
@@ -92,20 +100,27 @@ export default function PlayGameSessionScreen() {
   // Delete (no replacement → the game was removed). Either way, don't leave the
   // other player stuck inside a terminal session.
   if (session.abandoned) {
-    const replaced = !!session.replacedBy;
+    const replaced = isReplaced(session);
+    // Replacement exists (Start Over) → the guarded effect above is already
+    // navigating BOTH partners into the fresh session; show a neutral "starting"
+    // state (never "your partner started" — the initiator must not be treated as
+    // the non-initiating partner) with a manual Join as a reliable fallback if
+    // the auto-hop is slow. No replacement (Delete) → just offer Back to Games.
     return (
       <View style={[S.root, { backgroundColor: colors.background, alignItems: "center", justifyContent: "center", padding: 28, gap: 14 }]}>
-        <Ionicons name={replaced ? "sparkles" : "checkmark-done-outline"} size={44} color={colors.primary ?? "#EC4899"} />
+        {replaced
+          ? <ActivityIndicator size="large" color={colors.primary ?? "#EC4899"} />
+          : <Ionicons name="checkmark-done-outline" size={44} color={colors.primary ?? "#EC4899"} />}
         <Text style={{ fontSize: 18, fontWeight: "900", color: colors.foreground, textAlign: "center" }}>
-          {replaced ? "Your partner started a new game." : "This game was ended."}
+          {replaced ? "Starting a fresh game…" : "This game was ended."}
         </Text>
         <Text style={{ fontSize: 14, fontWeight: "500", color: colors.mutedForeground, textAlign: "center", lineHeight: 20 }}>
           {replaced
-            ? `This ${session.title} game has ended. Jump into the fresh one together.`
+            ? `Your new ${session.title} game is ready — dropping you both in now.`
             : `This ${session.title} game was removed. Head back to Play Together to start another.`}
         </Text>
         {replaced ? (
-          <Pressable onPress={() => router.replace({ pathname: "/play-game-session", params: { sessionId: session.replacedBy } } as any)} accessibilityRole="button" accessibilityLabel="Join the new game" style={{ marginTop: 6 }}>
+          <Pressable onPress={goToReplacement} accessibilityRole="button" accessibilityLabel="Join the new game" style={{ marginTop: 6 }}>
             <View style={{ paddingVertical: 13, paddingHorizontal: 28, borderRadius: 16, backgroundColor: colors.primary ?? "#EC4899" }}>
               <Text style={{ fontSize: 15, fontWeight: "800", color: "#fff" }}>Join New Game</Text>
             </View>

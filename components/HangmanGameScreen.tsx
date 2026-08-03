@@ -11,7 +11,7 @@ import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { GameSession, useGameSessionActions } from "../context/GameSessionContext";
 import { buildSessionQuestionIds, PLAY_GAME_META } from "../lib/playTogetherGames";
 import { useTurnGameFlow } from "./useTurnGameFlow";
-import { hangman, HANGMAN_MAX_WRONG } from "../lib/games/hangman";
+import { hangman, HANGMAN_MAX_WRONG, HANGMAN_CATEGORIES, hangmanBoardForCategory, HangmanCategoryKey } from "../lib/games/hangman";
 import { WordGameState, maskedWord, wrongCount, wrongGuesses, isCorrectGuess } from "../lib/wordGame";
 
 // ── Hangman (Phase 5D) — reuses the Word Game + Turn-Based engines ────────────
@@ -82,11 +82,24 @@ function Content(props: Props & { session: GameSession; colors: FullThemeColors;
   const { session, myCode, myName, partnerName, onClose, colors, insets, S } = props;
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const { startSession } = useGameSessionActions();
+  const { startSession, findOrStartSession } = useGameSessionActions();
 
+  // Deferred board init: the word is only drawn AFTER the starter picks a category.
   const flow = useTurnGameFlow<WordGameState, { letter: string }>({
     session, myCode, myName, partnerName, def: hangman, onGameCompleted: props.onGameCompleted,
+    autoInit: false,
   });
+
+  const isChooser = session.createdBy === myCode;   // only the starter picks the category
+  const [choosing, setChoosing] = useState(false);
+  const chooseCategory = async (key: HangmanCategoryKey) => {
+    if (choosing) return;
+    setChoosing(true);
+    // initBoard is race-safe (engine writes the board only if none exists), so
+    // both partners end up on the ONE shared word from the chosen category.
+    await flow.initBoard(hangmanBoardForCategory(key));
+    setChoosing(false);
+  };
 
   const [submitting, setSubmitting] = useState(false);
   const state = flow.board as WordGameState;
@@ -107,9 +120,48 @@ function Content(props: Props & { session: GameSession; colors: FullThemeColors;
   };
 
   const playAgain = async () => {
-    const id = await startSession("hangman", PLAY_GAME_META.hangman.label, "separate", buildSessionQuestionIds("hangman"));
+    // Race-safe shared create/join so both partners land in ONE new session.
+    const id = await findOrStartSession("hangman", PLAY_GAME_META.hangman.label, "separate", buildSessionQuestionIds("hangman"));
     if (id) router.replace({ pathname: "/play-game-session", params: { sessionId: id } } as any);
   };
+
+  // ── Pre-game: the STARTER picks a category; the partner waits (Phase 3) ──
+  // Until the shared board (word) exists, no gameplay is shown. Only the starter
+  // sees the picker, so both partners can't choose different categories.
+  if (!flow.initialized) {
+    return (
+      <View style={[S.root, { backgroundColor: colors.background }]}>
+        <View style={[S.nav, { paddingTop: insets.top + 8 }]}>
+          <Pressable onPress={onClose} hitSlop={16} style={S.navBtn} accessibilityRole="button" accessibilityLabel="Close">
+            <Ionicons name="close" size={24} color={colors.foreground} />
+          </Pressable>
+          <Text style={[S.navTitle, { color: colors.foreground }]}>Hangman</Text>
+          <View style={{ width: 40 }} />
+        </View>
+        {isChooser ? (
+          <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 24 }} showsVerticalScrollIndicator={false}>
+            <Text style={[S.selTitle, { color: colors.foreground }]}>Choose a category</Text>
+            <Text style={[S.selSub, { color: colors.mutedForeground }]}>Pick the theme for your word — {partnerName} is waiting for you.</Text>
+            <View style={{ gap: 10, marginTop: 18 }}>
+              {HANGMAN_CATEGORIES.map(c => (
+                <Pressable key={c.key} onPress={() => chooseCategory(c.key)} disabled={choosing} style={[S.catRow, { backgroundColor: colors.card, borderColor: colors.border + "50" }, choosing && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel={c.label}>
+                  <View style={[S.catIcon, { backgroundColor: ACCENT + "16" }]}><Ionicons name={c.icon as any} size={18} color={ACCENT} /></View>
+                  <Text style={[S.catLabel, { color: colors.foreground }]}>{c.label}</Text>
+                  <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+        ) : (
+          <View style={S.selWait}>
+            <Ionicons name="hourglass-outline" size={40} color={ACCENT} />
+            <Text style={[S.selTitle, { color: colors.foreground, marginTop: 12, textAlign: "center" }]}>Getting the game ready</Text>
+            <Text style={[S.selSub, { color: colors.mutedForeground, textAlign: "center" }]}>{partnerName} is choosing a category…</Text>
+          </View>
+        )}
+      </View>
+    );
+  }
 
   const status =
     flow.phase === "loading" ? "Setting up the word…" :
@@ -209,6 +261,14 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
 
   category: { fontSize: 12.5, fontWeight: "800", letterSpacing: 1 },
   misses: { fontSize: 13, fontWeight: "600" },
+
+  // Category selection / waiting
+  selTitle: { fontSize: 22, fontWeight: "900", letterSpacing: -0.4 },
+  selSub: { fontSize: 14.5, fontWeight: "500", lineHeight: 21, marginTop: 8 },
+  selWait: { flex: 1, alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 32 },
+  catRow: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 16, borderWidth: 1, padding: 14 },
+  catIcon: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  catLabel: { flex: 1, fontSize: 16, fontWeight: "700" },
   statusChip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },
   statusText: { fontSize: 16, fontWeight: "800" },
 

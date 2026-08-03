@@ -9,6 +9,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme, FullThemeColors } from "../../context/ThemeContext";
 import { GameSession, useGameSessionActions } from "../../context/GameSessionContext";
+import { RANK_IT_END_ACTIONS, rankItEndView } from "../../lib/rankIt/endScreen";
 import { useRankIt } from "../../lib/rankIt/useRankIt";
 import { buildRankItInsights } from "../../lib/rankIt/model";
 import { rankItCategoryById } from "../../constants/rankItCategories";
@@ -66,9 +67,27 @@ function RankItContent(props: Props & { session: GameSession }) {
   const router = useRouter();
 
   const { view, busy, submit, advance } = useRankIt(session, session.id, myCode);
-  const { restart, restarting } = useGameRestart(session.id);
-  const { restartConversationGame } = useGameSessionActions();
-  const [restartingGame, setRestartingGame] = useState(false);
+  const { restart, restarting } = useGameRestart(session.id);   // header Start Over (unchanged)
+  const { playAgainSession } = useGameSessionActions();
+  const [again, setAgain] = useState(false);
+  // LOCAL (per-device) gate into the results screen. Never written to Firestore,
+  // so one player tapping "See Results" never moves the other into results.
+  const [viewedResults, setViewedResults] = useState(false);
+
+  // Play Again (results screen): create ONE fresh shared session (race-safe) and
+  // let play-game-session's guarded auto-hop move BOTH partners in. No explicit
+  // navigation here (that would double-navigate the initiator).
+  const playAgain = async () => {
+    if (again) return;
+    setAgain(true);
+    const newId = await playAgainSession(session.id);
+    if (!newId) { setAgain(false); Alert.alert("Couldn't start a new game", "Please try again."); }
+  };
+
+  // Final-round "See Results": record shared completion (advance — unchanged) AND
+  // reveal results LOCALLY for the presser only. The partner is moved to the
+  // See Results GATE (not results) and stays there until they tap it themselves.
+  const seeResults = () => { setViewedResults(true); advance(); };
 
   const category = view.category;
   const [order, setOrder] = useState<string[]>([]);
@@ -77,15 +96,6 @@ function RankItContent(props: Props & { session: GameSession }) {
   useEffect(() => {
     if (view.state === "ranking" && category) setOrder(category.items.map(i => i.id));
   }, [category?.id, view.state]);
-
-  const playAgain = async () => {
-    if (restartingGame) return;
-    if (session.replacedBy) { router.replace({ pathname: "/play-game-session", params: { sessionId: session.replacedBy } } as any); return; }
-    setRestartingGame(true);
-    const newId = await restartConversationGame(session.id);
-    if (newId) router.replace({ pathname: "/play-game-session", params: { sessionId: newId } } as any);
-    else { setRestartingGame(false); Alert.alert("Couldn't start a new game", "Please try again."); }
-  };
 
   const Header = (
     <View style={[S.nav, { paddingTop: insets.top + 8 }]}>
@@ -110,6 +120,30 @@ function RankItContent(props: Props & { session: GameSession }) {
         {loading ? <ActivityIndicator color={colors.onBrand} /> : <Text style={S.primaryTxt}>{label}</Text>}
       </LinearGradient>
     </Pressable>
+  );
+
+  // Synchronized results content (same rankings/winner/scores for both players).
+  const resultsBody = (
+    <View style={S.center}>
+      <Text style={{ fontSize: 56 }}>🎉</Text>
+      <Text style={[S.title, { color: colors.foreground }]}>Great conversation!</Text>
+      <Text style={[S.sub, { color: colors.mutedForeground }]}>You explored {view.totalRounds} categories together.</Text>
+      {RANK_IT_END_ACTIONS.map(a =>
+        a.kind === "play_again"
+          ? <Primary key={a.label} label={a.label} onPress={playAgain} disabled={again} loading={again} />
+          : <Primary key={a.label} label={a.label} onPress={() => router.replace(a.route as any)} />
+      )}
+    </View>
+  );
+
+  // The one unsynchronized screen: each player taps "See Results" on their own.
+  const seeResultsGate = (
+    <View style={S.center}>
+      <Text style={{ fontSize: 56 }}>📊</Text>
+      <Text style={[S.title, { color: colors.foreground }]}>Your results are ready</Text>
+      <Text style={[S.sub, { color: colors.mutedForeground }]}>See how you both ranked it — {partnerName} will see theirs whenever they're ready.</Text>
+      <Primary label="See Results" onPress={() => setViewedResults(true)} />
+    </View>
   );
 
   let body: React.ReactNode;
@@ -155,6 +189,12 @@ function RankItContent(props: Props & { session: GameSession }) {
       const theirs = view.partnerOrder ?? [];
       const insights = buildRankItInsights(mine, theirs, cat, myName, partnerName);
       const isFinal = view.roundNumber >= view.totalRounds;
+      // On the FINAL round, "See Results" is a local transition — if this device
+      // already tapped it, show the (synchronized) results now, optimistically,
+      // without waiting for the shared completion write to round-trip.
+      if (rankItEndView({ completed: false, isFinalReveal: isFinal, viewedResults }) === "results") {
+        body = resultsBody; break;
+      }
       body = (
         <ScrollView contentContainerStyle={[S.scroll, { paddingBottom: insets.bottom + 28 }]} showsVerticalScrollIndicator={false}>
           {RoundBadge}
@@ -170,27 +210,20 @@ function RankItContent(props: Props & { session: GameSession }) {
           <InsightBlock label="Biggest difference" icon="swap-vertical-outline" lines={insights.differences} empty="You were pretty aligned!" colors={colors} S={S} />
           <InsightBlock label="Worth talking about" icon="chatbubbles-outline" lines={insights.observations} empty="" colors={colors} S={S} />
 
-          <Primary label={isFinal ? "See Results" : "Next Round"} onPress={advance} disabled={busy} loading={busy} />
+          {/* Final round → local "See Results"; earlier rounds → shared "Next Round". */}
+          <Primary label={isFinal ? "See Results" : "Next Round"} onPress={isFinal ? seeResults : advance} disabled={busy} loading={busy} />
         </ScrollView>
       );
       break;
     }
 
     case "completed":
-      body = (
-        <View style={S.center}>
-          <Text style={{ fontSize: 56 }}>🎉</Text>
-          <Text style={[S.title, { color: colors.foreground }]}>Great conversation!</Text>
-          <Text style={[S.sub, { color: colors.mutedForeground }]}>You explored {view.totalRounds} categories together.</Text>
-          <Primary label="Play Again" onPress={playAgain} disabled={restartingGame} loading={restartingGame} />
-          <Pressable onPress={() => router.replace("/play-together" as any)} style={{ paddingVertical: 12 }} accessibilityRole="button" accessibilityLabel="Try another game">
-            <Text style={[S.link, { color: colors.primary }]}>Try Another Game</Text>
-          </Pressable>
-          <Pressable onPress={() => router.replace("/(tabs)" as any)} style={{ paddingVertical: 8 }} accessibilityRole="button" accessibilityLabel="Exit">
-            <Text style={[S.link, { color: colors.mutedForeground }]}>Exit</Text>
-          </Pressable>
-        </View>
-      );
+      // The game is completed (synchronized). Whether this device sees the results
+      // or the local "See Results" gate depends ONLY on this device's own tap —
+      // one player viewing results never pulls the other in.
+      body = rankItEndView({ completed: true, isFinalReveal: false, viewedResults }) === "results"
+        ? resultsBody
+        : seeResultsGate;
       break;
 
     default:

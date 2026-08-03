@@ -4,12 +4,12 @@ import { db } from "../firebase";
 import type { GameSession, PlayGameType } from "../../context/GameSessionContext";
 import type { SGStroke } from "../sketchGuess";
 import { PLAY_GAME_META } from "../playTogetherGames";
-import { pickDrawModifier, pickDrawTopicExcluding, drawCategoryName } from "../../constants/drawPrompts";
+import { pickDrawModifier, drawCategoryName, pickDrawTopic, DRAW_RANDOM_CATEGORY_ID } from "../../constants/drawPrompts";
 import { saveGameHistory } from "../gameHistoryService";
 import { recordPlayTogetherCompletion } from "../playTogetherStatsService";
 import {
   DrawTogetherState, DrawRound, DrawReactionId, createInitialState, beginTurnState, endTurnState, markReadyState,
-  chooseTopicState, isTurnExpired, canBeginTurn, canEndTurn, canMarkReady, DT_TOTAL_TURNS, DT_TOTAL_ROUNDS,
+  chooseCategoryState, isTurnExpired, canBeginTurn, canEndTurn, canMarkReady, DT_TOTAL_TURNS, DT_TOTAL_ROUNDS,
 } from "./model";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -81,26 +81,35 @@ export async function streamDrawStroke(sessionId: string, stroke: SGStroke | nul
 // caller is the host, we're still choosing, and both a category and topic were
 // picked — so the two devices can never set conflicting categories/topics, and a
 // double-tap can't advance twice (status is no longer "category_select").
-export async function chooseDrawTopic(
-  sessionId: string, code: string | null, categoryId: string, topic: string,
+// HOST-ONLY: lock in the chosen CATEGORY and advance straight to the ready gate.
+// No prompt is picked here — the app auto-picks ONE shared prompt from this
+// category once BOTH players are ready (see setDrawReady). A single host-verified
+// transaction is the ONLY writer, so partners can never set a conflicting category.
+export async function chooseDrawCategory(
+  sessionId: string, code: string | null, categoryId: string,
 ): Promise<DrawTogetherActionResult> {
-  // Round 1 = the host's chosen topic; round 2 = a fresh topic from the same
-  // category (a different subject for the second drawing).
-  const rounds: DrawRound[] = [
-    { prompt: topic, strokes: [] },
-    { prompt: pickDrawTopicExcluding(categoryId, topic), strokes: [] },
-  ];
   return mutate(sessionId, (st) => {
     const host = st.hostId ?? st.playerIds?.[0];
     if (!code || code !== host) return null;                 // only the host may choose
-    return chooseTopicState(st, drawCategoryName(categoryId), rounds); // null unless status "category_select"
-  }, "chooseTopic");
+    return chooseCategoryState(st, drawCategoryName(categoryId), categoryId); // null unless status "category_select"
+  }, "chooseCategory");
 }
 
 // Two-player ready gate: mark a player ready. When BOTH are ready, the model
 // moves into turn 1's countdown automatically — no extra tap needed. Race-safe.
 export async function setDrawReady(sessionId: string, code: string): Promise<DrawTogetherActionResult> {
-  return mutate(sessionId, st => (canMarkReady(st, code) ? markReadyState(st, code, nowIso()) : null), "setReady");
+  return mutate(sessionId, st => {
+    if (!canMarkReady(st, code)) return null;
+    const next = markReadyState(st, code, nowIso());
+    // The moment BOTH are ready (status flips to "drawing"), auto-pick the ONE
+    // shared prompt from the chosen category — committed once in THIS transaction,
+    // so both partners read the identical prompt.
+    if (next.status === "drawing" && (next.rounds?.length ?? 0) === 0) {
+      const prompt = pickDrawTopic(next.categoryId ?? DRAW_RANDOM_CATEGORY_ID);
+      return { ...next, rounds: [{ prompt, strokes: [] }] };
+    }
+    return next;
+  }, "setReady");
 }
 
 // Start the current turn's clock (turn 1 after the countdown, or after a handoff).

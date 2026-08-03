@@ -22,7 +22,7 @@ export default function PlayGameSetupScreen() {
   const insets  = useSafeAreaInsets();
   const { colors } = useTheme();
   const { partner } = useUser();
-  const { findActiveSession, startSession, restartGameSession } = useGameSessionActions();
+  const { findActiveSession, startSession, findOrStartSession, restartGameSession } = useGameSessionActions();
 
   const meta = PLAY_GAME_META[gameType];
   const hasPartner = !!partner;
@@ -49,7 +49,13 @@ export default function PlayGameSetupScreen() {
     setLaunching(true);
     // Fresh capped, shuffled set per game — persisted on the session so both
     // partners answer the identical prompts in the identical order.
-    const id = await startSession(gameType, meta.label, mode, buildSessionQuestionIds(gameType));
+    const qids = buildSessionQuestionIds(gameType);
+    // Race-safe shared-session pairing for two-player games: whoever taps first
+    // creates the one session, the other JOINS it (no duplicate sessions).
+    // Finish the Sentence keeps its existing, working create path untouched.
+    const id = gameType === "finish_sentence"
+      ? await startSession(gameType, meta.label, mode, qids)
+      : await findOrStartSession(gameType, meta.label, mode, qids);
     setLaunching(false);
     if (id) router.replace({ pathname: "/play-game-session", params: { sessionId: id } } as any);
   };

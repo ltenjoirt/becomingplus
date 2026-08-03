@@ -7,7 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { useUser } from "../context/UserContext";
 import {
-  useSketchGuessMatch, createSketchGuessMatch, findActiveSketchGuessMatch, findResumableSketchGuessMatch,
+  useSketchGuessMatch, findOrCreateSketchGuessMatch, listenActiveSketchGuessMatch, findResumableSketchGuessMatch,
   beginSketchGuessMatch, SketchGuessMatch, SKETCH_GUESS_COLLECTION,
   useSketchSecret, chooseSketchPrompt,
   updateSketchStrokes, streamLiveStroke, SGStroke, SG_ROUND_SECONDS, SG_FINAL_GUESS_SECONDS, SG_REVEAL_SECONDS,
@@ -117,6 +117,14 @@ export default function SketchGuessScreen() {
     return () => { alive = false; };
   }, [coupleId, matchId, resumeMatchId]);
 
+  // Live auto-join: while cleanly on the intro (no match, no resume prompt), if the
+  // partner creates the couple's match, drop into the SAME one in real time.
+  useEffect(() => {
+    if (matchId || resumeMatchId || !coupleId) return;
+    const unsub = listenActiveSketchGuessMatch(coupleId, m => { if (m) setMatchId(m.id); });
+    return () => unsub();
+  }, [coupleId, matchId, resumeMatchId]);
+
   // Notify the partner who gets carried into a Start-Over reset (a game that had
   // progressed is suddenly a fresh lobby) — but never the player who triggered it.
   const prevRoundRef = useRef<number | null>(null);
@@ -178,10 +186,11 @@ export default function SketchGuessScreen() {
     setStarting(true); setError(null);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     try {
-      const existing = await findActiveSketchGuessMatch(coupleId);
-      // A brand-new match fires the sketchGuessLobbyInvite Cloud Function, which
-      // immediately pushes Player 2 to join (server-side, deep-links to lobby).
-      setMatchId(existing?.id ?? await createSketchGuessMatch(coupleId, [myCode, partnerCode], myCode));
+      // Race-safe: the first tap creates the ONE shared match; a simultaneous
+      // second tap JOINS it (serialized on the couple's shared pointer) — never a
+      // duplicate. A brand-new match also fires the sketchGuessLobbyInvite Cloud
+      // Function, which pushes Player 2 to join.
+      setMatchId(await findOrCreateSketchGuessMatch(coupleId, [myCode, partnerCode], myCode));
     } catch (e: any) {
       setError(e?.message ?? "Couldn't start the match.");
     } finally {

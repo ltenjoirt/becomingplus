@@ -96,12 +96,6 @@ const SCENES: Record<string, (t: Tones) => React.ReactNode> = {
     <Rect x={49} y={59.5} width={20} height={3} rx={1.5} fill={t.mid} opacity={0.6} />
   </>),
 
-  "twenty-questions": t => (<>
-    {shadow(t, 48, 80, 24, 5)}
-    <Path d={BUBBLE} fill={t.accent} opacity={0.95} />
-    <SvgText x={50} y={60} fontSize={34} fontWeight="900" fill={t.light} textAnchor="middle">?</SvgText>
-  </>),
-
   "tic-tac-toe": t => (<>
     {shadow(t)}
     <Circle cx={36} cy={48} r={15} fill="none" stroke={t.paper} strokeWidth={8} />

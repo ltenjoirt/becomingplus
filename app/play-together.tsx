@@ -28,7 +28,7 @@ export default function PlayTogetherScreen() {
   const { user } = useUser();
   const myCode = user?.inviteCode ?? null;
   const pending = usePendingGameSessions(myCode);
-  const { deleteGameSession, findActiveSession, startSession } = useGameSessionActions();
+  const { deleteGameSession, findActiveSession, startSession, findOrStartSession } = useGameSessionActions();
   const [launchingId, setLaunchingId] = React.useState<string | null>(null);
 
   // Tapping a game card drops straight into gameplay — no details/landing page.
@@ -46,14 +46,15 @@ export default function PlayTogetherScreen() {
     // in-progress game needs zero network round-trip and no loading screen.
     const live = pending.find(s => s.gameType === gameType);
     if (live) { openSession(live.id); return; }
-    // Nothing in progress → create a fresh session. Re-check server-side first
-    // (guards the rare race where a partner just started one) then start.
+    // Nothing in progress locally → race-safe find-or-create against the couple's
+    // shared pointer, so two simultaneous taps converge on ONE session instead of
+    // creating duplicates. Finish the Sentence keeps its existing working path.
     setLaunchingId(game.id);
     try {
-      const existing = await findActiveSession(gameType);
-      const sessionId = existing
-        ? existing.id
-        : await startSession(gameType, PLAY_GAME_META[gameType].label, "separate", buildSessionQuestionIds(gameType));
+      const qids = buildSessionQuestionIds(gameType);
+      const sessionId = gameType === "finish_sentence"
+        ? (await findActiveSession(gameType))?.id ?? await startSession(gameType, PLAY_GAME_META[gameType].label, "separate", qids)
+        : await findOrStartSession(gameType, PLAY_GAME_META[gameType].label, "separate", qids);
       if (sessionId) router.push({ pathname: "/play-game-session", params: { sessionId } } as any);
     } finally {
       setLaunchingId(null);

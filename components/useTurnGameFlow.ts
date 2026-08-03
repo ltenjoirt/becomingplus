@@ -22,8 +22,14 @@ export function useTurnGameFlow<B, M>(opts: {
   partnerName: string;
   def:         TurnGameDefinition<B, M>;
   onGameCompleted?: () => void;
+  // When false, the board is NOT auto-created on open — the game stays in
+  // "loading" until someone calls initBoard(...) explicitly. Used by games with a
+  // pre-game setup step (e.g. Hangman's category selection), so the board/word is
+  // only created once the starter has chosen. Defaults to true.
+  autoInit?:   boolean;
 }) {
   const { session, myCode, myName, partnerName, def, onGameCompleted } = opts;
+  const autoInit = opts.autoInit !== false;
   const { initTurnState, applyTurnMove, finalizeSession } = useGameSessionActions();
 
   const ts = session.turnState as TurnGameState | undefined;
@@ -34,11 +40,16 @@ export function useTurnGameFlow<B, M>(opts: {
   // Lazily create the shared board on first open (engine dedupes if both open).
   const initRef = useRef(false);
   useEffect(() => {
-    if (ts || initRef.current) return;
+    if (ts || initRef.current || !autoInit) return;
     initRef.current = true;
     void initTurnState(session.id, def.createBoard());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [!!ts, session.id]);
+  }, [!!ts, session.id, autoInit]);
+
+  // Explicit one-time board creation for deferred-init games. Race-safe: the
+  // engine's initTurnState only writes the board if none exists yet, so both
+  // partners calling it (or a double tap) still produce ONE shared board.
+  const initBoard = useCallback((board: B) => initTurnState(session.id, board), [session.id, initTurnState]);
 
   const board   = (ts?.board ?? def.createBoard()) as B;
   const outcome = ts?.outcome ?? { status: "playing" as const, winner: null, line: null };
@@ -114,6 +125,7 @@ export function useTurnGameFlow<B, M>(opts: {
     phase, board, outcome, myTurn, mySeat, otherCode,
     currentTurn: ts?.currentTurn ?? null, startedBy: ts?.startedBy ?? null,
     winnerCode, iWon, isWin, isDraw, isLost, moveCount: ts?.moves.length ?? 0,
-    move,
+    initialized: !!ts,
+    move, initBoard,
   };
 }

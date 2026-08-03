@@ -19,9 +19,9 @@ import {
 import {
   ensureDrawTogetherInitialized, commitDrawStrokes, streamDrawStroke,
   beginDrawTurn, endDrawTurn, reactToDrawing, toggleDrawFavorite, saveDrawingToGallery,
-  finalizeDrawTogether, setDrawReady, chooseDrawTopic,
+  finalizeDrawTogether, setDrawReady, chooseDrawCategory,
 } from "../../lib/drawTogether/service";
-import { DRAW_CATEGORY_META, sampleDrawTopics } from "../../constants/drawPrompts";
+import { DRAW_CATEGORY_META } from "../../constants/drawPrompts";
 import { SketchCanvas } from "../sketch/SketchCanvas";
 import { SketchDrawTools } from "../sketch/SketchDrawTools";
 import { GameTimer } from "../multiplayer/GameTimer";
@@ -31,12 +31,16 @@ import { GameRulesButton } from "../GameRulesButton";
 import { GAME_RULES } from "../../constants/gameRules";
 
 // ── Draw Together — "pass the sketch" collaborative drawing ───────────────────
-// TWO separate drawings, 2 turns each: P1 starts drawing 1 → P2 finishes it;
-// then P2 starts drawing 2 → P1 finishes it (roles switch). Each player draws
-// twice total; no extra swaps. When both are done, the reveal shows them side by
-// side to react to and save. Only the active player draws; the other watches
+// ONE shared drawing, 4 turns (P1 → P2 → P1 → P2 — each player draws twice) on a
+// single canvas that's never cleared. The host picks only a CATEGORY; the app
+// auto-picks one shared prompt after both are ready, then reveals it with a
+// premium 3·2·1·Draw sequence. Only the active player draws; the other watches
 // live. Theme tokens only. Reuses the SketchCanvas primitive (Sketch untouched).
 // ──────────────────────────────────────────────────────────────────────────────
+
+// Duration of the first-turn prompt reveal + countdown (fade → prompt → 3·2·1·Draw),
+// after which the shared drawing clock starts. Later handoffs use DT_HANDOFF_SECONDS.
+const DT_REVEAL_SECONDS = 5;
 
 interface Props {
   visible: boolean; session: GameSession | null; myCode: string; myName: string;
@@ -156,10 +160,14 @@ function Content({ session, myCode, myName, partnerName, onClose }: Props & { se
     return () => clearTimeout(t);
   }, [dt?.status, dt?.turnStartedAt, session.id, myCode]);
 
-  // Handoff between turns → after the transition, start the next turn (either device).
+  // Handoff between turns → after the transition, start the next turn (either
+  // device). The FIRST turn waits out the full prompt-reveal + countdown; later
+  // handoffs use the short pass-the-pencil beat.
   useEffect(() => {
     if (view.state !== "handoff") return;
-    const t = setTimeout(() => beginDrawTurn(session.id).catch(() => {}), DT_HANDOFF_SECONDS * 1000);
+    const first = view.roundNumber === 1 && view.turnInRound === 1;
+    const delayMs = (first ? DT_REVEAL_SECONDS : DT_HANDOFF_SECONDS) * 1000;
+    const t = setTimeout(() => beginDrawTurn(session.id).catch(() => {}), delayMs);
     return () => clearTimeout(t);
   }, [view.state, view.roundNumber, view.turnInRound, session.id]);
 
@@ -274,8 +282,8 @@ function Content({ session, myCode, myName, partnerName, onClose }: Props & { se
       </Pressable>
       <View style={{ flex: 1, alignItems: "center" }}>
         <Text style={[S.navTitle, { color: colors.foreground }]} numberOfLines={1}>Draw Together</Text>
-        {view.state !== "intro" && view.state !== "completed" && view.roundNumber > 0 && (
-          <Text style={[S.navSub, { color: colors.mutedForeground }]}>Drawing {view.roundNumber} of {view.totalRounds}</Text>
+        {view.state !== "intro" && view.state !== "completed" && view.turnInRound > 0 && (
+          <Text style={[S.navSub, { color: colors.mutedForeground }]}>Turn {view.turnInRound} of {view.totalTurns}</Text>
         )}
       </View>
       <View style={{ flexDirection: "row", alignItems: "center" }}>
@@ -295,53 +303,46 @@ function Content({ session, myCode, myName, partnerName, onClose }: Props & { se
   } else if (view.state === "waiting_host") {
     body = <DrawWaitingHost partnerName={partnerName} colors={colors} S={S} />;
   } else if (view.state === "intro") {
+    // Synced ready gate. The prompt is HIDDEN here — it's revealed only after both
+    // players are ready. Host sees "Waiting for your partner…"; the partner sees
+    // "{host} chose {category}". A live "Players Ready" checklist reflects readyBy.
+    const readyBy = dt?.readyBy ?? [];
+    const players = (dt?.playerIds ?? []).map(code => ({ code, name: code === myCode ? myName : partnerName, ready: readyBy.includes(code) }));
     body = (
       <View style={S.center}>
-        <Text style={{ fontSize: 56 }}>🎨</Text>
-        <Text style={[S.title, { color: colors.foreground }]}>Draw together</Text>
-        <View style={[S.promptCard, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
-          {!!view.category && (
-            <View style={[S.catBadge, { backgroundColor: colors.primary + "14", borderColor: colors.primary + "33" }]}>
-              <Text style={[S.catBadgeTxt, { color: colors.primary }]}>{view.category}</Text>
-            </View>
-          )}
-          <Text style={[S.promptBig, { color: colors.foreground }]}>Two drawings await</Text>
-          <Text style={[S.sub, { color: colors.mutedForeground, marginTop: -2 }]}>Each prompt is revealed as its drawing begins.</Text>
-          {!!view.modifier && (
-            <View style={[S.modifierChip, { backgroundColor: colors.primary + "14", borderColor: colors.primary + "33" }]}>
-              <Ionicons name="sparkles" size={13} color={colors.primary} />
-              <Text style={[S.modifierText, { color: colors.primary }]}>{view.modifier}</Text>
-            </View>
-          )}
+        <View style={[S.catBadge, { backgroundColor: colors.primary + "14", borderColor: colors.primary + "33" }]}>
+          <Text style={[S.catBadgeTxt, { color: colors.primary }]}>{view.category ?? "Category"}</Text>
         </View>
-        <Text style={[S.sub, { color: colors.mutedForeground }]}>
-          Two quick drawings: you each start one and finish the other. {DT_TURN_SECONDS}s per turn — like passing a sketch back and forth.
+        <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>
+          {view.isHost ? "Waiting for your partner…" : `${partnerName} chose ${view.category}.`}
         </Text>
-        {view.iAmReady ? (
-          <View style={{ alignItems: "center", gap: 6, marginTop: 8 }}>
-            <View style={[S.readyChip, { borderColor: colors.primary, backgroundColor: colors.primary + "1A" }]}>
-              <Ionicons name="checkmark-circle" size={18} color={colors.primary} />
-              <Text style={[S.readyChipTxt, { color: colors.primary }]}>You're Ready</Text>
+        <Text style={[S.sub, { color: colors.mutedForeground, textAlign: "center" }]}>Tap Ready — your prompt is revealed the moment you both are.</Text>
+
+        <View style={[S.readyList, { borderColor: colors.border + "50", backgroundColor: colors.card }]}>
+          <Text style={[S.readyListLabel, { color: colors.mutedForeground }]}>PLAYERS READY</Text>
+          {players.map(p => (
+            <View key={p.code} style={S.readyRow}>
+              <Ionicons name={p.ready ? "checkmark-circle" : "ellipse-outline"} size={20} color={p.ready ? colors.primary : colors.mutedForeground} />
+              <Text style={[S.readyName, { color: colors.foreground }]}>{p.name}{p.code === myCode ? " (You)" : ""}</Text>
             </View>
-            <Text style={[S.sub, { color: colors.mutedForeground }]}>Waiting for {partnerName}…</Text>
-          </View>
-        ) : (
-          <>
-            {view.partnerReady && (
-              <Text style={[S.sub, { color: colors.primary, fontWeight: "800" }]}>{partnerName} is waiting for you.</Text>
-            )}
-            <Primary label="I'm Ready" onPress={() => { haptic("medium"); setDrawReady(session.id, myCode); }} />
-          </>
-        )}
+          ))}
+        </View>
+
+        {view.iAmReady
+          ? <Text style={[S.sub, { color: colors.mutedForeground }]}>Waiting for {partnerName}…</Text>
+          : <Primary label="I'm Ready" onPress={() => { haptic("medium"); setDrawReady(session.id, myCode); }} />}
       </View>
     );
+  } else if (view.state === "handoff" && view.roundNumber === 1 && view.turnInRound === 1) {
+    // First turn → the premium prompt reveal + 3·2·1·Draw countdown (both devices
+    // play it locally; the shared clock starts when it ends — see the handoff timer).
+    body = <DrawRevealSequence prompt={view.prompt} colors={colors} />;
   } else if (view.state === "handoff") {
-    const veryFirst = view.roundNumber === 1 && view.turnInRound === 1;
-    const newDrawing = view.turnInRound === 1;                 // starting a fresh drawing
     const mine = view.isActive;
-    const headline = veryFirst ? "Both ready!" : newDrawing ? "New drawing!" : "Time to finish!";
+    const headline = view.isStarter ? "Both ready!" : view.isLastTurn ? "Last turn!" : "Pass the pencil!";
     const whoseTurn = mine ? "Your turn!" : `${activeName}'s turn`;
-    const subtitle = newDrawing ? `Start “${view.prompt}”` : `Finish “${view.prompt}”`;
+    const verb = view.isStarter ? "Start" : view.isLastTurn ? "Finish" : "Add to";
+    const subtitle = `${verb} “${view.prompt}”`;
     body = (
       <View style={S.center}>
         <Animated.View
@@ -389,7 +390,7 @@ function Content({ session, myCode, myName, partnerName, onClose }: Props & { se
           <GameTimer startedAt={dt?.turnStartedAt ?? null} durationSec={DT_TURN_SECONDS} accent={colors.primary} />
           <Text style={[S.turnHint, { color: colors.mutedForeground }]}>
             {mine
-              ? (view.isStarter ? "Your turn — start this drawing!" : "Your turn — finish this drawing!")
+              ? (view.isStarter ? "Your turn — start the drawing!" : view.isLastTurn ? "Your turn — finish the drawing!" : "Your turn — add to the drawing!")
               : `${partnerName} is drawing…`}
           </Text>
         </View>
@@ -410,7 +411,7 @@ function Content({ session, myCode, myName, partnerName, onClose }: Props & { se
               color={color} setColor={setColor} size={size} setSize={setSize} tool="pen" setTool={() => {}}
               onUndo={undo} onRedo={redo} canUndo={canUndo} canRedo={canRedo}
               onDone={() => endDrawTurn(session.id, myCode, { force: true })}
-              doneLabel={view.isStarter ? "Done — Pass to Partner" : "Done — Finish Drawing"} allowEraser={false}
+              doneLabel={view.isLastTurn ? "Done — Finish Drawing" : "Done — Pass to Partner"} allowEraser={false}
             />
           </View>
         )}
@@ -427,96 +428,103 @@ function Content({ session, myCode, myName, partnerName, onClose }: Props & { se
   );
 }
 
-// ── Host category + topic picker (only the host mounts this) ──────────────────
-// Category and topic are chosen in LOCAL state; nothing is written until the host
-// taps Continue, which runs the single host-verified transaction. So the partner
-// (who sees the waiting screen) can never write a conflicting category/topic.
+// ── Host category picker — CATEGORY ONLY (only the host mounts this) ───────────
+// Tapping a category immediately writes it (a single host-verified transaction)
+// and moves BOTH players to the ready gate. There is no topic browsing / shuffle /
+// Continue — the app auto-picks ONE shared prompt from the category once both are
+// ready, so it feels like a party game, not a word list.
 function DrawCategorySelect({ sessionId, myCode, partnerName, colors, S, insetsBottom }: {
   sessionId: string; myCode: string; partnerName: string; colors: FullThemeColors; S: any; insetsBottom: number;
 }) {
-  const [catId, setCatId] = useState<string | null>(null);
-  const [topics, setTopics] = useState<string[]>([]);
-  const [topic, setTopic] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  const pickCategory = (id: string) => { haptic("light"); setCatId(id); setTopics(sampleDrawTopics(id, 12)); setTopic(null); };
-  const shuffle = () => { if (!catId) return; haptic("light"); setTopics(sampleDrawTopics(catId, 12)); setTopic(null); };
-  const cont = async () => {
-    if (!catId || !topic || submitting) return;
-    setSubmitting(true); haptic("medium");
-    const res = await chooseDrawTopic(sessionId, myCode, catId, topic);
-    if (!res.ok) setSubmitting(false); // success → listener flips to intro and unmounts this
+  const [submitting, setSubmitting] = useState<string | null>(null);
+  const choose = async (id: string) => {
+    if (submitting) return;
+    setSubmitting(id); haptic("medium");
+    const res = await chooseDrawCategory(sessionId, myCode, id);
+    if (!res.ok) setSubmitting(null); // success → listener flips to intro and unmounts this
   };
-  const canContinue = !!catId && !!topic && !submitting;
 
   return (
-    <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insetsBottom + 92 }} showsVerticalScrollIndicator={false}>
-        <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>Choose a category</Text>
-        <Text style={[S.sub, { color: colors.mutedForeground, textAlign: "center", marginBottom: 12 }]}>
-          You're the host — pick what you'll draw. {partnerName} is waiting.
-        </Text>
+    <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: insetsBottom + 24 }} showsVerticalScrollIndicator={false}>
+      <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>Choose a category</Text>
+      <Text style={[S.sub, { color: colors.mutedForeground, textAlign: "center", marginBottom: 14 }]}>
+        You're the host — pick a theme. {partnerName} is waiting.
+      </Text>
 
-        <View style={S.catGrid}>
-          {DRAW_CATEGORY_META.map(c => {
-            const on = catId === c.id;
-            return (
-              <Pressable
-                key={c.id} onPress={() => pickCategory(c.id)}
-                accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={c.name}
-                style={[S.catCard, { backgroundColor: on ? colors.primary : colors.card, borderColor: on ? colors.primary : colors.border + "60" }]}
-              >
-                <Text style={[S.catCardTxt, { color: on ? colors.onBrand : colors.foreground }]}>{c.name}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {!!catId && (
-          <>
-            <View style={S.sectionRow}>
-              <Text style={[S.sectionLabel, { color: colors.foreground }]}>Pick a topic</Text>
-              <Pressable onPress={shuffle} hitSlop={8} accessibilityRole="button" accessibilityLabel="Shuffle topics" style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <Ionicons name="shuffle" size={15} color={colors.primary} />
-                <Text style={[S.shuffleTxt, { color: colors.primary }]}>Shuffle</Text>
-              </Pressable>
-            </View>
-            <View style={S.topicWrap}>
-              {topics.map(t => {
-                const on = topic === t;
-                return (
-                  <Pressable
-                    key={t} onPress={() => { haptic("light"); setTopic(t); }}
-                    accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={t}
-                    style={[S.topicChip, { backgroundColor: on ? colors.primary + "1A" : colors.card, borderColor: on ? colors.primary : colors.border + "60" }]}
-                  >
-                    <Text style={[S.topicChipTxt, { color: on ? colors.primary : colors.foreground }]}>{t}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
-        )}
-      </ScrollView>
-
-      <View style={[S.bottomBar, { paddingBottom: insetsBottom + 12, backgroundColor: colors.background, borderTopColor: colors.border + "40" }]}>
-        <Pressable onPress={cont} disabled={!canContinue} style={[S.continueWrap, !canContinue && { opacity: 0.5 }]} accessibilityRole="button" accessibilityLabel="Continue">
-          <LinearGradient colors={colors.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.continueBtn}>
-            {submitting ? <ActivityIndicator color={colors.onBrand} /> : <Text style={[S.continueTxt, { color: colors.onBrand }]}>Continue</Text>}
-          </LinearGradient>
-        </Pressable>
+      <View style={S.catGrid}>
+        {DRAW_CATEGORY_META.map(c => {
+          const busy = submitting === c.id;
+          return (
+            <Pressable
+              key={c.id} onPress={() => choose(c.id)} disabled={!!submitting}
+              accessibilityRole="button" accessibilityLabel={c.name}
+              style={[S.catCard, { backgroundColor: busy ? colors.primary : colors.card, borderColor: busy ? colors.primary : colors.border + "60" }, !!submitting && !busy && { opacity: 0.5 }]}
+            >
+              {busy
+                ? <ActivityIndicator color={colors.onBrand} />
+                : <Text style={[S.catCardTxt, { color: colors.foreground }]}>{c.name}</Text>}
+            </Pressable>
+          );
+        })}
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
-// ── Partner waiting screen (shown while the host chooses) ──────────────────────
+// ── Partner waiting screen (shown while the host is still choosing a category) ──
 function DrawWaitingHost({ partnerName, colors, S }: { partnerName: string; colors: FullThemeColors; S: any }) {
   return (
     <View style={S.center}>
       <ActivityIndicator size="large" color={colors.primary} />
       <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>{partnerName} is choosing a category</Text>
-      <Text style={[S.sub, { color: colors.mutedForeground, textAlign: "center" }]}>You'll see the category and topic once they're ready.</Text>
+      <Text style={[S.sub, { color: colors.mutedForeground, textAlign: "center" }]}>Hang tight — you'll both get ready in a moment.</Text>
+    </View>
+  );
+}
+
+// ── Prompt reveal + countdown (first turn only) ───────────────────────────────
+// Fade in from black → the shared prompt with a scale/fade pop → 3·2·1·Draw!.
+// Purely local presentation; both devices play it in sync and the shared drawing
+// clock starts when it ends (parent's handoff timer, DT_REVEAL_SECONDS).
+function DrawRevealSequence({ prompt, colors }: { prompt: string; colors: FullThemeColors }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const scale = useRef(new Animated.Value(0.7)).current;
+  const [phase, setPhase] = useState<"black" | "prompt" | "count">("black");
+  const [count, setCount] = useState("3");
+
+  useEffect(() => {
+    const timers: any[] = [];
+    // ~500ms of black, then the prompt pops in.
+    timers.push(setTimeout(() => {
+      setPhase("prompt");
+      haptic("success");
+      Animated.parallel([
+        Animated.timing(opacity, { toValue: 1, duration: 400, useNativeDriver: true }),
+        Animated.spring(scale, { toValue: 1, friction: 6, tension: 80, useNativeDriver: true }),
+      ]).start();
+    }, 500));
+    // Hold the prompt ~1.5s, then 3·2·1·Draw! (≈800ms each).
+    timers.push(setTimeout(() => { setPhase("count"); setCount("3"); haptic("light"); }, 2000));
+    timers.push(setTimeout(() => { setCount("2"); haptic("light"); }, 2800));
+    timers.push(setTimeout(() => { setCount("1"); haptic("light"); }, 3600));
+    timers.push(setTimeout(() => { setCount("Draw!"); haptic("medium"); }, 4400));
+    return () => timers.forEach(clearTimeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: "#0B0B0D", alignItems: "center", justifyContent: "center", padding: 24 }]}>
+      {phase !== "black" && (
+        <Animated.View style={{ alignItems: "center", opacity, transform: [{ scale }] }}>
+          <Text style={{ fontSize: 68 }}>🎨</Text>
+          <Text style={{ fontSize: 34, fontWeight: "900", letterSpacing: 1.5, color: "#fff", textAlign: "center", marginTop: 10 }}>
+            {(prompt || "Your prompt").toUpperCase()}
+          </Text>
+          {phase === "prompt"
+            ? <Text style={{ fontSize: 16, fontWeight: "600", color: "rgba(255,255,255,0.72)", marginTop: 14 }}>Get ready to draw!</Text>
+            : <Text style={{ fontSize: count === "Draw!" ? 46 : 84, fontWeight: "900", color: colors.primary ?? "#fff", marginTop: 18 }}>{count}</Text>}
+        </Animated.View>
+      )}
     </View>
   );
 }
@@ -532,7 +540,8 @@ function Completed({
   const favorites: string[] = dt?.favorites ?? [];
   const otherCode: string | undefined = (dt?.playerIds ?? []).find((p: string) => p !== myCode);
   const { width } = useWindowDimensions();
-  const tile = Math.min((width - 44) / 2, 200); // two columns side-by-side
+  // ONE shared drawing → show it large; fall back to a grid if there's ever more.
+  const tile = rounds.length <= 1 ? Math.min(width - 44, 320) : Math.min((width - 44) / 2, 200);
 
   const react = (roundIdx: number, id: DrawReactionId) => { haptic("light"); reactToDrawing(session.id, myCode, roundIdx + 1, id).catch(() => {}); };
   const toggleFav = (roundIdx: number) => {
@@ -546,7 +555,7 @@ function Completed({
   return (
     <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insetsBottom + 20 }} showsVerticalScrollIndicator={false}>
       <Text style={[S.title, { color: colors.foreground, textAlign: "center", marginTop: 6 }]}>You made it together! 🎉</Text>
-      <Text style={[S.sub, { color: colors.mutedForeground, textAlign: "center" }]}>Two drawings, passed back and forth. Tap a heart to save your favorites.</Text>
+      <Text style={[S.sub, { color: colors.mutedForeground, textAlign: "center" }]}>One drawing, passed back and forth. Tap the heart to save it to Memories.</Text>
 
       <View style={S.revealRow}>
         {rounds.map((r, i) => {
@@ -657,6 +666,10 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   handoffName: { fontSize: 26, fontWeight: "900", letterSpacing: -0.6 },
   handoffCount: { fontSize: 44, fontWeight: "900", marginTop: 8 },
   readyChip: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 999, borderWidth: 1.5, paddingHorizontal: 18, paddingVertical: 11 },
+  readyList: { width: "100%", maxWidth: 320, borderRadius: 18, borderWidth: 1, padding: 16, gap: 12, marginTop: 6 },
+  readyListLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 1.2, textAlign: "center" },
+  readyRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  readyName: { fontSize: 16, fontWeight: "700" },
   readyChipTxt: { fontSize: 16, fontWeight: "900" },
 
   saveRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, marginTop: 10, minHeight: 22 },

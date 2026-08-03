@@ -41,8 +41,8 @@
       [
         "@kingstinct/react-native-healthkit",
         {
-          "NSHealthShareUsageDescription": "Us+ uses your step count to track progress in Step Showdown challenges with your partner.",
-          "NSHealthUpdateUsageDescription": false,
+          "NSHealthShareUsageDescription": "Us+ reads your step count from Apple Health to track activity and power step challenges.",
+          "NSHealthUpdateUsageDescription": "Us+ updates your Health data only when you choose to participate in fitness challenges or related features.",
           "background": false
         }
       ],

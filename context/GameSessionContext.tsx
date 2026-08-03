@@ -17,6 +17,7 @@ import { pickRankItCategoryIds } from "../constants/rankItCategories";
 import { createInitialState as createDrawTogetherState, type DrawTogetherState } from "../lib/drawTogether/model";
 import { createCaptionThisState, type CaptionThisState } from "../lib/captionThis/model";
 import { pickDrawModifier } from "../constants/drawPrompts";
+import { POINTER_COLLECTION, pointerDocId, shouldJoinExisting } from "../lib/gameSession/pairing";
 
 // Play Together's answer-based games (Most Likely To) are instant AND
 // asynchronous: tapping a game
@@ -193,6 +194,13 @@ type Ctx = {
   // query already auto-indexes.
   findActiveSession: (gameType: PlayGameType) => Promise<GameSession | null>;
   startSession:      (gameType: PlayGameType, title: string, mode: GameMode, questionIds: string[]) => Promise<string | null>;
+  // Race-safe shared-session entry point (find-or-create) — the multiplayer
+  // standard for two-player games. Returns the ONE session id for the couple.
+  findOrStartSession: (gameType: PlayGameType, title: string, mode: GameMode, questionIds: string[]) => Promise<string | null>;
+  // "Play Again" from a COMPLETED session: create ONE fresh shared session
+  // (race-safe) and point the old one at it so both partners auto-hop in. Never
+  // reuses the completed session, never creates a duplicate. Returns the new id.
+  playAgainSession: (oldSessionId: string) => Promise<string | null>;
   // "Start Over": discard a session for BOTH players. Marks it terminal (so
   // findActiveSession skips it) and records the replacement so the partner still
   // inside it can hop straight to the fresh game. No ghost, no blocking.
@@ -252,6 +260,8 @@ type Ctx = {
 const GameSessionCtx = createContext<Ctx>({
   findActiveSession: async () => null,
   startSession:       async () => null,
+  findOrStartSession: async () => null,
+  playAgainSession:   async () => null,
   abandonSession:     async () => {},
   restartGameSession: async () => null,
   restartConversationGame: async () => null,
@@ -354,12 +364,12 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
     }).catch(() => {});
   }, []);
 
-  const startSession = useCallback(async (
-    gameType: PlayGameType, title: string, mode: GameMode, questionIds: string[],
-  ): Promise<string | null> => {
-    if (!myCode) return null;
-    const id = `gs_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const now = new Date().toISOString();
+  // Pure session-doc builder — the ONE place a GameSession is constructed (incl.
+  // each game's self-initialization). Shared by startSession, findOrStartSession
+  // and Start Over so every entry point produces an identical, ready session.
+  const buildSessionDoc = useCallback((
+    id: string, gameType: PlayGameType, title: string, mode: GameMode, questionIds: string[], now: string,
+  ): GameSession => {
     const participantIds = partnerCode ? [myCode, partnerCode] : [myCode];
     const session: GameSession = {
       id, gameType, title, mode,
@@ -373,9 +383,7 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
       createdAt: now,
     };
     // Finish the Sentence is turn-based, not answer-comparison: initialize its
-    // round model here so BOTH the shared launch AND the shared Start Over
-    // (restartGameSession → startSession) produce a ready turn-based session with
-    // no per-game special-casing anywhere else. The creator draws first.
+    // round model here. The creator draws first.
     if (gameType === "finish_sentence") {
       const responder = partnerCode || myCode;
       session.finishSentence = createFinishSentenceState(
@@ -383,27 +391,71 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
         `rd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, now,
       );
     }
-    // Rank It is also self-initializing here, so the shared launch AND the shared
-    // Start Over both produce a ready session (random categories chosen once).
+    // Rank It self-initializes here (random categories chosen once, on the shared doc).
     if (gameType === "rank_it") {
       session.rankIt = createRankItState(participantIds, pickRankItCategoryIds(RANK_IT_TOTAL_ROUNDS), now);
     }
-    // Draw Together — collaborative turn game. Starts in "category_select": the
-    // host (creator) picks a category + topic before the ready gate. No topic is
-    // pre-picked; the shared launch AND Start Over both drop the host onto the
-    // category screen (partner sees a waiting screen).
+    // Draw Together — collaborative turn game. Host picks a category before the
+    // ready gate (partner sees a waiting screen); no topic pre-picked here.
     if (gameType === "draw_together") {
       session.drawTogether = createDrawTogetherState(participantIds, pickDrawModifier(), now, myCode);
     }
-    // Caption This — cooperative laughter game. Starts in "category_select": the
-    // host (creator) picks a category before the images/cards are built. Shared
-    // launch AND Start Over both drop the host on the category screen.
+    // Caption This — host picks a category before images/cards are built.
     if (gameType === "caption_this") {
       session.captionThis = createCaptionThisState(participantIds, myCode, now);
     }
+    return session;
+  }, [myCode, partnerCode, coupleId]);
+
+  const startSession = useCallback(async (
+    gameType: PlayGameType, title: string, mode: GameMode, questionIds: string[],
+  ): Promise<string | null> => {
+    if (!myCode) return null;
+    const id = `gs_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const now = new Date().toISOString();
+    const session = buildSessionDoc(id, gameType, title, mode, questionIds, now);
     await setDoc(doc(db, "gameSessions", id), session);
     return id;
-  }, [myCode, partnerCode, coupleId]);
+  }, [myCode, buildSessionDoc]);
+
+  // ── Shared multiplayer standard: race-safe find-or-create ──────────────────
+  // Runs a transaction on the per-couple+gameType pointer so two simultaneous
+  // taps can never create two sessions — the second one JOINS the first. Falls
+  // back to a plain startSession if the transaction fails, so game creation is
+  // never harder to reach than before. Finish the Sentence keeps its own working
+  // flow and does NOT route through here.
+  const findOrStartSession = useCallback(async (
+    gameType: PlayGameType, title: string, mode: GameMode, questionIds: string[],
+  ): Promise<string | null> => {
+    if (!myCode) return null;
+    const cid = coupleId ?? myCode;
+    const now = new Date().toISOString();
+    const pointerRef = doc(db, POINTER_COLLECTION, pointerDocId(cid, gameType));
+    try {
+      const resultId = await runTransaction(db, async tx => {
+        const pSnap = await tx.get(pointerRef);
+        const activeSessionId = pSnap.exists() ? (pSnap.data() as any).activeSessionId ?? null : null;
+        // Read the pointed-at session (by id — transactions can't query) to decide.
+        let sessionData: any = null;
+        if (activeSessionId) {
+          const sSnap = await tx.get(doc(db, "gameSessions", activeSessionId));
+          sessionData = sSnap.exists() ? sSnap.data() : null;
+        }
+        if (shouldJoinExisting({ activeSessionId }, sessionData)) {
+          return activeSessionId as string;                 // JOIN the existing shared session
+        }
+        // CREATE: mint the one shared session and point the couple at it.
+        const newId = `gs_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        tx.set(doc(db, "gameSessions", newId), buildSessionDoc(newId, gameType, title, mode, questionIds, now));
+        tx.set(pointerRef, { coupleId: cid, gameType, activeSessionId: newId, updatedAt: now });
+        return newId;
+      });
+      return resultId;
+    } catch {
+      // Never block play on a transaction hiccup — fall back to the direct create.
+      return startSession(gameType, title, mode, questionIds);
+    }
+  }, [myCode, coupleId, buildSessionDoc, startSession]);
 
   // ── Shared Continue Playing controls ───────────────────────────────────────
   // Every game routes through these three functions so restart/delete behave
@@ -467,22 +519,30 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
       const gameType = old.gameType;
       const mode = old.mode ?? "separate";   // keep the couple's chosen play mode
 
-      // 2. Discard the old session first (awaited — a failure aborts the restart).
-      await updateDoc(ref, {
-        status: "completed", abandoned: true, completedAt: new Date().toISOString(),
-      });
-
-      // 3. Purge the old session's local state (best-effort).
-      await clearLocalGameState(gameId, gameType).catch(() => {});
-
-      // 4. Create the fresh replacement (new shuffled prompts, same mode).
+      // 2. Create the fresh replacement FIRST (new shuffled prompts, same mode) so
+      // we know its id before retiring the old one.
       const newId = await startSession(
         gameType, PLAY_GAME_META[gameType].label, mode, buildSessionQuestionIds(gameType),
       );
-      if (!newId) return null;
+      if (!newId) return null;   // couldn't create → leave the old game intact, nothing abandoned
 
-      // 5. Point the abandoned doc at the replacement so the partner can hop over.
-      await updateDoc(ref, { replacedBy: newId }).catch(() => {});
+      // 3. Retire the old session ATOMICALLY with the replacement pointer, in ONE
+      // write, so both partners' screens see { abandoned, replacedBy } together and
+      // auto-hop cleanly (no transient "this game was ended" state, no double-nav).
+      await updateDoc(ref, {
+        status: "completed", abandoned: true, replacedBy: newId, completedAt: new Date().toISOString(),
+      });
+
+      // 4. Repoint the couple's shared pointer at the fresh session so the OTHER
+      // device's find-or-create joins the new game rather than re-creating one.
+      const cid = old.coupleId ?? myCode;
+      await setDoc(
+        doc(db, POINTER_COLLECTION, pointerDocId(cid, gameType)),
+        { coupleId: cid, gameType, activeSessionId: newId, updatedAt: new Date().toISOString() },
+      ).catch(() => {});
+
+      // 5. Purge the OLD session's device-local state (best-effort; keyed by old id).
+      await clearLocalGameState(gameId, gameType).catch(() => {});
       return newId;
     } catch {
       return null;
@@ -493,6 +553,39 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
   // (Finish the Sentence, Caption This, Rank It, etc.); they all call this one
   // function, never their own logic.
   const restartConversationGame = restartGameSession;
+
+  // "Play Again" from a completed session. Reuses the race-safe find-or-create
+  // (whoever taps first creates the ONE fresh session; a simultaneous second tap
+  // JOINS it via the shared pointer — no duplicates), then points the completed
+  // session at the replacement so BOTH partners' screens auto-hop into the new
+  // game (via play-game-session's single guarded navigation). Deliberately does
+  // NOT reuse restartGameSession, so Start Over behavior is left untouched.
+  const playAgainSession = useCallback(async (oldSessionId: string): Promise<string | null> => {
+    if (!myCode) return null;
+    try {
+      const oldRef = doc(db, "gameSessions", oldSessionId);
+      const snap = await getDoc(oldRef);
+      if (!snap.exists()) return null;
+      const old = snap.data() as GameSession;
+      // Partner already tapped Play Again → hop into that same replacement.
+      if (old.replacedBy) return old.replacedBy;
+      const gameType = old.gameType;
+      const mode = old.mode ?? "separate";
+      const newId = await findOrStartSession(
+        gameType, PLAY_GAME_META[gameType].label, mode, buildSessionQuestionIds(gameType),
+      );
+      if (!newId || newId === oldSessionId) return newId ?? null;
+      // Retire the completed session with the replacement pointer in one write so
+      // the other partner (and this one) auto-hop into the fresh game together.
+      await updateDoc(oldRef, {
+        abandoned: true, replacedBy: newId, status: "completed", completedAt: new Date().toISOString(),
+      }).catch(() => {});
+      await clearLocalGameState(oldSessionId, gameType).catch(() => {});
+      return newId;
+    } catch {
+      return null;
+    }
+  }, [myCode, findOrStartSession, clearLocalGameState]);
 
   const submitAnswer = useCallback(async (sessionId: string, questionId: string, userId: string, answer: string): Promise<boolean> => {
     const a: GameAnswer = { sessionId, userId, questionId, answer, answeredAt: new Date().toISOString() };
@@ -697,7 +790,7 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
 
   return (
     <GameSessionCtx.Provider value={{
-      findActiveSession, startSession, abandonSession,
+      findActiveSession, startSession, findOrStartSession, playAgainSession, abandonSession,
       restartGameSession, restartConversationGame, deleteGameSession, clearLocalGameState,
       submitAnswer, getAnswers,
       markParticipantComplete, finalizeSession, setResponseReaction,

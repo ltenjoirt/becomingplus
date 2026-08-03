@@ -35,10 +35,11 @@ jest.mock("../lib/trackedListeners", () => {
 });
 
 import {
-  createDrawTogetherSession, setDrawReady, beginDrawTurn, endDrawTurn, chooseDrawTopic,
+  createDrawTogetherSession, setDrawReady, beginDrawTurn, endDrawTurn, chooseDrawCategory,
   reactToDrawing, toggleDrawFavorite,
 } from "../lib/drawTogether/service";
 import { DT_TOTAL_TURNS, DT_TURN_SECONDS } from "../lib/drawTogether/model";
+import { getDrawTopics } from "../constants/drawPrompts";
 
 const tl = require("../lib/trackedListeners");
 const A = "AAAA", B = "BBBB", COUPLE = "AAAA_BBBB";
@@ -47,10 +48,10 @@ const expire = (id: string) => { const d = tl.__store.get(`gameSessions/${id}`);
 
 beforeEach(() => tl.__reset());
 const newGame = async () => (await createDrawTogetherSession({ myCode: A, partnerCode: B, coupleId: COUPLE }))!;
-// Host (A) picks a category (id) + round-1 topic → the ready gate ("intro").
-const pickTopic = (id: string) => chooseDrawTopic(id, A, "animals", "Dog");
-// Topic chosen + both ready → round-1 turn-1 countdown → clock started.
-const toTurn1 = async (id: string) => { await pickTopic(id); await setDrawReady(id, A); await setDrawReady(id, B); await beginDrawTurn(id); };
+// Host (A) picks ONLY a category → the ready gate ("intro"). No prompt yet.
+const pickCategory = (id: string) => chooseDrawCategory(id, A, "animals");
+// Category chosen + both ready (prompt auto-picked) → turn-1 countdown → clock started.
+const toTurn1 = async (id: string) => { await pickCategory(id); await setDrawReady(id, A); await setDrawReady(id, B); await beginDrawTurn(id); };
 // Play the whole game out via early-Done on whoever's active.
 const playOut = async (id: string) => {
   for (let i = 0; i < DT_TOTAL_TURNS; i++) {
@@ -67,28 +68,32 @@ describe("host category + topic gate", () => {
     expect(dt(id).rounds).toEqual([]);
   });
 
-  it("only the host can choose — and it builds TWO drawings", async () => {
+  it("only the host picks the category; the prompt is auto-picked when BOTH are ready", async () => {
     const id = await newGame();
-    expect((await chooseDrawTopic(id, B, "animals", "Dog")).ok).toBe(false); // partner can't
+    expect((await chooseDrawCategory(id, B, "animals")).ok).toBe(false); // partner can't
     expect(dt(id).status).toBe("category_select");
-    expect((await chooseDrawTopic(id, A, "animals", "Dog")).ok).toBe(true);  // host can
+    expect((await chooseDrawCategory(id, A, "animals")).ok).toBe(true);  // host can
     expect(dt(id).status).toBe("intro");
     expect(dt(id).category).toBe("Animals");            // name derived from the id
-    expect(dt(id).rounds).toHaveLength(2);
-    expect(dt(id).rounds[0].prompt).toBe("Dog");        // round 1 = host's topic
-    expect(dt(id).rounds[1].prompt).toBeTruthy();       // round 2 = a fresh topic
-    expect(dt(id).rounds[1].prompt).not.toBe("Dog");
+    expect(dt(id).rounds).toEqual([]);                  // NO prompt yet — auto-picked after ready
+
+    await setDrawReady(id, A);
+    expect(dt(id).status).toBe("intro");                // still waiting for B
+    await setDrawReady(id, B);
+    expect(dt(id).status).toBe("drawing");
+    expect(dt(id).rounds).toHaveLength(1);              // ONE shared prompt now chosen
+    expect(getDrawTopics("animals")).toContain(dt(id).rounds[0].prompt); // from the chosen category
   });
 
-  it("rejects an empty topic, and a re-pick after locking", async () => {
+  it("rejects an invalid category id, and a re-pick after locking", async () => {
     const id = await newGame();
-    expect((await chooseDrawTopic(id, A, "animals", "")).ok).toBe(false);
-    await chooseDrawTopic(id, A, "animals", "Dog");
-    expect((await chooseDrawTopic(id, A, "food", "Pizza")).ok).toBe(false); // already past category_select
-    expect(dt(id).rounds[0].prompt).toBe("Dog");
+    expect((await chooseDrawCategory(id, A, "")).ok).toBe(false);          // no category id
+    await chooseDrawCategory(id, A, "animals");
+    expect((await chooseDrawCategory(id, A, "food")).ok).toBe(false);      // already past category_select
+    expect(dt(id).category).toBe("Animals");
   });
 
-  it("cannot ready up before a topic is chosen", async () => {
+  it("cannot ready up before a category is chosen", async () => {
     const id = await newGame();
     expect((await setDrawReady(id, A)).ok).toBe(false); // still category_select
   });
@@ -97,7 +102,7 @@ describe("host category + topic gate", () => {
 describe("ready gate", () => {
   it("only begins once BOTH players are ready → round 1, P1 starts", async () => {
     const id = await newGame();
-    await pickTopic(id);
+    await pickCategory(id);
     expect((await setDrawReady(id, A)).ok).toBe(true);
     expect(dt(id).status).toBe("intro");             // still waiting for B
     expect((await setDrawReady(id, A)).ok).toBe(false); // can't ready twice
@@ -134,17 +139,20 @@ describe("turn ownership + timers", () => {
   });
 });
 
-describe("full game: two drawings, P1→P2→P2→P1, then complete", () => {
-  it("plays 4 turns in order and completes", async () => {
+describe("full game: one shared drawing, P1→P2→P1→P2, then complete", () => {
+  it("plays 4 turns in order on one prompt and completes", async () => {
     const id = await newGame();
     await toTurn1(id);
     const drawers: string[] = [];
+    const prompt = dt(id).rounds[0].prompt;
     for (let i = 0; i < DT_TOTAL_TURNS; i++) {
       drawers.push(dt(id).activePlayerId);
+      expect(dt(id).rounds[0].prompt).toBe(prompt);   // same prompt every turn
       await endDrawTurn(id, dt(id).activePlayerId, { force: true });
       if (dt(id).status !== "completed") await beginDrawTurn(id);
     }
-    expect(drawers).toEqual([A, B, B, A]);
+    expect(drawers).toEqual([A, B, A, B]);            // each player exactly two turns
+    expect(dt(id).rounds).toHaveLength(1);            // one shared drawing
     expect(dt(id).status).toBe("completed");
     expect(tl.__store.get(`gameSessions/${id}`).status).toBe("completed"); // out of Continue Playing
   });
