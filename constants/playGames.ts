@@ -71,7 +71,6 @@ export const PLAY_GAMES: Game[] = [
   // ── Creative ──
   g("draw-together",      "Draw Together",        "Sketch a prompt and see who guesses first.",        "Creative", "brush-outline",                 "New",     "10 min", "Easy"),
   g("sketch-and-guess",   "Sketch & Guess",       "Draw it. Guess it. Laugh together.",                "Creative", "color-wand-outline",            "New",     "10 min", "Medium"),
-  g("caption-this",       "Caption This",         "Write the funniest caption for a surprise image.",  "Creative", "image-outline",                 "Popular", "5 min",  "Easy"),
   g("photo-prompt",       "Photo Prompt",         "Capture today's challenge together.",               "Creative", "camera-outline",                "Daily",   "5 min",  "Easy"),
 ];
 

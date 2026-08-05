@@ -26,7 +26,7 @@ import { SavedMealsProvider } from "../context/SavedMealsContext";
 import { SavedDatesProvider } from "../context/SavedDatesContext";
 import { StreakProvider } from "../context/StreakContext";
 import { NotificationsProvider, useNotifications } from "../context/NotificationsContext";
-import { CheckInProvider } from "../context/CheckInContext";
+import { CheckInProvider, useCheckIn } from "../context/CheckInContext";
 import { PartnerNotesProvider } from "../context/PartnerNotesContext";
 import { NudgesProvider } from "../context/NudgesContext";
 import { RelationshipSnapshotProvider } from "../context/RelationshipSnapshotContext";
@@ -43,6 +43,7 @@ import { DatePreferencesProvider } from "../context/DatePreferencesContext";
 import { FaithJourneyProvider } from "../context/FaithJourneyContext";
 import { FamilyNightProvider } from "../context/FamilyNightContext";
 import { GameSessionProvider } from "../context/GameSessionContext";
+import { CheatSheetProvider } from "../context/CheatSheetContext";
 import { Notifications } from "../lib/notificationService";
 import { savePushToken } from "../lib/pairingService";
 import { resolveGameDeepLink } from "../lib/gameDeepLink";
@@ -302,13 +303,23 @@ function AppShell() {
   const [splashDone, setSplashDone] = useState(false);
   const contentFade = useRef(new Animated.Value(0)).current;
 
-  // Splash plays first and waits internally for `isLoaded` before fading out,
-  // so there is no separate blank/white gate after it — the moment splash
-  // hands off, real data is already loaded and Home fades directly in.
+  const { dailyStatusLoaded } = useCheckIn();
+
+  // Home-bound users ALSO wait for today's Daily Check-In status to load, so Home
+  // never renders (or flashes) before the launch check-in decision. Onboarding /
+  // pairing / sign-in and users who disabled the check-in are unaffected. (The
+  // CheckInProvider arms a timeout fallback, so this can never hang the splash.)
+  const willRouteHome = sessionActive && onboardingComplete && pairingComplete && !incomingPartnerCelebration;
+  const checkInGate = willRouteHome && user?.enableDailyCheckIn !== false;
+  const splashReady = isLoaded && (!checkInGate || dailyStatusLoaded);
+
+  // Splash plays first and waits internally for `isLoaded` (and the check-in gate)
+  // before fading out, so there is no separate blank/white gate after it — the
+  // moment splash hands off, real data is already loaded and Home fades in.
   if (!splashDone) {
     return (
       <SplashScreen
-        ready={isLoaded}
+        ready={splashReady}
         onDone={() => {
           setSplashDone(true);
           Animated.timing(contentFade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
@@ -498,10 +509,12 @@ function AuthenticatedApp() {
     <DatePreferencesProvider>
     <FamilyNightProvider>
     <GameSessionProvider>
+    <CheatSheetProvider>
         <StatusBar style="auto" />
         <AppShell />
         <PushTokenRegistrar />
         <ProvidersUnmountSignal />
+    </CheatSheetProvider>
     </GameSessionProvider>
     </FamilyNightProvider>
     </DatePreferencesProvider>

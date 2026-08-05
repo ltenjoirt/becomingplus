@@ -9,11 +9,15 @@ import { useTheme } from "../../context/ThemeContext";
 // any timed multiplayer round.
 // ──────────────────────────────────────────────────────────────────────────────
 
-export function GameTimer({ startedAt, durationSec, accent, onExpire }: {
+export function GameTimer({ startedAt, durationSec, accent, onExpire, stopped }: {
   startedAt: string | null;
   durationSec: number;
   accent: string;
   onExpire?: () => void;
+  // When true the countdown is CANCELLED — the interval is torn down and onExpire
+  // can never fire. Used to end a round the instant it's solved, so a correct
+  // guess never has to wait for (or be overridden by) the clock.
+  stopped?: boolean;
 }) {
   const { colors } = useTheme();
   const startMs = startedAt ? Date.parse(startedAt) : Date.now();
@@ -22,6 +26,7 @@ export function GameTimer({ startedAt, durationSec, accent, onExpire }: {
   const firedRef = useRef(false);
 
   useEffect(() => {
+    if (stopped) return;                 // cancelled — no ticking, no expire callback
     firedRef.current = false;
     const tick = () => {
       const elapsed = (Date.now() - startMs) / 1000;
@@ -34,7 +39,7 @@ export function GameTimer({ startedAt, durationSec, accent, onExpire }: {
     const iv = setInterval(tick, 250);
     return () => clearInterval(iv);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startedAt, durationSec]);
+  }, [startedAt, durationSec, stopped]);
 
   const secs = Math.ceil(remaining);
   const warn = secs <= 10;

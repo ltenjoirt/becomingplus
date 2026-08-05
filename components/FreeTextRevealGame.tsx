@@ -19,7 +19,7 @@ import { GAME_RULES } from "../constants/gameRules";
 
 // ── Free-text reveal engine ───────────────────────────────────────────────────
 // The reusable player for every WRITE-then-REVEAL conversation game (Finish the
-// Sentence, Caption This, and any future text-answer game). It shares the exact
+// Sentence and any future text-answer game). It shares the exact
 // same session model as the choice games — instant/async play, per-answer save,
 // race-safe "both done", delayed reveal, notifications — via the ONE shared flow
 // hook (useRevealGameFlow). It only ADDS free-text response support:
@@ -27,8 +27,6 @@ import { GAME_RULES } from "../constants/gameRules";
 //   • local draft preservation across backgrounding / app close,
 //   • a SAFE submit: it never advances or locks a response until the save is
 //     persisted-or-queued, and keeps the draft + offers retry on a hard failure,
-//   • an optional per-round image (Caption This) resolved from a stable id in
-//     the session, so both partners always see the identical image,
 //   • per-response reactions on the reveal screen (react / favorite / vote).
 // Each game is a thin content/copy wrapper around this — no game re-implements
 // multiplayer, saving, or results.
@@ -36,11 +34,7 @@ import { GAME_RULES } from "../constants/gameRules";
 
 export type FreeTextPrompt = {
   id:      string;
-  prompt:  string;   // sentence starter, caption instruction, etc.
-  // Optional bundled/local image for the round (Caption This). Rendered from
-  // this stable descriptor — never a remote URL — and the round id lives in the
-  // session, so both partners always get the identical image, even after reopen.
-  image?:  { emoji: string; accent: string; alt: string };
+  prompt:  string;   // sentence starter, etc.
 };
 
 export type FreeTextReaction = { id: string; label: string; icon: string };
@@ -239,9 +233,7 @@ function FreeTextRevealContent(props: FreeTextRevealGameProps & { session: GameS
               return (
                 <View key={qid} style={[S.revealCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
                   <Text style={[S.revealPrompt, { color: colors.mutedForeground }]}>{unitLabel} {i + 1}</Text>
-                  {p.image
-                    ? <CaptionImage image={p.image} S={S} />
-                    : <Text style={[S.revealPromptText, { color: colors.foreground }]}>{p.prompt}</Text>}
+                  <Text style={[S.revealPromptText, { color: colors.foreground }]}>{p.prompt}</Text>
                   <View style={{ gap: 12, marginTop: 12 }}>
                     <ResponseBlock
                       label={myName} labelColor={accentColor} bg={accentColor + "12"} border={accentColor + "33"}
@@ -343,13 +335,9 @@ function FreeTextRevealContent(props: FreeTextRevealGameProps & { session: GameS
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={S.scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
             <Animated.View style={{ opacity: cardOpacity, gap: 16 }}>
-              {current.image
-                ? <CaptionImage image={current.image} S={S} caption={current.prompt} />
-                : (
-                  <View style={[S.promptCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
-                    <Text style={[S.promptCardText, { color: colors.foreground }]}>{current.prompt}</Text>
-                  </View>
-                )}
+              <View style={[S.promptCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
+                <Text style={[S.promptCardText, { color: colors.foreground }]}>{current.prompt}</Text>
+              </View>
               <TextInput
                 style={[S.input, { backgroundColor: colors.surface, color: colors.foreground, borderColor: (saveStatus === "error" ? "#EF4444" : accentColor) + "40" }]}
                 value={draft}
@@ -390,20 +378,6 @@ function FreeTextRevealContent(props: FreeTextRevealGameProps & { session: GameS
       )}
       <StartingOverOverlay visible={restarting} />
     </KeyboardAvoidingView>
-  );
-}
-
-// A bundled/local "image" for Caption This — a framed scene drawn from a stable
-// emoji descriptor (no remote URL). Falls back gracefully if somehow missing.
-function CaptionImage({ image, S, caption }: { image?: FreeTextPrompt["image"]; S: any; caption?: string }) {
-  if (!image) return <View style={S.imageFallback}><Ionicons name="image-outline" size={40} color="#fff" /></View>;
-  return (
-    <View>
-      <LinearGradient colors={[image.accent, image.accent + "AA"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={S.imageCard}>
-        <Text style={{ fontSize: 72 }}>{image.emoji}</Text>
-      </LinearGradient>
-      <Text style={S.imageAlt}>{caption || image.alt}</Text>
-    </View>
   );
 }
 
@@ -476,11 +450,6 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   metaRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 18 },
   charCount: { fontSize: 12, fontWeight: "700" },
   saveError: { fontSize: 12.5, fontWeight: "700", color: "#EF4444", flex: 1 },
-
-  // Caption This image
-  imageCard: { height: 190, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  imageFallback: { height: 190, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "#64748B" },
-  imageAlt: { fontSize: 13, fontWeight: "600", color: c.mutedForeground, textAlign: "center", marginTop: 8 },
 
   footer: { paddingHorizontal: 20, paddingTop: 8 },
   nextBtnWrap: { borderRadius: 16, overflow: "hidden" },

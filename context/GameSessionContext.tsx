@@ -15,7 +15,6 @@ import { createInitialState as createFinishSentenceState, type FinishSentenceSta
 import { createInitialState as createRankItState, RANK_IT_TOTAL_ROUNDS, type RankItState } from "../lib/rankIt/model";
 import { pickRankItCategoryIds } from "../constants/rankItCategories";
 import { createInitialState as createDrawTogetherState, type DrawTogetherState } from "../lib/drawTogether/model";
-import { createCaptionThisState, type CaptionThisState } from "../lib/captionThis/model";
 import { pickDrawModifier } from "../constants/drawPrompts";
 import { POINTER_COLLECTION, pointerDocId, shouldJoinExisting } from "../lib/gameSession/pairing";
 
@@ -39,7 +38,7 @@ import { POINTER_COLLECTION, pointerDocId, shouldJoinExisting } from "../lib/gam
 export type PlayGameType =
   | "most_likely" | "truth_or_dare"
   // Free-text write-then-reveal games (FreeTextRevealGame engine).
-  | "finish_sentence" | "caption_this"
+  | "finish_sentence"
   // Creative media-submission games (useCreativeGameFlow).
   | "draw_together"
   | "photo_prompt"
@@ -143,10 +142,6 @@ export type GameSession = {
   // Draw Together — collaborative turn-based drawing (one shared canvas, 6 turns).
   // Absent until initialized; synced to both partners via the session listener.
   drawTogether?:      DrawTogetherState;
-  // Caption This — couples laughter game (host picks a category, both secretly
-  // pick a caption per image, reveal + react, no scores). Lives on the doc so the
-  // one session listener syncs it to both partners. See lib/captionThis/model.
-  captionThis?:       CaptionThisState;
   // ── Shared two-player Ready gate (synchronous games) ───────────────────────
   // Standardized start flow: invite codes who've tapped "I'm Ready", and the
   // single server timestamp both devices derive the 3·2·1 countdown from. See
@@ -400,10 +395,6 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
     if (gameType === "draw_together") {
       session.drawTogether = createDrawTogetherState(participantIds, pickDrawModifier(), now, myCode);
     }
-    // Caption This — host picks a category before images/cards are built.
-    if (gameType === "caption_this") {
-      session.captionThis = createCaptionThisState(participantIds, myCode, now);
-    }
     return session;
   }, [myCode, partnerCode, coupleId]);
 
@@ -550,7 +541,7 @@ export function GameSessionProvider({ children }: { children: React.ReactNode })
   }, [myCode, startSession, clearLocalGameState]);
 
   // Alias — the shared restart is the same for every conversation prompt game
-  // (Finish the Sentence, Caption This, Rank It, etc.); they all call this one
+  // (Finish the Sentence, Rank It, etc.); they all call this one
   // function, never their own logic.
   const restartConversationGame = restartGameSession;
 

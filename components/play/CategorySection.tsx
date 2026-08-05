@@ -4,6 +4,7 @@ import { useTheme } from "../../context/ThemeContext";
 import type { Game, GameCategory } from "../../constants/playGames";
 import { CATEGORY_SUBTITLE } from "../../constants/playGames";
 import { GameCard } from "./GameCard";
+import { GameCardSkeleton } from "./GameCardSkeleton";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CategorySection — a section header (category + subtitle) above one horizontal
@@ -11,12 +12,14 @@ import { GameCard } from "./GameCard";
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function CategorySection({
-  category, games, onSelect, edgePadding = 20,
+  category, games, onSelect, edgePadding = 20, ready = true,
 }: {
   category: GameCategory;
   games: Game[];
   onSelect: (game: Game) => void;
   edgePadding?: number;
+  /** When false, the row shows shimmer skeletons until all artwork is cached. */
+  ready?: boolean;
 }) {
   const { colors } = useTheme();
   if (games.length === 0) return null;
@@ -33,9 +36,11 @@ export function CategorySection({
         decelerationRate="fast"
         contentContainerStyle={{ paddingHorizontal: edgePadding, gap: 14 }}
       >
-        {games.map((game, i) => (
-          <GameCard key={game.id} game={game} index={i} onPress={() => onSelect(game)} />
-        ))}
+        {ready
+          ? games.map((game, i) => (
+              <GameCard key={game.id} game={game} index={i} onSelect={onSelect} />
+            ))
+          : games.map((game) => <GameCardSkeleton key={game.id} />)}
       </ScrollView>
     </View>
   );

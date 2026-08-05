@@ -11,7 +11,6 @@ import { TruthOrDareGameScreen } from "../components/TruthOrDareGameScreen";
 import { FinishSentenceGame } from "../components/finishSentence/FinishSentenceGame";
 import { RankItGame } from "../components/rankIt/RankItGame";
 import { ReadyGate } from "../components/ReadyGate";
-import { CaptionThisGameScreen } from "../components/CaptionThisGameScreen";
 import { DrawTogetherGame } from "../components/drawTogether/DrawTogetherGame";
 import { PhotoPromptGameScreen } from "../components/PhotoPromptGameScreen";
 import { GameLoading } from "../components/play/GameLoading";
@@ -159,8 +158,6 @@ export default function PlayGameSessionScreen() {
         return <FinishSentenceGame {...commonProps} onPlayAgain={() => handlePlayAgain("finish_sentence")} />;
       case "rank_it":
         return <RankItGame {...commonProps} onPlayAgain={() => handlePlayAgain("rank_it")} />;
-      case "caption_this":
-        return <CaptionThisGameScreen {...commonProps} onPlayAgain={() => handlePlayAgain("caption_this")} />;
       case "draw_together":
         return <DrawTogetherGame {...commonProps} onPlayAgain={() => handlePlayAgain("draw_together")} />;
       case "photo_prompt":

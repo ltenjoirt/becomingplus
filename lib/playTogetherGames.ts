@@ -1,7 +1,6 @@
 import { PlayGameType } from "../context/GameSessionContext";
 import { MOST_LIKELY_TO } from "./playTogetherContent/mostLikelyTo";
 import { FINISH_THE_SENTENCE } from "./playTogetherContent/finishTheSentence";
-import { CAPTION_ROUNDS_PER_GAME } from "./playTogetherContent/captionThis";
 import { DRAW_PROMPTS } from "../constants/drawPrompts";
 import { PHOTO_PROMPTS } from "../constants/photoPrompts";
 
@@ -39,11 +38,6 @@ export const PLAY_GAME_META: Record<PlayGameType, {
     label: "Finish the Sentence", icon: "create-outline", emoji: "✍️", color: "#FF4FA3",
     total: FINISH_THE_SENTENCE.length, hasComparison: true,
     description: "Complete each other's sentences in your own words, then reveal them side by side.",
-  },
-  caption_this: {
-    label: "Caption This", icon: "chatbubble-ellipses-outline", emoji: "💬", color: "#8B5CF6",
-    total: CAPTION_ROUNDS_PER_GAME, hasComparison: false,
-    description: "Pick a category, then laugh together — both of you choose the funniest caption for each image.",
   },
   draw_together: {
     label: "Draw Together", icon: "brush-outline", emoji: "🎨", color: "#8B5CF6",
@@ -92,8 +86,6 @@ export const PLAY_GAME_ORDER: PlayGameType[] = ["rank_it", "most_likely", "truth
 export const QUESTION_ID_BANKS: Partial<Record<PlayGameType, string[]>> = {
   most_likely:       MOST_LIKELY_TO.map(q => q.id),
   finish_sentence:   FINISH_THE_SENTENCE.map(q => q.id),
-  // Caption This keeps its whole game state on session.captionThis (category,
-  // rounds, picks, reactions) — it needs no question-id bank.
   // Draw Together's "bank" is the prompt library; one prompt id is drawn per
   // session (ROUNDS_PER_GAME = 1) and stored so both partners share it.
   draw_together:     DRAW_PROMPTS.map(p => p.id),
@@ -108,7 +100,6 @@ export const QUESTION_ID_BANKS: Partial<Record<PlayGameType, string[]>> = {
 export const CATALOG_GAME_TYPE: Record<string, PlayGameType> = {
   "rank-it":           "rank_it",
   "finish-sentence":   "finish_sentence",
-  "caption-this":      "caption_this",
   "draw-together":     "draw_together",
   "photo-prompt":      "photo_prompt",
   "tic-tac-toe":       "tic_tac_toe",

@@ -52,7 +52,7 @@ export const TURN_GAMES = new Set<string>([
 // the completedBy/status model (markParticipantComplete).
 export const COMPLETION_GAMES = new Set<string>([
   "most_likely",
-  "finish_sentence", "caption_this", "draw_together", "photo_prompt",
+  "finish_sentence", "draw_together", "photo_prompt",
 ]);
 
 /**
@@ -154,7 +154,6 @@ export const GAME_LABELS: Record<string, string> = {
   draw_together: "Draw Together",
   photo_prompt: "Photo Prompt",
   finish_sentence: "Finish the Sentence",
-  caption_this: "Caption This",
   most_likely: "Most Likely To",
   rank_it: "Rank It",
   truth_or_dare: "Truth or Dare",

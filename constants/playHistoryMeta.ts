@@ -37,7 +37,6 @@ const META: Record<PlayTogetherGameType, Meta> = {
   most_likely:       { label: "Most Likely To",    filter: "Conversation" },
   truth_or_dare:     { label: "Truth or Dare",     filter: "Conversation" },
   finish_sentence:   { label: "Finish the Sentence", filter: "Conversation", sceneId: "finish-sentence" },
-  caption_this:      { label: "Caption This",      filter: "Conversation", sceneId: "caption-this" },
   draw_together:     { label: "Draw Together",     filter: "Creative", sceneId: "draw-together" },
   photo_prompt:      { label: "Photo Prompt",      filter: "Creative", sceneId: "photo-prompt" },
   tic_tac_toe:       { label: "Tic Tac Toe",       filter: "Competition", sceneId: "tic-tac-toe" },

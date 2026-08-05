@@ -1,5 +1,6 @@
 import React from "react";
-import { View, Image, StyleSheet, ViewStyle, ImageSourcePropType } from "react-native";
+import { View, StyleSheet, ViewStyle } from "react-native";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import type { GameCategory } from "../../constants/playGames";
@@ -34,24 +35,23 @@ function darken(hex: string, factor: number): string {
 //   2. Uncomment that game's line below.
 // That's the only change — the sizing, contain-fit, soft shadow, gradient
 // panel, and vignette are already handled for every entry.
-const GAME_HERO_IMAGES: Partial<Record<string, ImageSourcePropType>> = {
+export const GAME_HERO_IMAGES: Partial<Record<string, number>> = {
   // ── Conversation ──
   "rank-it":             require("../../assets/play/rank-it.png"),
   "finish-sentence":     require("../../assets/play/finish-sentence.png"),
   "know-your-partner":   require("../../assets/play/know-your-partner.png"),
 
   // ── Competition ──
-  // "tic-tac-toe":         require("../../assets/play/tic-tac-toe.png"),
-  // "connect-four":        require("../../assets/play/connect-four.png"),
-  // "dots-and-boxes":      require("../../assets/play/dots-and-boxes.png"),
-  // "hangman":             require("../../assets/play/hangman.png"),
+  "tic-tac-toe":         require("../../assets/play/tic-tac-toe.png"),
+  "connect-four":        require("../../assets/play/connect-four.png"),
+  "dots-and-boxes":      require("../../assets/play/dots-and-boxes.png"),
+  "hangman":             require("../../assets/play/hangman.png"),
   // "rock-paper-scissors": require("../../assets/play/rock-paper-scissors.png"),
 
   // ── Creative ──
-  // "draw-together":       require("../../assets/play/draw-together.png"),
-  // "sketch-and-guess":    require("../../assets/play/sketch-and-guess.png"),
-  // "caption-this":        require("../../assets/play/caption-this.png"),
-  // "photo-prompt":        require("../../assets/play/photo-prompt.png"),
+  "draw-together":       require("../../assets/play/draw-together.png"),
+  "sketch-and-guess":    require("../../assets/play/sketch-and-guess.png"),
+  "photo-prompt":        require("../../assets/play/photo-prompt.png"),
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -65,7 +65,7 @@ const GAME_HERO_IMAGES: Partial<Record<string, ImageSourcePropType>> = {
 // and the Partner Quiz intro — one look, several sizes via iconSize.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function GameArtwork({
+function GameArtworkBase({
   icon, accent, gameId, category, radius = 20, iconSize = 44, style, darkMode,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
@@ -129,7 +129,13 @@ export function GameArtwork({
                 elevation: 6,
               }}
             >
-              <Image source={heroImage} resizeMode="contain" style={{ width: "100%", height: "100%" }} />
+              <Image
+                source={heroImage}
+                contentFit="contain"
+                cachePolicy="memory-disk"
+                transition={0}
+                style={{ width: "100%", height: "100%" }}
+              />
             </View>
           : hasScene
             ? <GameSceneSvg gameId={gameId} category={category} tones={tones} size={sceneSize} />
@@ -138,5 +144,9 @@ export function GameArtwork({
     </View>
   );
 }
+
+// Memoized: its props are stable primitives from the (constant) game data, so a
+// parent re-render never re-runs the gradients / image decode.
+export const GameArtwork = React.memo(GameArtworkBase);
 
 export default GameArtwork;

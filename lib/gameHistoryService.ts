@@ -8,7 +8,6 @@ export type PlayTogetherGameType =
   | "most_likely"
   | "truth_or_dare"
   | "finish_sentence"
-  | "caption_this"
   | "draw_together"
   | "photo_prompt"
   | "tic_tac_toe"

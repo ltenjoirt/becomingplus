@@ -659,39 +659,56 @@ function ArtistCanvas({ match, partnerName, colors, S, insetsBottom }: {
     syncStrokes(nxt);
   };
 
-  // The Artist's device holds the secret answer, so it evaluates incoming
-  // guesses — during BOTH the main draw and the final-guess window. First correct
-  // guess ends the round (reveal + score).
+  // The Artist's device holds the secret, so it's the one that KNOWS a guess is
+  // correct. Derive that the moment it lands (matched locally against the secret,
+  // or already flagged by the solve write) so every timer/callback below can bail
+  // instantly — the round never waits on, or gets overridden by, the clock.
+  const roundSolved =
+    (match.guesses ?? []).some(g => g.correct || (!!secret?.prompt && isGuessCorrect(g.text, secret.prompt!)));
+
+  // First correct guess ends the round instantly (reveal + score). A one-shot ref
+  // makes detection fire EXACTLY once per round — never twice as the write
+  // propagates or the effect re-runs — so the winner is determined only once.
+  const solveGuardRef = useRef(false);
+  useEffect(() => { solveGuardRef.current = false; }, [match.round]); // reset each round
   useEffect(() => {
+    if (solveGuardRef.current) return;
     if (!secret?.prompt || (match.status !== "drawing" && match.status !== "final_guess")) return;
     const hit = (match.guesses ?? []).find(g => !g.correct && isGuessCorrect(g.text, secret.prompt!));
-    if (hit) solveSketchRound(match.id, hit.at, secret.prompt, secret.category ?? undefined).catch(() => {});
-  }, [match.guesses, match.status, secret?.prompt, secret?.category, match.id]);
+    if (!hit) return;
+    solveGuardRef.current = true;   // lock out BEFORE any await → a single solve
+    setLocked(true);                // reflect success immediately on the canvas
+    solveSketchRound(match.id, hit.at, secret.prompt, secret.category ?? undefined).catch(() => {});
+  }, [match.guesses, match.status, secret?.prompt, secret?.category, match.id, match.round]);
 
   // Drawing timer hit 0 → lock the canvas and open the 5s final-guess window
-  // (no secret needed — either device can drive it).
-  const onDrawExpire = () => { setLocked(true); beginFinalGuess(match.id).catch(() => {}); };
+  // (no secret needed — either device can drive it). A correct guess short-circuits
+  // this: once solved we never fall through to the final window or the timeout.
+  const onDrawExpire = () => { if (roundSolved) return; setLocked(true); beginFinalGuess(match.id).catch(() => {}); };
   // Final-guess window ended → reveal with the real answer (Artist holds it).
   const onFinalExpire = () => {
-    if (secret?.prompt) timeoutSketchRound(match.id, secret.prompt, secret.category ?? undefined).catch(() => {});
+    if (roundSolved || !secret?.prompt) return;
+    timeoutSketchRound(match.id, secret.prompt, secret.category ?? undefined).catch(() => {});
   };
 
   // ── Robust recovery (no phase can hang, incl. reopen / secret-load race) ─────
-  // If we're still "drawing" and the clock ran out → open the final window.
+  // If we're still "drawing" and the clock ran out → open the final window. Never
+  // once the round is already solved.
   useEffect(() => {
+    if (roundSolved) return;
     if (match.status === "drawing" && isSketchRoundExpired(match)) {
       setLocked(true);
       beginFinalGuess(match.id).catch(() => {});
     }
-  }, [match.status, match.roundStartedAt, match.id]);
+  }, [match.status, match.roundStartedAt, match.id, roundSolved]);
   // If we're in "final_guess", the window ran out, and the secret has loaded →
   // reveal. Re-runs when the secret loads, fixing the one-shot onExpire race.
   useEffect(() => {
-    if (match.status !== "final_guess" || !secret?.prompt) return;
+    if (roundSolved || match.status !== "final_guess" || !secret?.prompt) return;
     if (isFinalGuessExpired(match)) {
       timeoutSketchRound(match.id, secret.prompt, secret.category ?? undefined).catch(() => {});
     }
-  }, [match.status, match.finalGuessStartedAt, secret?.prompt, secret?.category, match.id]);
+  }, [match.status, match.finalGuessStartedAt, secret?.prompt, secret?.category, match.id, roundSolved]);
 
   // Throttled live streaming (~10/sec) of the in-progress stroke → the Guesser
   // renders it growing in near-real-time. Idle = no writes.
@@ -719,11 +736,11 @@ function ArtistCanvas({ match, partnerName, colors, S, insetsBottom }: {
       {isFinal ? (
         <View style={{ alignItems: "center", gap: 4, width: "100%" }}>
           <Text style={[S.finalLabel, { color: "#E1607E" }]}>Final guess</Text>
-          <GameTimer startedAt={match.finalGuessStartedAt} durationSec={SG_FINAL_GUESS_SECONDS} accent="#E1607E" onExpire={onFinalExpire} />
+          <GameTimer startedAt={match.finalGuessStartedAt} durationSec={SG_FINAL_GUESS_SECONDS} accent="#E1607E" onExpire={onFinalExpire} stopped={roundSolved} />
           <Text style={[S.catHint, { color: colors.mutedForeground }]}>Pencils down — {partnerName} is making a final guess…</Text>
         </View>
       ) : (
-        <GameTimer startedAt={match.roundStartedAt} durationSec={SG_ROUND_SECONDS} accent={ACCENT} onExpire={onDrawExpire} />
+        <GameTimer startedAt={match.roundStartedAt} durationSec={SG_ROUND_SECONDS} accent={ACCENT} onExpire={onDrawExpire} stopped={roundSolved} />
       )}
 
       <View
@@ -767,7 +784,13 @@ function GuesserWatch({ match, myCode, partnerName, colors, S, insetsBottom }: {
   const [text, setText] = useState("");
   const [kbOpen, setKbOpen] = useState(false);
 
+  // A correct guess has landed (the artist flags it in the shared guess list). Once
+  // solved, the guesser stops guessing and every local timer/timeout stands down —
+  // nothing should keep running after the round is won.
+  const roundSolved = (match.guesses ?? []).some(g => g.correct);
+
   const submit = () => {
+    if (roundSolved) return;              // stop accepting guesses after a correct answer
     const t = text.trim();
     if (!t || !myCode) return;
     setText("");
@@ -778,12 +801,13 @@ function GuesserWatch({ match, myCode, partnerName, colors, S, insetsBottom }: {
 
   // Drawing timer ran out → the guesser drives the move into the final-guess
   // window too (no secret needed), so leaving the draw phase never depends on the
-  // artist being present. Race-safe.
+  // artist being present. Race-safe. Skipped once the round is already solved.
   useEffect(() => {
+    if (roundSolved) return;
     if (match.status === "drawing" && isSketchRoundExpired(match)) {
       beginFinalGuess(match.id).catch(() => {});
     }
-  }, [match.status, match.roundStartedAt, match.id]);
+  }, [match.status, match.roundStartedAt, match.id, roundSolved]);
 
   // ── Deadlock breaker ─────────────────────────────────────────────────────────
   // The guesser can't read the secret answer, so normally the Artist reveals the
@@ -793,13 +817,14 @@ function GuesserWatch({ match, myCode, partnerName, colors, S, insetsBottom }: {
   // incl. on reopen, where their secret loads within ~1s) then force the reveal.
   // No-ops if the Artist resolved first.
   useEffect(() => {
+    if (roundSolved) return;              // solved → cancel any pending force-timeout
     if (match.status !== "final_guess" || !match.finalGuessStartedAt) return;
     const GRACE_MS = 3500; // artist gets the window + this grace to reveal the real word
     const target = Date.parse(match.finalGuessStartedAt) + SG_FINAL_GUESS_SECONDS * 1000 + GRACE_MS;
     const wait = Math.max(0, target - Date.now());
     const t = setTimeout(() => { forceTimeoutSketchRound(match.id).catch(() => {}); }, wait);
     return () => clearTimeout(t);
-  }, [match.status, match.finalGuessStartedAt, match.id]);
+  }, [match.status, match.finalGuessStartedAt, match.id, roundSolved]);
 
   useEffect(() => {
     const showEvt = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
@@ -833,8 +858,8 @@ function GuesserWatch({ match, myCode, partnerName, colors, S, insetsBottom }: {
               : <Text style={[S.promptWord, { color: colors.foreground, fontSize: 15 }]} numberOfLines={1}>{partnerName} is drawing…</Text>}
         </View>
         {isFinal
-          ? <GameTimer startedAt={match.finalGuessStartedAt} durationSec={SG_FINAL_GUESS_SECONDS} accent="#E1607E" />
-          : <GameTimer startedAt={match.roundStartedAt} durationSec={SG_ROUND_SECONDS} accent={ACCENT} />}
+          ? <GameTimer startedAt={match.finalGuessStartedAt} durationSec={SG_FINAL_GUESS_SECONDS} accent="#E1607E" stopped={roundSolved} />
+          : <GameTimer startedAt={match.roundStartedAt} durationSec={SG_ROUND_SECONDS} accent={ACCENT} stopped={roundSolved} />}
       </View>
 
       {/* Middle — dedicated canvas region. Flexes to fill; the drawing is
@@ -878,11 +903,12 @@ function GuesserWatch({ match, myCode, partnerName, colors, S, insetsBottom }: {
       <View style={[S.inputRow, { paddingBottom: kbOpen ? 8 : insetsBottom + 8, backgroundColor: colors.background, borderTopColor: colors.border + "40" }]}>
         <TextInput
           value={text} onChangeText={setText} onSubmitEditing={submit} returnKeyType="send" blurOnSubmit={false}
+          editable={!roundSolved}
           placeholder="Type your guess…" placeholderTextColor={colors.mutedForeground} autoCorrect autoCapitalize="none"
           style={[S.guessInput, { backgroundColor: colors.card, borderColor: colors.border + "60", color: colors.foreground }]}
           accessibilityLabel="Guess input"
         />
-        <Pressable onPress={submit} disabled={!text.trim()} accessibilityRole="button" accessibilityLabel="Submit guess" style={[S.guessSend, { backgroundColor: ACCENT, opacity: text.trim() ? 1 : 0.5 }]}>
+        <Pressable onPress={submit} disabled={!text.trim() || roundSolved} accessibilityRole="button" accessibilityLabel="Submit guess" style={[S.guessSend, { backgroundColor: ACCENT, opacity: text.trim() && !roundSolved ? 1 : 0.5 }]}>
           <Ionicons name="arrow-up" size={22} color="#fff" />
         </Pressable>
       </View>

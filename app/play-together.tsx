@@ -12,6 +12,7 @@ import {
 } from "../constants/playGames";
 import { CATALOG_GAME_TYPE, PLAY_GAME_META, buildSessionQuestionIds } from "../lib/playTogetherGames";
 import { CategorySection } from "../components/play/CategorySection";
+import { usePlayArtworkReady } from "../lib/playArtwork";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Play Together — Phase 1 browsing home. Title + subtitle, a daily featured hero,
@@ -30,25 +31,37 @@ export default function PlayTogetherScreen() {
   const pending = usePendingGameSessions(myCode);
   const { deleteGameSession, findActiveSession, startSession, findOrStartSession } = useGameSessionActions();
   const [launchingId, setLaunchingId] = React.useState<string | null>(null);
+  // Stable guards read inside the memoized handlers (so cards don't re-render
+  // when `pending`/`launchingId` change on a live-session update).
+  const launchingRef = React.useRef(false);
+  const pendingRef = React.useRef(pending);
+  React.useEffect(() => { pendingRef.current = pending; }, [pending]);
+
+  // Preload every game illustration before the cards show artwork.
+  const artworkReady = usePlayArtworkReady();
+
+  const openSession = React.useCallback((sessionId: string) => {
+    router.push({ pathname: "/play-game-session", params: { sessionId } } as any);
+  }, [router]);
 
   // Tapping a game card drops straight into gameplay — no details/landing page.
   // If the couple already has an unfinished session for this game, resume it;
   // otherwise create a fresh session and open it. (Sketch & Guess and Know Your
-  // Partner keep their own dedicated screens + match models.)
-  const openGame = async (game: Game) => {
-    if (launchingId) return;
+  // Partner keep their own dedicated screens + match models.) Memoized so the
+  // GameCards it's passed to stay memoized.
+  const openGame = React.useCallback(async (game: Game) => {
+    if (launchingRef.current) return;
     if (game.id === "sketch-and-guess") { router.push("/sketch-guess" as any); return; }
     if (game.id === "know-your-partner") { router.push("/partner-quiz" as any); return; }
     const gameType = CATALOG_GAME_TYPE[game.id];
     if (!gameType) { Alert.alert(game.title, "This game is coming soon."); return; }
-    // Instant resume: `pending` is the same live, couple-scoped set of unfinished
-    // sessions `findActiveSession` reads — but already in memory, so resuming an
-    // in-progress game needs zero network round-trip and no loading screen.
-    const live = pending.find(s => s.gameType === gameType);
+    // Instant resume from the live, couple-scoped set of unfinished sessions
+    // (already in memory) — zero network round-trip, no loading screen.
+    const live = pendingRef.current.find(s => s.gameType === gameType);
     if (live) { openSession(live.id); return; }
     // Nothing in progress locally → race-safe find-or-create against the couple's
-    // shared pointer, so two simultaneous taps converge on ONE session instead of
-    // creating duplicates. Finish the Sentence keeps its existing working path.
+    // shared pointer, so two simultaneous taps converge on ONE session.
+    launchingRef.current = true;
     setLaunchingId(game.id);
     try {
       const qids = buildSessionQuestionIds(gameType);
@@ -57,13 +70,10 @@ export default function PlayTogetherScreen() {
         : await findOrStartSession(gameType, PLAY_GAME_META[gameType].label, "separate", qids);
       if (sessionId) router.push({ pathname: "/play-game-session", params: { sessionId } } as any);
     } finally {
+      launchingRef.current = false;
       setLaunchingId(null);
     }
-  };
-
-  const openSession = (sessionId: string) => {
-    router.push({ pathname: "/play-game-session", params: { sessionId } } as any);
-  };
+  }, [router, openSession, findActiveSession, startSession, findOrStartSession]);
 
   // Present-only status for the hero card, derived purely from the live session
   // doc (no new Firestore reads): results ready → resume to compare; you've
@@ -197,6 +207,7 @@ export default function PlayTogetherScreen() {
             games={gamesByCategory(cat)}
             onSelect={openGame}
             edgePadding={EDGE}
+            ready={artworkReady}
           />
         ))}
       </ScrollView>

@@ -167,19 +167,6 @@ const SCENES: Record<string, (t: Tones) => React.ReactNode> = {
     </G>
   </>),
 
-  "caption-this": t => (<>
-    {shadow(t)}
-    <Rect x={22} y={26} width={44} height={40} rx={6} fill={t.paper} stroke={t.mid} strokeWidth={1.5} />
-    <Rect x={26} y={30} width={36} height={24} rx={3} fill={t.accent} opacity={0.9} />
-    <Circle cx={35} cy={40} r={3.5} fill={t.light} opacity={0.85} />
-    <Path d="M26 54 l8 -10 l6 6 l6 -8 l10 12 z" fill={t.light} opacity={0.55} />
-    <G>
-      <Path d="M56 52 h20 a7 7 0 0 1 7 7 v10 a7 7 0 0 1 -7 7 h-9 l-7 7 v-7 h-4 a7 7 0 0 1 -7 -7 v-10 a7 7 0 0 1 7 -7 z" fill={t.accent} />
-      <Rect x={57} y={60} width={16} height={2.6} rx={1.3} fill={t.light} opacity={0.85} />
-      <Rect x={57} y={66} width={11} height={2.6} rx={1.3} fill={t.light} opacity={0.6} />
-    </G>
-  </>),
-
   // How Well Do You Know Your Partner? — a heart with brain "gyri" inside,
   // plus a small spark. Reads as head + heart: knowing your partner.
   "know-your-partner": t => (<>

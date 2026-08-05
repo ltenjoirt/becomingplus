@@ -37,6 +37,7 @@ if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental
 import { ProgressBar, SectionHeader, NotificationBadge, AnimatedPressable } from "../../components/ui";
 import { useUser, getConnectionLabel } from "../../context/UserContext";
 import { selectDailyQuestion } from "../../lib/checkInQuestionSelector";
+import { shouldAutoOpenDailyCheckIn, consumeDailyCheckInPrompt } from "../../lib/dailyCheckInGate";
 import { useTheme } from "../../context/ThemeContext";
 import { useCalendar } from "../../context/CalendarContext";
 import { useChallenges, Challenge } from "../../context/ChallengesContext";
@@ -925,13 +926,14 @@ const journeyLogStyles = StyleSheet.create({
 });
 
 // ── Solo Check-In Modal (2 steps: mood → focus) ────────────────────────────────
-function SoloCheckInModal({ visible, onClose, onSubmit, submitting, colors, S }: {
-  visible:    boolean;
-  onClose:    () => void;
-  onSubmit:   (mood: SoloMood, focus: SoloFocus) => void;
-  submitting: boolean;
-  colors:     ThemeColors;
-  S:          ReturnType<typeof makeStyles>;
+function SoloCheckInModal({ visible, onClose, onSubmit, submitting, colors, S, autoLaunched }: {
+  visible:      boolean;
+  onClose:      () => void;
+  onSubmit:     (mood: SoloMood, focus: SoloFocus) => void;
+  submitting:   boolean;
+  colors:       ThemeColors;
+  S:            ReturnType<typeof makeStyles>;
+  autoLaunched?: boolean;
 }) {
   const [step,  setStep]  = useState<1 | 2>(1);
   const [mood,  setMood]  = useState<SoloMood | null>(null);
@@ -969,7 +971,7 @@ function SoloCheckInModal({ visible, onClose, onSubmit, submitting, colors, S }:
               </View>
               <View style={S.modalBtns}>
                 <Pressable style={S.cancelBtn} onPress={onClose}>
-                  <Text style={S.cancelBtnText}>Cancel</Text>
+                  <Text style={S.cancelBtnText}>{autoLaunched ? "Not Right Now" : "Cancel"}</Text>
                 </Pressable>
                 <Pressable style={[S.confirmBtn, !mood && { opacity: 0.35 }]} onPress={() => mood && setStep(2)} disabled={!mood}>
                   <LinearGradient colors={[colors.primary, colors.accent]} style={S.confirmGrad}>
@@ -1082,14 +1084,15 @@ function SoloCheckInCard({ onCheckIn, colors, S }: {
 // ── Couple Check-In Modal ────────────────────────────────────────────────────
 const NEGATIVE_MOODS: CoupleMood[] = ["down", "stressed", "frustrated"];
 
-function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerName, colors, S }: {
-  visible:     boolean;
-  onClose:     () => void;
-  onSubmit:    (mood: CoupleMood, wantsSupport: boolean, dailyQuestion: string) => void;
-  submitting:  boolean;
-  partnerName: string;
-  colors:      ThemeColors;
-  S:           ReturnType<typeof makeStyles>;
+function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerName, colors, S, autoLaunched }: {
+  visible:      boolean;
+  onClose:      () => void;
+  onSubmit:     (mood: CoupleMood, wantsSupport: boolean, dailyQuestion: string) => void;
+  submitting:   boolean;
+  partnerName:  string;
+  colors:       ThemeColors;
+  S:            ReturnType<typeof makeStyles>;
+  autoLaunched?: boolean;
 }) {
   const { user, partner }                               = useUser();
   const { dailyQuestion, setCoupleDailyQuestion }       = useCheckIn();
@@ -1328,10 +1331,10 @@ function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerNam
                     <Pressable
                       onPress={runClose}
                       accessibilityRole="button"
-                      accessibilityLabel="Cancel"
+                      accessibilityLabel={autoLaunched ? "Not Right Now" : "Cancel"}
                       style={{ height: 54, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: colors.foreground + (darkMode ? "14" : "0C") }}
                     >
-                      <Text style={{ fontSize: 16, fontWeight: "700", color: colors.foreground + "CC" }}>Cancel</Text>
+                      <Text style={{ fontSize: 16, fontWeight: "700", color: colors.foreground + "CC" }}>{autoLaunched ? "Not Right Now" : "Cancel"}</Text>
                     </Pressable>
                   </Animated.View>
                 </>
@@ -1649,7 +1652,20 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       setDisplayedBest(streak.personalBest);
     }
   }, [streak.personalBest, justSetNewRecord]);
-  const [showCheckInModal, setShowCheckInModal] = useState(false);
+  // Launch gate: if this user hasn't done today's check-in (and it's enabled and
+  // not already auto-shown this launch), open the check-in immediately — the
+  // splash already waited for `dailyStatusLoaded`, so `checkedInToday` is accurate
+  // on first render and Home doesn't flash first. `checkInAutoLaunched` marks that
+  // this open was the automatic prompt (drives the "Not Right Now" label).
+  const autoOpenCheckIn = checkInEnabled && !checkedInToday && shouldAutoOpenDailyCheckIn(todayStr());
+  const [showCheckInModal, setShowCheckInModal] = useState(autoOpenCheckIn);
+  const [checkInAutoLaunched, setCheckInAutoLaunched] = useState(autoOpenCheckIn);
+
+  useEffect(() => {
+    // Consume today's auto-prompt so it won't reopen until a full relaunch or a
+    // new local day (whether the user completes it or taps "Not Right Now").
+    if (autoOpenCheckIn) consumeDailyCheckInPrompt(todayStr());
+  }, []);
   const [coachCardDismissed, setCoachCardDismissed] = useState(false);
   const [deleteTarget,    setDeleteTarget]    = useState<Goal | null>(null);
   const [longPressTarget, setLongPressTarget] = useState<Goal | null>(null);
@@ -1888,7 +1904,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // locally, keyed by date, so they clear automatically on a new day.
   type DailyCard = {
     id:               string;
-    type:             "checkin" | "devotional" | "living_faith" | "play" | "weekly_connection" | "journey";
+    type:             "checkin" | "devotional" | "living_faith" | "play" | "weekly_connection" | "journey" | "shared_calendar";
     title:            string;
     defaultPriority:  number;
     isAvailable:      boolean;   // partner / faith / set-up gating — unavailable cards are skipped
@@ -1915,7 +1931,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
           : "Ready"}
         onPress={() => bothCheckedIn ? router.push("/check-in-reflection" as any)
           : checkedInToday ? router.push("/check-in-answers" as any)
-          : setShowCheckInModal(true)}
+          : (setCheckInAutoLaunched(false), setShowCheckInModal(true))}
         badge={bothCheckedIn && !reflectionViewed ? "ready" : undefined}
         completed={bothCheckedIn}
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
@@ -2034,6 +2050,24 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
         statusText={weeklyConnection.status === "completed" ? "Complete" : "Today"}
         onPress={() => router.push("/weekly-connection" as any)}
         completed={weeklyConnection.status === "completed"}
+        width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
+    ),
+  });
+
+  // 6 — Shared Calendar (Phase 1). A standing preview/entry card for the couple's
+  // shared calendar. Never "completes" and never sinks to the back (like Play
+  // Together); tapping opens the existing Shared Calendar screen. Uses the exact
+  // same PriorityCard footprint/animation/typography as every other card — only
+  // the icon + accent differ. Phase 2 makes the status line show the nearest event.
+  dailyCards.push({
+    id: "shared_calendar", type: "shared_calendar", title: "Shared Calendar", defaultPriority: 650,
+    isAvailable: true, isCompletedToday: false, canMoveToBack: false,
+    render: (i) => (
+      <PriorityCard key="shared_calendar" icon="calendar-outline" color={PRIORITY_ACCENT.blue}
+        title="Shared Calendar"
+        statusText="See what's coming up"
+        onPress={() => router.push("/calendar" as any)}
+        completed={false}
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
     ),
   });
@@ -2490,6 +2524,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
         <SoloCheckInModal
           visible={showCheckInModal}
           onClose={() => setShowCheckInModal(false)}
+          autoLaunched={checkInAutoLaunched}
           onSubmit={(mood, focus) => { Vibration.vibrate([0, 30, 60, 30]); submitSoloCheckIn(mood, focus); addScoreEvent("check_in"); setShowCheckInModal(false); }}
           submitting={checkInSubmitting}
           colors={colors}
@@ -2499,6 +2534,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
         <CoupleCheckInModal
           visible={showCheckInModal}
           onClose={() => setShowCheckInModal(false)}
+          autoLaunched={checkInAutoLaunched}
           onSubmit={(mood, wantsSupport, dailyQ) => {
             Vibration.vibrate([0, 30, 60, 30]);
             const connection: ConnectionLevel =

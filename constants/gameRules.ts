@@ -40,12 +40,6 @@ export const GAME_RULES: Record<string, GameRules> = {
     winning:   "No winner — enjoy seeing how your answers line up.",
     special:   "Your responses stay hidden until you've both submitted.",
   },
-  caption_this: {
-    objective: "Laugh together — pick the funniest caption for each image.",
-    turnOrder: "The host picks a category, then you both secretly choose a caption each round.",
-    winning:   "No winner or score — reveal both picks, react, and enjoy the laughs.",
-    special:   "Save your favorite moments and see how many laughs you shared.",
-  },
   draw_together: {
     objective: "Sketch your prompt and see if your partner can tell what it is.",
     turnOrder: "You each draw your own prompt, then open the shared reveal together.",

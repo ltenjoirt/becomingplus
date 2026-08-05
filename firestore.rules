@@ -338,16 +338,6 @@ service cloud.firestore {
       allow read, update, delete: if false;
     }
 
-    // ── captionThisImages — global Caption This image packs (admin-curated) ───
-    // Read-only content for the whole app: any signed-in user may read the active
-    // image metadata (Firebase Storage URLs) so remote packs load without an app
-    // build. Writes are admin-only (Firebase Console / Admin SDK) so packs are
-    // reviewed before going live — never client-writable.
-    match /captionThisImages/{id} {
-      allow read:  if signedIn();
-      allow write: if false;
-    }
-
     // ── Step Showdown challenges (Phase 6) ───────────────────────────────────
     // One shared doc per challenge, scoped to a couple. Both partners (couple
     // members) can read; the creator creates; either participant can update

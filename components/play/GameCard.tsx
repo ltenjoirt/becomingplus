@@ -13,8 +13,9 @@ import { GameArtwork } from "./GameArtwork";
 
 export const GAME_CARD_WIDTH = 170;
 
-export function GameCard({ game, onPress, index = 0 }: { game: Game; onPress: () => void; index?: number }) {
+function GameCardBase({ game, onSelect, index = 0 }: { game: Game; onSelect: (game: Game) => void; index?: number }) {
   const { colors, darkMode } = useTheme();
+  const onPress = () => onSelect(game);
 
   const scale = useRef(new Animated.Value(1)).current;
   const fade  = useRef(new Animated.Value(0)).current;
@@ -52,6 +53,10 @@ export function GameCard({ game, onPress, index = 0 }: { game: Game; onPress: ()
     </Animated.View>
   );
 }
+
+// Memoized so a parent re-render (e.g. a live-session update) never re-renders a
+// card whose game/handler are unchanged.
+export const GameCard = React.memo(GameCardBase);
 
 const S = StyleSheet.create({
   card: {

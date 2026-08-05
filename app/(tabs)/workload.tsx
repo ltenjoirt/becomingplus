@@ -5,7 +5,7 @@ import {
   Animated, LayoutAnimation, UIManager, Image, Dimensions, Keyboard, Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { NAV_CLEARANCE } from "../../constants/navigation";
+import { NAV_CLEARANCE, NAV_HEIGHT, NAV_BOTTOM_GAP } from "../../constants/navigation";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import Swipeable from "react-native-gesture-handler/Swipeable";
@@ -996,10 +996,8 @@ export default function WorkloadScreen() {
               <Text style={S.headerCoupleNames}>{user.name} {"& "}{partner.name}</Text>
             )}
           </View>
-          {/* Overflow menu — quiet three-dot in the top-right (no extra button). */}
-          <Pressable onPress={() => setMenuOpen(true)} hitSlop={12} style={S.headerMenuBtn} accessibilityRole="button" accessibilityLabel="More options">
-            <Ionicons name="ellipsis-vertical" size={20} color={colors.foreground} />
-          </Pressable>
+          {/* Overflow menu moved OFF the nav bar → a floating "More" button pinned
+              above the tab bar (bottom-right thumb zone). See <MoreFab> below. */}
         </View>
 
         <View style={S.content}>
@@ -1116,10 +1114,30 @@ export default function WorkloadScreen() {
         </View>
       </ScrollView>
 
+      {/* ── Floating "More" button ────────────────────────────────────────────────
+          Pinned to the bottom-right thumb zone, directly above the floating tab
+          bar (positioned from the shared nav geometry, so it clears the capsule on
+          every iPhone size). Stays put while the list scrolls, and opens the exact
+          same overflow menu the top-right three-dot used to. Secondary styling
+          (card surface, not coral) so it never competes with the pink Add Task
+          primary; 52pt target exceeds Apple's 44pt minimum for one-handed reach. */}
+      <Pressable
+        onPress={() => setMenuOpen(true)}
+        style={[
+          S.moreFab,
+          { bottom: insets.bottom + NAV_BOTTOM_GAP + NAV_HEIGHT + 12, backgroundColor: colors.card, borderColor: colors.border + "80" },
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel="More options"
+        hitSlop={8}
+      >
+        <Ionicons name="ellipsis-horizontal" size={22} color={colors.foreground} />
+      </Pressable>
+
       {/* ── Overflow menu ─────────────────────────────────────────────────────── */}
       <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
         <Pressable style={S.menuBackdrop} onPress={() => setMenuOpen(false)}>
-          <View style={[S.menuCard, { top: insets.top + 54, backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
+          <View style={[S.menuCard, { bottom: insets.bottom + NAV_BOTTOM_GAP + NAV_HEIGHT + 74, backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
             <Pressable style={S.menuRow} onPress={onSortTasks} accessibilityRole="button">
               <Ionicons name="swap-vertical-outline" size={18} color={colors.foreground} />
               <Text style={[S.menuLabel, { color: colors.foreground }]}>Sort Tasks</Text>
@@ -1191,7 +1209,9 @@ export default function WorkloadScreen() {
         pointerEvents={snackbar ? "auto" : "none"}
         style={[
           S.snackbar,
-          { bottom: insets.bottom + 72 },
+          // Floats just above the "More" FAB so its right-edge "Undo" is never
+          // covered by the button (FAB bottom + FAB height + gap).
+          { bottom: insets.bottom + NAV_BOTTOM_GAP + NAV_HEIGHT + 76 },
           { opacity: anim, transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] },
         ]}
       >
@@ -1206,7 +1226,8 @@ export default function WorkloadScreen() {
         pointerEvents="none"
         style={[
           S.toast,
-          { bottom: insets.bottom + 72 },
+          // Matches the snackbar — clears the "More" FAB so neither overlaps it.
+          { bottom: insets.bottom + NAV_BOTTOM_GAP + NAV_HEIGHT + 76 },
           { opacity: toastAnim, transform: [{ translateY: toastAnim.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] },
         ]}
       >
@@ -1222,7 +1243,11 @@ export default function WorkloadScreen() {
 const makeStyles = (c: ThemeColors) => StyleSheet.create({
   header:            { paddingHorizontal: 20, paddingBottom: 14, alignItems: "center" },
   headerBackBtn:     { position: "absolute", left: 20, top: 0, width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  headerMenuBtn:     { position: "absolute", right: 20, top: 0, width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  // Floating "More" button — circular secondary FAB in the bottom-right thumb
+  // zone. 52pt (> Apple's 44pt min); `bottom` is set inline from the shared nav
+  // geometry so it always clears the tab bar. Theme-driven surface + border +
+  // soft shadow read as a floating, secondary control in both Light and Dark.
+  moreFab:           { position: "absolute", right: 20, width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", borderWidth: 1, shadowColor: "#000", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.16, shadowRadius: 14, elevation: 8 },
   // Overflow menu (anchored top-right under the three-dot button)
   menuBackdrop:      { flex: 1, backgroundColor: "rgba(0,0,0,0.14)" },
   menuCard:          { position: "absolute", right: 14, minWidth: 232, borderRadius: 16, borderWidth: 1, paddingVertical: 6, shadowColor: "#000", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.16, shadowRadius: 20, elevation: 10 },

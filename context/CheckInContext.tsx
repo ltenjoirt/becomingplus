@@ -164,6 +164,10 @@ async function fetchAIInsight(
 type CtxType = {
   myCheckIn:              CheckIn | null;
   partnerCheckIn:         CheckIn | null;
+  // Whether THIS user has completed today's check-in, and whether that status
+  // has finished loading (so the launch flow can wait before routing).
+  hasCheckedInToday:      boolean;
+  dailyStatusLoaded:      boolean;
   submitting:             boolean;
   pulseMessage:           PulseMessage | null;
   insightLoading:         boolean;
@@ -191,7 +195,9 @@ type CtxType = {
 };
 
 const Ctx = createContext<CtxType>({
-  myCheckIn: null, partnerCheckIn: null, submitting: false,
+  myCheckIn: null, partnerCheckIn: null,
+  hasCheckedInToday: false, dailyStatusLoaded: false,
+  submitting: false,
   pulseMessage: null, insightLoading: false, dailyQuestion: null,
   submitSoloCheckIn:      async () => {},
   submitCoupleCheckIn:    async () => {},
@@ -217,11 +223,31 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
   const [insightLoading, setInsightLoading] = useState(false);
   const [dailyQuestion,  setDailyQuestion]  = useState<string | null>(null);
   const [reflectionViewed, setReflectionViewed] = useState(false);
+  // Has THIS user's today-status finished loading? The launch flow waits on this
+  // so Home never flashes before the Daily Check-In decision. Reset whenever the
+  // user / couple / local day changes; set true by the listeners below, and by a
+  // safety timeout so a slow/failed load can never hang the splash.
+  const [dailyStatusLoaded, setDailyStatusLoaded] = useState(false);
   const prevPartnerRef = useRef<CheckIn | null>(null);
   // Live local-date key — flips exactly at local midnight even if the app has
   // been open since yesterday, so these listeners re-bind to today's doc
   // instead of staying stuck on yesterday's.
   const dateKey = useLocalDateKey();
+
+  // ── Daily-status "loaded" gate ────────────────────────────────────────────
+  // On any change of user / couple / local day, mark the status un-loaded and
+  // arm a safety timeout that forces it loaded after a few seconds — so the
+  // launch splash always proceeds even if Firestore is slow or errors. The
+  // listeners below set it loaded as soon as they resolve (usually well under a
+  // second). Signed-out users have no listeners, so the timeout is what resolves
+  // them (harmless — they never route to Home anyway).
+  useEffect(() => {
+    setDailyStatusLoaded(false);
+    const t = setTimeout(() => setDailyStatusLoaded(true), 3500);
+    return () => clearTimeout(t);
+  }, [dateKey, sharedCoupleId, user?.inviteCode]);
+
+  const hasCheckedInToday = myCheckIn?.date === todayStr();
 
   // ── Load from local storage (solo fast path only) ─────────────────────────
   // For paired users, the Firestore subcollection is the single source of truth.
@@ -248,6 +274,7 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
     let unsub: Unsubscribe | undefined;
     try {
       unsub = onSnapshot(doc(db, "checkIns", `${user.inviteCode}_${todayStr()}`), snap => {
+        setDailyStatusLoaded(true);
         if (snap.exists()) {
           const data = snap.data() as CheckIn;
           if (data.date === todayStr()) setMyCheckIn(data);
@@ -287,6 +314,7 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
       unsub = onSnapshot(
         doc(db, "couples", sharedCoupleId, "dailyReflections", today),
         (snap) => {
+          setDailyStatusLoaded(true);
           if (!snap.exists()) {
             // No reflection submitted yet today — both partners are "Not Started"
             devLog("[DailyReflection] No doc for today yet — both Not Started");
@@ -361,6 +389,7 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
           }
         },
         (err) => {
+          setDailyStatusLoaded(true); // never block routing on a listener error
           console.error("[DailyReflection] Listener error:", err.message);
         },
       );
@@ -626,7 +655,9 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <Ctx.Provider value={{
-      myCheckIn, partnerCheckIn, submitting,
+      myCheckIn, partnerCheckIn,
+      hasCheckedInToday, dailyStatusLoaded,
+      submitting,
       pulseMessage, insightLoading, dailyQuestion,
       submitSoloCheckIn, submitCoupleCheckIn, setCoupleDailyQuestion,
       reflectionViewed, markReflectionViewed, resetTodayCheckIn,
