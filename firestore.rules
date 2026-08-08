@@ -114,7 +114,14 @@ service cloud.firestore {
     // codes; any signed-in-read rule makes them all readable to anyone with
     // an anonymous session, which is free to obtain).
     match /users/{code} {
-      allow read: if isOwnerUid(resource.data.ownerUid);
+      // Read is allowed when the doc does NOT exist (existence/availability check
+      // only — a non-existent doc carries no data, so this leaks nothing) OR when
+      // you are the owner. This unblocks generateUniqueInviteCode() (probing free
+      // 4-digit codes) and registerUser()'s own first-launch existence check,
+      // WITHOUT exposing any existing user's data: reading another owner's
+      // EXISTING doc is still denied, so the C5 mass-harvest risk stays closed.
+      // (An attacker can at most learn which codes are registered — no PII.)
+      allow read: if resource == null || isOwnerUid(resource.data.ownerUid);
       // Create: you may only create a doc you own, and you must stamp your uid.
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
@@ -123,6 +130,18 @@ service cloud.firestore {
       allow update: if isOwnerUid(resource.data.ownerUid)
         && request.resource.data.ownerUid == resource.data.ownerUid;
       allow delete: if isOwnerUid(resource.data.ownerUid);
+    }
+
+    // ── accountProfiles/{uid} — a signed-in account's own saved profile ───────
+    // Keyed by the Firebase Auth uid (accountProfilePath = accountProfiles/{uid}).
+    // Written on onboarding completion (lib/accountProfileService.saveAccountProfile)
+    // and READ on every returning sign-in (post-sign-in resolution in UserContext).
+    // Owner-only: a user may read/write ONLY the doc whose {uid} path segment is
+    // their own auth uid. Without this rule the hardened default-deny blocked the
+    // sign-in read, so a returning user's onboardingComplete never hydrated and
+    // AppShell routed them back into onboarding.
+    match /accountProfiles/{uid} {
+      allow read, write: if isOwnerUid(uid);
     }
 
     // ── couples/{coupleId} — created/destroyed only by a trusted server ───────
@@ -171,6 +190,22 @@ service cloud.firestore {
 
     match /goals/{id}              { allow read, write: if coupleScopedAllowed(); }
     match /challenges/{id}          { allow read, write: if coupleScopedAllowed(); }
+    // Verse Duel recitation attempts (subcollection of a challenge). A member of
+    // the parent challenge's couple may read all attempts; a user may only
+    // create/modify their OWN attempt (userId == their uid-mapped code is
+    // enforced more strictly in the Phase 9 rules pass). Basic gate for now:
+    // participants of the parent challenge's couple only.
+    match /challenges/{id}/verseAttempts/{attemptId} {
+      allow read, write: if isCoupleMember(
+        get(/databases/$(database)/documents/challenges/$(id)).data.coupleId
+      );
+    }
+    // Fitness Challenge workout proof records (surroundings + selfie photo URLs).
+    match /challenges/{id}/workoutProofs/{proofId} {
+      allow read, write: if isCoupleMember(
+        get(/databases/$(database)/documents/challenges/$(id)).data.coupleId
+      );
+    }
     match /workloadTasks/{id}        { allow read, write: if coupleScopedAllowed(); }
     match /choreTemplates/{id}       { allow read, write: if coupleScopedAllowed(); }
     match /connection_entries/{id}   { allow read, write: if coupleScopedAllowed(); }

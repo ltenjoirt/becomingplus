@@ -376,12 +376,27 @@ function OutcomeReel({
     return [...Array(10)].flatMap(() => base);
   }, [items, forceItem]);
 
-  const base = wheelItems.slice(0, BASE_ITEMS);
+  // The list shown DURING a spin is frozen at spin-start. `wheelItems` is
+  // memoized on `items`, but the parent rebuilds `items` as a fresh array every
+  // render — so without freezing, any Firestore echo mid-spin (a phase write, the
+  // partner's device, verseUpdatedAt…) would recompute the reel and re-order the
+  // slices under the moving highlight, making the wheel appear to land on one
+  // option and then change to another. Freezing the snapshot ties the animation
+  // target, the item under the highlight at rest, the reported result, and the
+  // persisted value to the exact SAME single selection.
+  const [frozenItems, setFrozenItems] = useState<string[] | null>(null);
+  const renderItems = frozenItems ?? wheelItems;
 
   const handleReveal = () => {
-    if (spinning || landed) return;
+    if (spinning || landed) return;              // rapid-tap / double-spin guard
+    // Resolve the winner EXACTLY ONCE, before the animation starts, from a frozen
+    // snapshot of the reel — never re-select after this point.
+    const snapshot   = wheelItems;
+    const snapBase   = snapshot.slice(0, BASE_ITEMS);
+    const winnerIdx  = forceItem ? 0 : Math.floor(Math.random() * BASE_ITEMS);
+    const winnerItem = snapBase[winnerIdx];
+    setFrozenItems(snapshot);                    // lock what's on screen for the whole spin
     setSpinning(true); haptic("light");
-    const winnerIdx = forceItem ? 0 : Math.floor(Math.random() * BASE_ITEMS);
     const CYCLES = 6;
     const settleY  = -((CYCLES * BASE_ITEMS + winnerIdx) * ITEM_H - ITEM_H);
     const overshootY = settleY - ITEM_H * 0.35;
@@ -391,8 +406,9 @@ function OutcomeReel({
       Animated.spring(scrollY, { toValue: settleY, useNativeDriver: true, tension: 180, friction: 8 }),
     ]).start(({ finished }) => {
       if (!finished) return;
+      // Report the SAME item chosen before the animation — no second selection.
       haptic("success"); setSpinning(false); setLanded(true);
-      setLandedItem(base[winnerIdx]); onResult(base[winnerIdx]);
+      setLandedItem(winnerItem); onResult(winnerItem);
     });
   };
 
@@ -428,7 +444,7 @@ function OutcomeReel({
         <LinearGradient colors={[colors.card + "00", colors.card]} style={[StyleSheet.absoluteFill, { top: ITEM_H, zIndex: 2 }]} pointerEvents="none" />
         <View style={[reel.highlight, { borderColor: accentColor + "70", backgroundColor: accentColor + "10" }]} />
         <Animated.View style={{ transform: [{ translateY: scrollY }] }}>
-          {wheelItems.map((item, i) => (
+          {renderItems.map((item, i) => (
             <View key={i} style={reel.item}>
               <IconBadge icon={getOutcomeIcon(item, kind)} color={colors.mutedForeground} size={34} />
               <Text style={[reel.itemText, { color: colors.foreground }]} numberOfLines={1}>{cleanOutcomeLabel(item)}</Text>
@@ -563,7 +579,6 @@ type LocalStep =
   | "waiting"
   | "consequence_intro"
   | "consequence_reveal"
-  | "consequence_result"
   | "summary";
 
 type Props = {
@@ -583,10 +598,16 @@ type Props = {
   // callers that don't support re-spins simply never show the button.
   onReSpinReward?:      () => Promise<string>;
   onReSpinConsequence?: () => Promise<string>;
+  // Enabled reward/consequence names from Challenge Settings (couple-shared).
+  // When provided, the visible wheel slices are drawn from these — so the wheel
+  // shows only what the couple has enabled. Falls back to the built-in flavor
+  // lists when omitted.
+  rewardPool?:      string[];
+  consequencePool?: string[];
 };
 
 export function OutcomeFlow({
-  visible, challenge, myName, partnerName, myPhoto, partnerPhoto, currentUserId, colors, coupleStreak, onUpdatePhase, onClose, onReSpinReward, onReSpinConsequence,
+  visible, challenge, myName, partnerName, myPhoto, partnerPhoto, currentUserId, colors, coupleStreak, onUpdatePhase, onClose, onReSpinReward, onReSpinConsequence, rewardPool, consequencePool,
 }: Props) {
   const insets = useSafeAreaInsets();
 
@@ -608,6 +629,10 @@ export function OutcomeFlow({
   const [spunReward,  setSpunReward]  = useState<string | null>(null);
   const [finalReward, setFinalReward] = useState<string | null>(null);
   const [spunConsequence, setSpunConsequence] = useState<string | null>(null);
+  // True once the consequence wheel has finished landing — flips the SAME
+  // consequence_reveal screen from "spin" to "result" (Accept / Re-Spin) in place,
+  // instead of navigating to a separate "Consequence Locked In" screen.
+  const [consequenceLanded, setConsequenceLanded] = useState(false);
 
   // ── One-time free re-spin ──────────────────────────────────────────────────
   // When set, the reveal reel auto-spins onto this freshly-drawn value. Local
@@ -666,7 +691,7 @@ export function OutcomeFlow({
       if (isLoser) {
         if (prev === "winner_spin" || prev === null || prev === undefined) {
           setLocalStep("consequence_intro");
-        } else if (localStep !== "consequence_reveal" && localStep !== "consequence_result") {
+        } else if (localStep !== "consequence_reveal") {
           setLocalStep("consequence_reveal");
         }
       } else if (isWinner) {
@@ -817,8 +842,10 @@ export function OutcomeFlow({
   };
 
   const handleConsequenceLanded = (consequence: string) => {
+    // The wheel finished — reveal the result actions on the SAME screen. This is
+    // the ONE selected value used for display, save, and any re-spin replacement.
     setSpunConsequence(consequence);
-    transitionTo("consequence_result");
+    setConsequenceLanded(true);
   };
 
   // ── Free re-spin: loser re-rolls their consequence one time ────────────────
@@ -833,10 +860,11 @@ export function OutcomeFlow({
       // the final consequence once this partner accepts and the phase completes.
       await onUpdatePhase("loser_spin", undefined, next, { consequenceReSpun: true });
       setLocalConsequenceReSpun(true);
+      setConsequenceLanded(false);                       // hide result actions while the reel re-spins
       setSpunConsequence(next);
       setReSpinForcedConsequence(next);
       haptic("light");
-      transitionTo("consequence_reveal");                // reel auto-spins onto `next`
+      transitionTo("consequence_reveal");                // reel auto-spins onto `next`, lands → actions reappear
     } catch {
       // Draw/write failed — leave the button available so they can try again.
     } finally {
@@ -845,9 +873,10 @@ export function OutcomeFlow({
     }
   };
 
+  // Non-mystery "Discover My Outcome" — reveal the fixed consequence in place.
   const handleAcceptConsequence = () => {
     setSpunConsequence(challenge.consequence);
-    transitionTo("consequence_result");
+    setConsequenceLanded(true);
   };
 
   const handleContinueFromConsequence = async () => {
@@ -863,13 +892,18 @@ export function OutcomeFlow({
     transitionTo("summary");
   };
 
+  // Visible wheel slices: the couple's enabled options when provided, else the
+  // built-in flavor lists. De-duped so no option shows twice on the wheel.
+  const rewardSlices      = rewardPool && rewardPool.length      ? Array.from(new Set(rewardPool))      : REWARD_WHEEL_ITEMS;
+  const consequenceSlices = consequencePool && consequencePool.length ? Array.from(new Set(consequencePool)) : CONSEQUENCE_WHEEL_ITEMS;
+
   const rewardItems = isMystery
-    ? (challenge.reward ? [challenge.reward, ...REWARD_WHEEL_ITEMS.filter(r => r !== challenge.reward).slice(0, 7)] : REWARD_WHEEL_ITEMS)
-    : REWARD_WHEEL_ITEMS;
+    ? (challenge.reward ? [challenge.reward, ...rewardSlices.filter(r => r !== challenge.reward).slice(0, 7)] : rewardSlices)
+    : rewardSlices;
 
   const consequenceItems = isMystery
-    ? (challenge.consequence ? [challenge.consequence, ...CONSEQUENCE_WHEEL_ITEMS.filter(c => c !== challenge.consequence).slice(0, 7)] : CONSEQUENCE_WHEEL_ITEMS)
-    : CONSEQUENCE_WHEEL_ITEMS;
+    ? (challenge.consequence ? [challenge.consequence, ...consequenceSlices.filter(c => c !== challenge.consequence).slice(0, 7)] : consequenceSlices)
+    : consequenceSlices;
 
   const isRewardPhase      = challenge.celebrationPhase === "winner_spin";
   const isConsequencePhase = challenge.celebrationPhase === "loser_spin";
@@ -1176,67 +1210,63 @@ export function OutcomeFlow({
               </View>
 
               {isLoser ? (
-                isMystery ? (
-                  <OutcomeReel items={consequenceItems} forceItem={(reSpinForcedConsequence ?? currentConsequence) || undefined} autoSpin={reSpinForcedConsequence != null} onResult={handleConsequenceLanded} accentColor={STATUS_COLORS.warning.text} kind="consequence" colors={colors} />
-                ) : (
-                  <View style={{ alignItems: "center", gap: 20 }}>
+                <View style={{ width: "100%", alignItems: "center", gap: 20 }}>
+                  {isMystery ? (
+                    <OutcomeReel items={consequenceItems} forceItem={(reSpinForcedConsequence ?? currentConsequence) || undefined} autoSpin={reSpinForcedConsequence != null} onResult={handleConsequenceLanded} accentColor={STATUS_COLORS.warning.text} kind="consequence" colors={colors} />
+                  ) : (
                     <View style={[reel.landedBox, { borderColor: STATUS_COLORS.warning.text + "55", backgroundColor: STATUS_COLORS.warning.text + "12" }]}>
                       <IconBadge icon={getOutcomeIcon(challenge.consequence, "consequence")} color={STATUS_COLORS.warning.text} size={56} />
                       <Text style={[reel.landedText, { color: colors.foreground }]}>{cleanOutcomeLabel(challenge.consequence)}</Text>
                     </View>
+                  )}
+
+                  {/* Non-mystery reveal — only until the outcome is shown. */}
+                  {!isMystery && !consequenceLanded && (
                     <Pressable style={{ borderRadius: D.radius.xl, overflow: "hidden" }} onPress={() => { haptic("light"); handleAcceptConsequence(); }}>
                       <LinearGradient colors={[STATUS_COLORS.warning.text, "#DC2626"]} style={reel.revealBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
                         <Ionicons name="sparkles" size={19} color="#fff" />
                         <Text style={reel.revealBtnText}>Discover My Outcome</Text>
                       </LinearGradient>
                     </Pressable>
-                  </View>
-                )
+                  )}
+
+                  {/* ── Result actions ── appear on THIS SAME screen once the wheel
+                      lands (no separate "Consequence Locked In" page). ── */}
+                  {consequenceLanded && (
+                    <View style={{ width: "100%", gap: 12 }}>
+                      <Text style={[styles.stepSub, { color: colors.mutedForeground, textAlign: "center" }]}>{`${loserName ?? myName}'s consequence`}</Text>
+                      <Pressable style={{ borderRadius: D.radius.xl, overflow: "hidden", width: "100%", opacity: reSpinBusy ? 0.6 : 1 }} onPress={() => { haptic("light"); handleContinueFromConsequence(); }} disabled={reSpinBusy}>
+                        <LinearGradient colors={[colors.primary, colors.accent]} style={styles.ctaGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+                          <Text style={styles.ctaText}>Accept Result</Text>
+                        </LinearGradient>
+                      </Pressable>
+
+                      {isMystery && !!onReSpinConsequence && !consequenceReSpun && (
+                        <Pressable
+                          style={[styles.secondaryBtn, { borderColor: colors.border, backgroundColor: colors.card, opacity: reSpinBusy ? 0.6 : 1 }]}
+                          onPress={() => { haptic("light"); handleReSpinConsequence(); }}
+                          disabled={reSpinBusy}
+                        >
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                            <Ionicons name="refresh" size={16} color={colors.foreground} />
+                            <Text style={[styles.secondaryBtnText, { color: colors.foreground }]}>Use Free Re-Spin</Text>
+                          </View>
+                          <Text style={[styles.secondaryBtnSub, { color: colors.mutedForeground }]}>One free second chance</Text>
+                        </Pressable>
+                      )}
+
+                      {isMystery && consequenceReSpun && (
+                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                          <Ionicons name="lock-closed" size={12} color={colors.mutedForeground} />
+                          <Text style={[styles.footnote, { color: colors.mutedForeground }]}>Final spin — no more re-spins available.</Text>
+                        </View>
+                      )}
+                    </View>
+                  )}
+                </View>
               ) : (
                 <OutcomeStatusCard kind="consequence" name={loserName ?? partnerName} photo={loserPhoto} spinning colors={colors} />
               )}
-            </ScrollView>
-          )}
-
-          {/* ── Consequence Screen ───────────────────────────────────────────── */}
-          {localStep === "consequence_result" && (
-            <ScrollView contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + 60, paddingBottom: insets.bottom + 32 }]} showsVerticalScrollIndicator={false}>
-              <Text style={[styles.stepTitle, { color: colors.foreground }]}>Consequence Locked In</Text>
-              <OutcomeResultCard
-                kind="consequence"
-                label={spunConsequence ?? challenge.consequence}
-                assignedName={loserName ?? myName}
-                colors={colors}
-                showChips={false}
-              />
-              <View style={{ width: "100%", gap: 12 }}>
-                <Pressable style={{ borderRadius: D.radius.xl, overflow: "hidden", width: "100%" }} onPress={() => { haptic("light"); handleContinueFromConsequence(); }}>
-                  <LinearGradient colors={[colors.primary, colors.accent]} style={styles.ctaGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-                    <Text style={styles.ctaText}>Accept Result</Text>
-                  </LinearGradient>
-                </Pressable>
-
-                {isMystery && isLoser && !!onReSpinConsequence && !consequenceReSpun && (
-                  <Pressable
-                    style={[styles.secondaryBtn, { borderColor: colors.border, backgroundColor: colors.card, opacity: reSpinBusy ? 0.6 : 1 }]}
-                    onPress={() => { haptic("light"); handleReSpinConsequence(); }}
-                    disabled={reSpinBusy}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <Ionicons name="refresh" size={16} color={colors.foreground} />
-                      <Text style={[styles.secondaryBtnText, { color: colors.foreground }]}>Use Free Re-Spin</Text>
-                    </View>
-                    <Text style={[styles.secondaryBtnSub, { color: colors.mutedForeground }]}>One free second chance</Text>
-                  </Pressable>
-                )}
-
-                {isMystery && isLoser && consequenceReSpun && (
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
-                    <Ionicons name="lock-closed" size={12} color={colors.mutedForeground} />
-                    <Text style={[styles.footnote, { color: colors.mutedForeground }]}>Final spin — no more re-spins available.</Text>
-                  </View>
-                )}
-              </View>
             </ScrollView>
           )}
 

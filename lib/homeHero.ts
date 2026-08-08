@@ -32,9 +32,15 @@ export type HeroCategory =
 // dependent Hero becomes ineligible.
 export type HeroContext = {
   isPaired:                 boolean;
+  // Paired users' display names (used to personalize the greeting; never hardcoded).
+  userName:                 string;
+  partnerName:              string;
   timeOfDay:                TimeOfDay;
   dayOfWeek:                number;   // 0=Sun … 6=Sat
   daySeed:                  number;   // stable integer per calendar day (for rotation)
+  // Days since the couple was last active together (null = never/unknown) — powers
+  // the "welcome back" greeting after a meaningful gap.
+  daysSinceActive:          number | null;
   // celebration signals
   streakCount:              number;
   streakActiveToday:        boolean;
@@ -87,207 +93,102 @@ const pick = <T,>(arr: T[], seed: number): T => arr[((seed % arr.length) + arr.l
 const num = (n: number) => n.toLocaleString("en-US");
 const plural = (n: number, one: string, many: string) => `${num(n)} ${n === 1 ? one : many}`;
 
-const greeting = (c: HeroContext): string => {
-  const base =
-    c.timeOfDay === "morning"   ? "Good morning"
-    : c.timeOfDay === "afternoon" ? "Good afternoon"
-    :                               "Good evening";
-  return c.isPaired ? `${base}, you two.` : `${base}.`;
+// Both partners' display names for the greeting — "X & Y" when paired, else the
+// single name, else a gentle generic. Never hardcoded.
+const names = (c: HeroContext): string => {
+  const a = (c.userName || "").trim();
+  const b = (c.partnerName || "").trim();
+  if (c.isPaired && a && b) return `${a} & ${b}`;
+  return a || "you two";
 };
 
-// ── Dynamic daily message collections ────────────────────────────────────────
-// Large rotating pools so the hero feels alive and personal. Rotation is a
-// deterministic function of the calendar day (see `pick`), so a message never
-// lands two eligible days in a row and only comes back around after the whole
-// list has cycled — recently-shown messages don't repeat frequently, with no
-// persistence needed (keeps this module pure and flash-free).
-const RELATIONSHIP = [
-  "Growing together.",
-  "Another win together.",
-  "Stronger than yesterday.",
-  "Love grows here.",
-  "One step closer.",
-  "Keep showing up.",
-  "Every little step matters.",
-];
-const CELEBRATION_MSGS = [
-  "Nice work today.",
-  "Momentum looks good.",
-  "Keep building.",
-  "Another victory.",
-  "You're doing great.",
-  "Consistency wins.",
-];
-const FAITH = [
-  "Rooted in Christ.",
-  "Grace for today.",
-  "Pray first.",
-  "Love patiently.",
-  "Faith over feelings.",
-  "Serve one another.",
-  "Walk together.",
-];
-// The greeting's rotating subline draws from the whole collection (faith woven
-// in only when the couple has faith content enabled).
-const ambientMessages = (c: HeroContext): string[] =>
-  c.faithEnabled ? [...RELATIONSHIP, ...CELEBRATION_MSGS, ...FAITH] : [...RELATIONSHIP, ...CELEBRATION_MSGS];
+// Personalized time-of-day greeting (4 buckets; night = "Still up?").
+const greeting = (c: HeroContext): string => {
+  const who = names(c);
+  switch (c.timeOfDay) {
+    case "morning":   return `Good morning, ${who}.`;
+    case "afternoon": return `Good afternoon, ${who}.`;
+    case "evening":   return `Good evening, ${who}.`;
+    case "night":     return `Still up, ${who}?`;
+  }
+};
+
+// Subtext: a relevant SHARED stat — only ever real data. Defaults to challenges
+// completed together; falls back to other genuine stats, else nothing (no fakes).
+const subStat = (c: HeroContext): string | undefined => {
+  if (c.completedChallengesCount > 0) return `${plural(c.completedChallengesCount, "challenge", "challenges")} completed together.`;
+  if (c.streakCount > 0)              return `${plural(c.streakCount, "day", "days")} checked in together.`;
+  if (c.daysTogether != null && c.daysTogether > 0) return `${plural(c.daysTogether, "day", "days")} together.`;
+  return undefined;
+};
+// Check-in-flavored stat (days checked in together), for check-in greetings.
+const checkInStat = (c: HeroContext): string | undefined =>
+  c.streakCount > 0 ? `${plural(c.streakCount, "day", "days")} checked in together.` : subStat(c);
 
 // ── Hero configuration ───────────────────────────────────────────────────────
-// Order within a priority is the tiebreak (most specific first).
+// A personalized GREETING with a shared-stat subtext. Priority:
+//   1. Meaningful recent couple milestone
+//   2. Today's completion state
+//   3. Time-of-day greeting (always available → a valid hero always exists)
+// Order within a priority is the tiebreak (most specific first). Deterministic
+// (no per-render randomness), so the greeting stays stable while the user views it.
 export const HEROES: HeroDef[] = [
-  // ── Priority 1 — Celebration ──────────────────────────────────────────────
+  // ── Priority 1 — Meaningful milestone ─────────────────────────────────────
   {
     id: "anniversary", category: "celebration", priority: 1,
     when: c => c.isAnniversaryToday,
-    build: c => ({
-      headline: "Happy anniversary.",
-      subtitle: "Another year, chosen together.",
-      stat: c.marriedYears && c.marriedYears >= 1 ? plural(c.marriedYears, "year", "years") : undefined,
-    }),
+    build: c => ({ headline: "Happy anniversary.", subtitle: c.marriedYears && c.marriedYears >= 1 ? `${plural(c.marriedYears, "year", "years")} chosen together.` : "Another year, chosen together." }),
   },
   {
     id: "streak_milestone", category: "celebration", priority: 1,
     when: c => c.streakActiveToday && c.streakIsMilestone && c.streakCount > 0,
-    build: c => ({ headline: `${c.streakCount} day streak.`, subtitle: "Another day stronger." }),
+    build: c => ({ headline: `${c.streakCount} day streak.`, subtitle: checkInStat(c) }),
   },
   {
-    id: "challenge_done_today", category: "celebration", priority: 1,
+    id: "welcome_back", category: "celebration", priority: 1,
+    when: c => (c.daysSinceActive ?? 0) >= 4,
+    build: c => ({ headline: "Good to have you both back.", subtitle: subStat(c) }),
+  },
+  {
+    id: "challenge_win", category: "celebration", priority: 1,
     when: c => c.challengeCompletedToday,
-    build: c => ({
-      headline: "Another win together.",
-      subtitle: c.completedChallengesCount > 0 ? `${plural(c.completedChallengesCount, "challenge", "challenges")} completed.` : undefined,
-    }),
-  },
-  {
-    // Celebration — only during the ~10-minute window after both check in.
-    id: "both_checked_in", category: "celebration", priority: 1,
-    when: c => c.bothCheckedInToday && c.checkInCelebrationActive,
-    build: () => ({ headline: "You're both checked in today.", subtitle: "That's what growing together looks like." }),
+    build: c => ({ headline: "Another win for you two.", subtitle: subStat(c) }),
   },
 
-  // ── Post-celebration daily progress ─────────────────────────────────────────
-  // Once the check-in celebration has passed, the hero reflects what's left in
-  // the couple's day (most-specific stage first). Only active once both are
-  // checked in and the celebration window has expired.
+  // ── Priority 2 — Today's completion state ─────────────────────────────────
   {
-    id: "progress_devotional", category: "action", priority: 1,
-    when: c => c.bothCheckedInToday && !c.checkInCelebrationActive && c.devotionalPending,
-    build: () => ({ headline: "Keep the momentum going.", subtitle: "Continue with today's devotional." }),
+    id: "crushed_today", category: "celebration", priority: 2,
+    when: c => c.bothCheckedInToday && !c.devotionalPending && !c.gratitudePending && c.playedTogetherToday,
+    build: c => ({ headline: "You two crushed today.", subtitle: subStat(c) }),
   },
   {
-    id: "progress_gratitude", category: "action", priority: 1,
-    when: c => c.bothCheckedInToday && !c.checkInCelebrationActive && !c.devotionalPending && c.gratitudePending,
-    build: () => ({ headline: "You're building something special.", subtitle: "Share today's gratitude." }),
-  },
-  {
-    id: "progress_play", category: "action", priority: 1,
-    when: c => c.bothCheckedInToday && !c.checkInCelebrationActive && !c.devotionalPending && !c.gratitudePending && !c.playedTogetherToday,
-    build: () => ({ headline: "Today's growth is complete.", subtitle: "Why not play a game together?" }),
-  },
-  {
-    id: "progress_all_done", category: "celebration", priority: 1,
-    when: c => c.bothCheckedInToday && !c.checkInCelebrationActive && !c.devotionalPending && !c.gratitudePending && c.playedTogetherToday,
-    build: () => ({ headline: "Great work today.", subtitle: "Come back tomorrow for another day of growing together." }),
+    id: "showed_up_today", category: "celebration", priority: 2,
+    when: c => c.bothCheckedInToday,
+    build: c => ({ headline: "You two showed up today.", subtitle: checkInStat(c) }),
   },
 
-  // ── Priority 2 — Action Needed ────────────────────────────────────────────
+  // ── Priority 3 — Time-of-day greeting (always available) ──────────────────
   {
-    id: "checkin_pending", category: "action", priority: 2,
-    when: c => c.checkInPending,
-    build: () => ({ headline: "Today's check-in is waiting.", subtitle: "Take five minutes to grow together." }),
-  },
-  {
-    id: "priorities_waiting", category: "action", priority: 2,
-    when: c => c.prioritiesPending > 0,
-    build: c => ({ headline: `${plural(c.prioritiesPending, "priority", "priorities")} waiting.`, subtitle: "A little progress goes a long way." }),
-  },
-
-  // ── Priority 3 — Time of Day ──────────────────────────────────────────────
-  {
-    id: "time_of_day", category: "timeofday", priority: 3,
+    id: "greeting", category: "timeofday", priority: 3,
     when: () => true,
-    // Greeting reflects the current time of day; the subline is a motivational
-    // message that rotates once per day across the full collection.
-    build: c => ({ headline: greeting(c), subtitle: pick(ambientMessages(c), c.daySeed) }),
+    build: c => ({ headline: greeting(c), subtitle: subStat(c) }),
   },
-
-  // ── Priority 4 — Relationship Stats (only when the data exists) ────────────
-  {
-    id: "stat_days_together", category: "stats", priority: 4,
-    when: c => c.daysTogether != null && c.daysTogether > 0,
-    build: c => ({ headline: `${plural(c.daysTogether!, "day", "days")} together.`, subtitle: "Every day counts." }),
-  },
-  {
-    id: "stat_married_years", category: "stats", priority: 4,
-    when: c => c.marriedYears != null && c.marriedYears >= 1,
-    build: c => ({ headline: `Married ${plural(c.marriedYears!, "year", "years")}.`, subtitle: "Still building, still growing." }),
-  },
-  {
-    id: "stat_challenges", category: "stats", priority: 4,
-    when: c => c.completedChallengesCount > 0,
-    build: c => ({ headline: `${plural(c.completedChallengesCount, "challenge", "challenges")} completed.`, subtitle: "Side by side, one at a time." }),
-  },
-  {
-    id: "stat_date_nights", category: "stats", priority: 4,
-    when: c => c.dateNightsCount != null && c.dateNightsCount > 0,
-    build: c => ({ headline: `${plural(c.dateNightsCount!, "date night", "date nights")} together.`, subtitle: "Time set aside for each other." }),
-  },
-
-  // ── Priority 5 — Encouragement (always available) ─────────────────────────
-  {
-    id: "encouragement", category: "encouragement", priority: 5,
-    when: () => true,
-    build: c => ({ headline: pick(RELATIONSHIP, c.daySeed), subtitle: c.isPaired ? "Grow together today." : undefined }),
-  },
-  {
-    id: "celebration_ambient", category: "celebration", priority: 5,
-    when: () => true,
-    build: c => ({ headline: pick(CELEBRATION_MSGS, c.daySeed), subtitle: "Keep the momentum going." }),
-  },
-
-  // ── Priority 6 — Faith (only when faith content is enabled) ────────────────
-  {
-    id: "faith", category: "faith", priority: 6,
-    when: c => c.faithEnabled,
-    build: c => ({ headline: pick(FAITH, c.daySeed), subtitle: "Let your relationship grow in it." }),
-  },
-
-  // ── Priority 7 — Seasonal (day of week) ───────────────────────────────────
-  { id: "seasonal_sun", category: "seasonal", priority: 7, when: c => c.dayOfWeek === 0, build: () => ({ headline: "Happy Sunday.", subtitle: "Rest and reconnect." }) },
-  { id: "seasonal_mon", category: "seasonal", priority: 7, when: c => c.dayOfWeek === 1, build: () => ({ headline: "Happy Monday.", subtitle: "A fresh week, together." }) },
-  { id: "seasonal_fri", category: "seasonal", priority: 7, when: c => c.dayOfWeek === 5, build: () => ({ headline: "The weekend's ahead.", subtitle: "Make a little time for each other." }) },
-  { id: "seasonal_sat", category: "seasonal", priority: 7, when: c => c.dayOfWeek === 6, build: () => ({ headline: "Enjoy the weekend.", subtitle: "Slow mornings are worth it." }) },
-  { id: "seasonal_mid", category: "seasonal", priority: 7, when: c => c.dayOfWeek === 2 || c.dayOfWeek === 3 || c.dayOfWeek === 4, build: () => ({ headline: "Finish the week strong.", subtitle: "Small steps, every day." }) },
 ];
 
 const toResult = (h: HeroDef, c: HeroContext): HeroResult => ({
   id: h.id, category: h.category, priority: h.priority, ...h.build(c),
 });
 
-// Deterministic fallback that never needs data (used only if the config were ever
-// emptied — normally time-of-day/encouragement guarantee an ambient Hero).
-const FALLBACK: HeroResult = { id: "fallback", category: "timeofday", priority: 3, headline: "Let's grow together today." };
+// Deterministic fallback (the priority-3 greeting normally always wins, so this
+// is only reached if HEROES were ever emptied).
+const FALLBACK: HeroResult = { id: "fallback", category: "timeofday", priority: 3, headline: "Good to see you both." };
 
 export function selectHero(c: HeroContext): HeroResult {
-  const eligible = HEROES.filter(h => h.when(c));
-
-  // Hard priorities: celebration, then action — most specific (config order) wins.
-  const p1 = eligible.find(h => h.priority === 1);
-  if (p1) return toResult(p1, c);
-  const p2 = eligible.find(h => h.priority === 2);
-  if (p2) return toResult(p2, c);
-
-  // Ambient tier (priority ≥ 3): rotate category by day (in priority order), then
-  // rotate the message within that category — fresh every day, never repeating.
-  const ambient = eligible.filter(h => h.priority >= 3).sort((a, b) => a.priority - b.priority);
-  if (ambient.length === 0) return FALLBACK;
-
-  const categories = ambient.reduce<HeroCategory[]>((acc, h) => {
-    if (!acc.includes(h.category)) acc.push(h.category);
-    return acc;
-  }, []);
-  const cat   = pick(categories, c.daySeed);
-  const inCat = ambient.filter(h => h.category === cat);
-  const chosen = pick(inCat, Math.floor(c.daySeed / categories.length));
-  return toResult(chosen, c);
+  // First eligible hero in priority order (1 → 2 → 3); config order is the
+  // tiebreak within a priority. Fully deterministic → stable across re-renders.
+  for (const p of [1, 2, 3]) {
+    const h = HEROES.find(x => x.priority === p && x.when(c));
+    if (h) return toResult(h, c);
+  }
+  return FALLBACK;
 }

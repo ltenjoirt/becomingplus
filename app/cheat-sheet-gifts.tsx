@@ -193,9 +193,9 @@ export default function CheatSheetGiftsScreen() {
             <Text style={S.title}>Gift Ideas</Text>
           </View>
           <View style={S.privateRow}>
-            <Ionicons name="lock-closed" size={12} color={colors.mutedForeground} />
+            <Ionicons name="eye-outline" size={12} color={colors.mutedForeground} />
             <Text style={S.privateText}>
-              Private to you{firstName ? ` — ${firstName} is never notified` : ""}.
+              Your wishlist{firstName ? ` — ${firstName} can see this to shop for you` : " — visible to your partner"}.
             </Text>
           </View>
         </View>
@@ -223,7 +223,7 @@ export default function CheatSheetGiftsScreen() {
             <Text style={S.emptyTitle}>{gifts.length === 0 ? "No gift ideas yet" : "Nothing here"}</Text>
             <Text style={S.emptySub}>
               {gifts.length === 0
-                ? "Capture ideas the moment they strike — a wishlist item, a link, an experience, a future surprise."
+                ? "Add things you'd love to receive — a wishlist item, a link, a size, an experience."
                 : "No gifts match this filter."}
             </Text>
             {gifts.length === 0 && (
@@ -307,7 +307,7 @@ export default function CheatSheetGiftsScreen() {
 
               <Text style={S.fieldLabel}>NOTES (OPTIONAL)</Text>
               <TextInput style={[S.input, { minHeight: 60 }]} value={draft?.notes} onChangeText={t => setDraft(d => d ? { ...d, notes: t } : d)}
-                placeholder="Size, color, why they'd love it…" placeholderTextColor={colors.mutedForeground} multiline />
+                placeholder="Size, color, or where to find it…" placeholderTextColor={colors.mutedForeground} multiline />
 
               <Text style={S.fieldLabel}>LINK (OPTIONAL)</Text>
               <TextInput style={S.input} value={draft?.link} onChangeText={t => setDraft(d => d ? { ...d, link: t } : d)}

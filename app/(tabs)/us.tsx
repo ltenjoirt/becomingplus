@@ -170,7 +170,9 @@ export default function UsScreen() {
   const { goals }  = useGoals();
   const { completedChallenges } = useChallenges();
   const { completedDates } = usePlannedDates();
-  const { items: cheatItems } = useCheatSheet();
+  // The "Know Your Person" card + daily insights are ABOUT the partner, so they
+  // read the PARTNER's self-provided cheat-sheet items — never the current user's.
+  const { partnerItems: cheatItems } = useCheatSheet();
 
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [viewerPhoto, setViewerPhoto] = useState<{ uri: string | null | undefined; name: string } | null>(null);
@@ -483,7 +485,7 @@ export default function UsScreen() {
             <Text style={S.sectionHeading}>Know Your Person</Text>
             <CardPressable
               style={S.cheatCard}
-              onPress={() => router.push((favorites.length > 0 ? "/cheat-sheet" : "/cheat-sheet-favorites") as any)}
+              onPress={() => router.push("/cheat-sheet" as any)}
               accessibilityLabel={`${partner!.name}'s Cheat Sheet`}
             >
               <View style={S.cheatHeader}>
@@ -512,9 +514,9 @@ export default function UsScreen() {
                 </View>
               ) : (
                 <View style={S.cheatEmpty}>
-                  <Text style={S.cheatEmptyText}>No favorites saved yet.</Text>
+                  <Text style={S.cheatEmptyText}>{partner!.name} hasn't added favorites yet.</Text>
                   <View style={S.cheatEmptyBtn}>
-                    <Text style={S.cheatEmptyBtnText}>Help your partner get to know you.</Text>
+                    <Text style={S.cheatEmptyBtnText}>Tap to view their cheat sheet →</Text>
                   </View>
                 </View>
               )}

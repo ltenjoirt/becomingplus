@@ -1,33 +1,56 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { doc, onSnapshot, setDoc, serverTimestamp } from "firebase/firestore";
+import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 import { CheatCategory, CheatItem, CheatSuggestion, NewCheatSuggestion } from "../constants/cheatSheet";
 
-// ── Partner Cheat Sheet store ──────────────────────────────────────────────────
+// ── Cheat Sheet store ───────────────────────────────────────────────────────────
 //
-// Private, per-account, local-first. Keyed by the user's invite code so switching
-// accounts (or signing out) never leaks one person's private notes into another's.
-// Local storage also guarantees the privacy the feature requires (gift ideas must
-// never reach the partner). If cross-device sync is wanted later, it swaps in here
-// behind the same API without touching any screen.
+// Two-sided, couple-scoped, real-time. Each person fills out ONE cheat-sheet
+// profile ABOUT THEMSELVES; their partner reads it. So this store exposes TWO
+// datasets:
+//
+//   • myItems       — the info I provide about myself. EDITABLE (add/update/delete).
+//                     This is what my partner sees.
+//   • partnerItems  — the info my partner provided about themselves. READ-ONLY.
+//                     This is what I view on the Cheat Sheet screen.
+//
+// A user never sees their OWN answers in the partner-facing view — the two
+// datasets come from two different Firestore documents, keyed by invite code:
+//
+//     couples/{coupleId}/cheatSheets/{userCode}   →  { userCode, items[], updatedAt }
+//
+// Both docs live under the couple, so the existing couples/{coupleId}/{**}
+// security rule (isCoupleMember) already scopes reads/writes to the two paired
+// members and nobody else — no new rules are required. Real-time sync is via two
+// onSnapshot listeners (my doc + partner's doc): when one person edits, the other
+// receives it without restarting the app. Only ever writing my OWN doc means the
+// whole-array write below is conflict-free.
 
-const KEY_PREFIX = "usplus_cheatsheet_v1_";
 const SUGG_PREFIX = "usplus_cheatsheet_suggestions_v1_";
-const storageKey = (code?: string | null) => `${KEY_PREFIX}${code ?? "local"}`;
 const suggKey    = (code?: string | null) => `${SUGG_PREFIX}${code ?? "local"}`;
+
+const cheatDocRef = (coupleId: string, code: string) =>
+  doc(db, "couples", coupleId, "cheatSheets", code);
 
 function newId(): string {
   return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 type CheatSheetContextType = {
-  items: CheatItem[];
+  // ── MY cheat-sheet profile (what my partner sees) — EDITABLE ────────────────
+  myItems: CheatItem[];
   loaded: boolean;
   itemsByCategory: (category: CheatCategory) => CheatItem[];
   countByCategory: (category: CheatCategory) => number;
   addItem: (data: Omit<CheatItem, "id" | "createdAt" | "updatedAt">) => Promise<CheatItem>;
   updateItem: (id: string, patch: Partial<Omit<CheatItem, "id" | "createdAt">>) => Promise<void>;
   deleteItem: (id: string) => Promise<void>;
+  // ── PARTNER's cheat-sheet profile (what I view) — READ-ONLY ─────────────────
+  partnerItems: CheatItem[];
+  partnerItemsByCategory: (category: CheatCategory) => CheatItem[];
+  partnerCountByCategory: (category: CheatCategory) => number;
   // ── Smart Suggestions (Phase 8) — a future feature enqueues a proposal via
   //    suggest(); the UI surfaces it and accept() creates the item, dismiss() drops it.
   suggestions: CheatSuggestion[];
@@ -37,13 +60,16 @@ type CheatSheetContextType = {
 };
 
 const Ctx = createContext<CheatSheetContextType>({
-  items: [],
+  myItems: [],
   loaded: false,
   itemsByCategory: () => [],
   countByCategory: () => 0,
   addItem: async () => ({ id: "", category: "notes", createdAt: "", updatedAt: "" }),
   updateItem: async () => {},
   deleteItem: async () => {},
+  partnerItems: [],
+  partnerItemsByCategory: () => [],
+  partnerCountByCategory: () => 0,
   suggestions: [],
   suggest: () => {},
   acceptSuggestion: async () => {},
@@ -51,74 +77,121 @@ const Ctx = createContext<CheatSheetContextType>({
 });
 
 export function CheatSheetProvider({ children }: { children: React.ReactNode }) {
-  const { user } = useUser();
-  const code = user?.inviteCode ?? null;
+  const { user, partner, coupleId } = useUser();
+  const myCode      = user?.inviteCode ?? null;
+  const partnerCode = partner?.inviteCode ?? null;
 
-  const [items, setItems] = useState<CheatItem[]>([]);
-  const [suggestions, setSuggestions] = useState<CheatSuggestion[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  // Guards the persist-on-change effect from writing the previous account's items
-  // to the new account's key during the brief moment right after `code` changes.
-  const loadedForCode = useRef<string | null>(null);
+  const [myItems,      setMyItems]      = useState<CheatItem[]>([]);
+  const [partnerItems, setPartnerItems] = useState<CheatItem[]>([]);
+  const [loaded,       setLoaded]       = useState(false);
 
-  // Load whenever the account changes.
+  // Mirror of myItems so the add/update/delete writers compute the next array from
+  // the latest value without threading it through every call site.
+  const myItemsRef = useRef<CheatItem[]>([]);
+  useEffect(() => { myItemsRef.current = myItems; }, [myItems]);
+
+  // ── Real-time: listen to MY doc (editable) + PARTNER's doc (read-only) ───────
   useEffect(() => {
-    let cancelled = false;
     setLoaded(false);
-    (async () => {
-      try {
-        const [rawItems, rawSugg] = await Promise.all([
-          AsyncStorage.getItem(storageKey(code)),
-          AsyncStorage.getItem(suggKey(code)),
-        ]);
-        const parsedItems: CheatItem[] = rawItems ? JSON.parse(rawItems) : [];
-        const parsedSugg: CheatSuggestion[] = rawSugg ? JSON.parse(rawSugg) : [];
-        if (!cancelled) {
-          setItems(Array.isArray(parsedItems) ? parsedItems : []);
-          setSuggestions(Array.isArray(parsedSugg) ? parsedSugg : []);
-        }
-      } catch {
-        if (!cancelled) { setItems([]); setSuggestions([]); }
-      } finally {
-        if (!cancelled) {
-          loadedForCode.current = code;
-          setLoaded(true);
-        }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [code]);
+    setMyItems([]);
+    setPartnerItems([]);
+    myItemsRef.current = [];
 
-  // Persist after any change — but only once the current account's data is loaded.
-  useEffect(() => {
-    if (!loaded || loadedForCode.current !== code) return;
-    AsyncStorage.setItem(storageKey(code), JSON.stringify(items)).catch(() => {});
-  }, [items, loaded, code]);
+    // Not paired yet → nothing to sync. Editing becomes available once a couple
+    // (and therefore a coupleId) exists; the feature is couple-scoped by design.
+    if (!coupleId || !myCode) { setLoaded(true); return; }
 
-  useEffect(() => {
-    if (!loaded || loadedForCode.current !== code) return;
-    AsyncStorage.setItem(suggKey(code), JSON.stringify(suggestions)).catch(() => {});
-  }, [suggestions, loaded, code]);
+    const unsubs: Array<() => void> = [];
+    let myDone = false;
+    let partnerDone = !partnerCode;   // no partner code → treat as already settled
+    const markLoaded = () => { if (myDone && partnerDone) setLoaded(true); };
+
+    unsubs.push(onSnapshot(
+      cheatDocRef(coupleId, myCode),
+      snap => {
+        const items = snap.data()?.items;
+        setMyItems(Array.isArray(items) ? items : []);
+        myDone = true; markLoaded();
+      },
+      () => { myDone = true; markLoaded(); },
+    ));
+
+    if (partnerCode) {
+      unsubs.push(onSnapshot(
+        cheatDocRef(coupleId, partnerCode),
+        snap => {
+          const items = snap.data()?.items;
+          setPartnerItems(Array.isArray(items) ? items : []);
+          partnerDone = true; markLoaded();
+        },
+        () => { partnerDone = true; markLoaded(); },
+      ));
+    }
+
+    return () => unsubs.forEach(u => u());
+  }, [coupleId, myCode, partnerCode]);
+
+  // Persist the next version of MY items — optimistic local update first (instant
+  // UI), then the couple-scoped Firestore write; the snapshot listener echoes it
+  // back to confirm and the partner's listener receives it in real time.
+  const persistMine = async (next: CheatItem[]) => {
+    setMyItems(next);
+    myItemsRef.current = next;
+    if (!coupleId || !myCode) return;
+    await setDoc(
+      cheatDocRef(coupleId, myCode),
+      { userCode: myCode, items: next, updatedAt: serverTimestamp() },
+      { merge: true },
+    ).catch(() => {});
+  };
 
   const addItem: CheatSheetContextType["addItem"] = async (data) => {
     const now = new Date().toISOString();
     const item: CheatItem = { ...data, id: newId(), createdAt: now, updatedAt: now };
-    setItems(prev => [item, ...prev]);
+    await persistMine([item, ...myItemsRef.current]);
     return item;
   };
 
   const updateItem: CheatSheetContextType["updateItem"] = async (id, patch) => {
-    setItems(prev => prev.map(it => it.id === id ? { ...it, ...patch, updatedAt: new Date().toISOString() } : it));
+    await persistMine(
+      myItemsRef.current.map(it => it.id === id ? { ...it, ...patch, updatedAt: new Date().toISOString() } : it),
+    );
   };
 
   const deleteItem: CheatSheetContextType["deleteItem"] = async (id) => {
-    setItems(prev => prev.filter(it => it.id !== id));
+    await persistMine(myItemsRef.current.filter(it => it.id !== id));
   };
 
-  // ── Suggestions ─────────────────────────────────────────────────────────────
+  // ── Suggestions ──────────────────────────────────────────────────────────────
+  // Kept local + private, keyed by the user's own code (nothing produces these
+  // yet; when something does, accept() creates the item in MY profile above).
+  const [suggestions, setSuggestions] = useState<CheatSuggestion[]>([]);
+  const suggLoadedForCode = useRef<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    suggLoadedForCode.current = null;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(suggKey(myCode));
+        const parsed: CheatSuggestion[] = raw ? JSON.parse(raw) : [];
+        if (!cancelled) setSuggestions(Array.isArray(parsed) ? parsed : []);
+      } catch {
+        if (!cancelled) setSuggestions([]);
+      } finally {
+        if (!cancelled) suggLoadedForCode.current = myCode;
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [myCode]);
+
+  useEffect(() => {
+    if (suggLoadedForCode.current !== myCode) return;
+    AsyncStorage.setItem(suggKey(myCode), JSON.stringify(suggestions)).catch(() => {});
+  }, [suggestions, myCode]);
+
   const suggest: CheatSheetContextType["suggest"] = (data) => {
     setSuggestions(prev => {
-      // Skip an identical proposal that's already pending.
       if (prev.some(p => p.category === data.category && p.prompt === data.prompt)) return prev;
       return [{ ...data, id: newId(), createdAt: new Date().toISOString() }, ...prev];
     });
@@ -136,18 +209,21 @@ export function CheatSheetProvider({ children }: { children: React.ReactNode }) 
   };
 
   const value = useMemo<CheatSheetContextType>(() => ({
-    items,
+    myItems,
     loaded,
-    itemsByCategory: (category) => items.filter(it => it.category === category),
-    countByCategory: (category) => items.reduce((n, it) => n + (it.category === category ? 1 : 0), 0),
+    itemsByCategory: (category) => myItems.filter(it => it.category === category),
+    countByCategory: (category) => myItems.reduce((n, it) => n + (it.category === category ? 1 : 0), 0),
     addItem,
     updateItem,
     deleteItem,
+    partnerItems,
+    partnerItemsByCategory: (category) => partnerItems.filter(it => it.category === category),
+    partnerCountByCategory: (category) => partnerItems.reduce((n, it) => n + (it.category === category ? 1 : 0), 0),
     suggestions,
     suggest,
     acceptSuggestion,
     dismissSuggestion,
-  }), [items, loaded, suggestions]);
+  }), [myItems, partnerItems, loaded, suggestions]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

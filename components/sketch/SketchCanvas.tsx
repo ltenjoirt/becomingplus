@@ -51,6 +51,12 @@ export function SketchCanvas({
 }) {
   const [dims, setDims] = useState({ w: 1, h: 1 });
   const [live, setLive] = useState<SGStroke | null>(null);
+  // Mirror of `live` so the gesture handlers can read/compute the current
+  // in-progress stroke synchronously. This lets us call setLive + the parent
+  // callbacks (onLiveStroke/onChange) directly from the event handler — NOT
+  // from inside a setLive(prev => …) updater, which React runs during render
+  // and which would fire a parent setState mid-render.
+  const liveRef = useRef<SGStroke | null>(null);
 
   // Latest values for the PanResponder closures (created once).
   const ctx = useRef({ strokes, color, size, tool, dims, disabled });
@@ -73,18 +79,18 @@ export function SketchCanvas({
         const pt = norm(e);
         if (ctx.current.tool === "eraser") { eraseAt(pt); return; }
         const stroke: SGStroke = { id: `s_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, color: ctx.current.color, size: ctx.current.size, points: [pt] };
+        liveRef.current = stroke;
         setLive(stroke); onLiveStroke?.(stroke);
       },
       onPanResponderMove: (e) => {
         if (ctx.current.disabled) return;
         const pt = norm(e);
         if (ctx.current.tool === "eraser") { eraseAt(pt); return; }
-        setLive(prev => {
-          if (!prev) return prev;
-          const next = { ...prev, points: [...prev.points, pt] };
-          onLiveStroke?.(next);
-          return next;
-        });
+        const prev = liveRef.current;
+        if (!prev) return;
+        const next = { ...prev, points: [...prev.points, pt] };
+        liveRef.current = next;
+        setLive(next); onLiveStroke?.(next);
       },
       onPanResponderRelease: () => commit(),
       onPanResponderTerminate: () => commit(),
@@ -92,11 +98,11 @@ export function SketchCanvas({
   ).current;
 
   const commit = () => {
-    setLive(prev => {
-      if (prev && prev.points.length) onChange([...ctx.current.strokes, prev]);
-      onLiveStroke?.(null);
-      return null;
-    });
+    const prev = liveRef.current;
+    liveRef.current = null;
+    setLive(null);
+    if (prev && prev.points.length) onChange([...ctx.current.strokes, prev]);
+    onLiveStroke?.(null);
   };
 
   const eraseAt = (pt: SGPoint) => {

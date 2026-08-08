@@ -8,6 +8,7 @@ import { useTheme } from "../context/ThemeContext";
 import { ThemeColors } from "../constants/Themes";
 import { useUser } from "../context/UserContext";
 import { useWeeklyConnection } from "../context/WeeklyConnectionContext";
+import { WeeklyConnectionStep } from "../lib/weeklyConnection/model";
 import { haptic } from "../lib/playTogetherHaptics";
 
 // ── Weekly Connection — guided weekly ritual (Date → Conversation → Prayer →
@@ -33,6 +34,16 @@ export default function WeeklyConnectionScreen() {
   const wc = useWeeklyConnection();
   const [busy, setBusy] = useState<string | null>(null);
 
+  // ── LOCAL navigation (Problem 1 fix) ────────────────────────────────────────
+  // Each partner moves through the ritual INDEPENDENTLY. Step + conversation index
+  // are LOCAL to this device, NOT read from the shared record — so one partner
+  // tapping Continue can never move the other partner's screen. Answers still sync
+  // to Firestore in real time (that's shared session data, kept separate from
+  // per-user navigation). Only the joint transitions stay shared: status
+  // not_started→in_progress (Start) and →completed (the final "Continue Together").
+  const [step, setStep] = useState<WeeklyConnectionStep>("date");
+  const [convIndex, setConvIndex] = useState(0);
+
   const header = (
     <View style={[S.nav, { paddingTop: insets.top + 8 }]}>
       <Pressable onPress={() => router.back()} hitSlop={16} style={S.navBtn} accessibilityRole="button" accessibilityLabel="Back">
@@ -55,6 +66,9 @@ export default function WeeklyConnectionScreen() {
           <Text style={[S.body, { color: colors.mutedForeground, textAlign: "center" }]}>
             Your Weekly Connection appears on {wc.dayLabel}s. Come back then to begin this week's ritual together.
           </Text>
+          <Pressable style={S.ghostBtn} onPress={() => router.push("/weekly-connection-history" as any)} accessibilityRole="button" accessibilityLabel="View past connections">
+            <Text style={[S.ghostTxt, { color: ACCENT }]}>View Past Connections</Text>
+          </Pressable>
         </View>
       </View>
     );
@@ -85,7 +99,8 @@ export default function WeeklyConnectionScreen() {
   const onConfirmDate = async () => {
     if (busy) return;
     setBusy("confirm"); haptic("medium");
-    await wc.confirmDate();
+    await wc.confirmDate();     // persist the shared date choice
+    setStep("conversation");    // advance THIS device only
     setBusy(null);
   };
 
@@ -122,20 +137,31 @@ export default function WeeklyConnectionScreen() {
             <Text style={[S.nextValue, { color: colors.foreground }]}>{wc.dayLabel}</Text>
           </View>
 
-          <Pressable style={[S.primaryWrap, { width: "100%", marginTop: 24 }]} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="See you next week">
+          <Pressable style={[S.primaryWrap, { width: "100%", marginTop: 24 }]}
+            onPress={() => router.push({ pathname: "/weekly-connection-recap", params: { weekKey: wc.weekKey } } as any)}
+            accessibilityRole="button" accessibilityLabel="Review our connection">
             <LinearGradient colors={[ACCENT, ACCENT2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.primary}>
-              <Text style={S.primaryTxt}>See You Next Week</Text>
+              <Ionicons name="albums-outline" size={18} color="#fff" />
+              <Text style={S.primaryTxt}>Review Our Connection</Text>
             </LinearGradient>
+          </Pressable>
+
+          <Pressable style={[S.secondaryBtn, { width: "100%", borderColor: colors.border + "90", marginTop: 10 }]} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="See you next week">
+            <Text style={[S.secondaryTxt, { color: colors.foreground }]}>See You Next Week</Text>
+          </Pressable>
+
+          <Pressable style={S.ghostBtn} onPress={() => router.push("/weekly-connection-history" as any)} accessibilityRole="button" accessibilityLabel="View past connections">
+            <Text style={[S.ghostTxt, { color: colors.mutedForeground }]}>View Past Connections</Text>
           </Pressable>
         </ScrollView>
       </View>
     );
   }
 
-  // ── IN PROGRESS — guided ritual step machine ──
+  // ── IN PROGRESS — guided ritual step machine (LOCAL step per device) ──
   if (wc.status === "in_progress") {
     // Step 1: Date suggestion ("Tonight's Date").
-    if (wc.step === "date") {
+    if (step === "date") {
       const idea = wc.dateIdea;
       return (
         <View style={[S.root, { backgroundColor: colors.background }]}>{header}
@@ -180,18 +206,19 @@ export default function WeeklyConnectionScreen() {
       );
     }
 
-    // Step 2: Guided conversation (one question at a time).
-    if (wc.step === "conversation") {
-      return <ConversationStep wc={wc} colors={colors} S={S} insets={insets} header={header} />;
+    // Step 2: Guided conversation (one question at a time). Local index + advance.
+    if (step === "conversation") {
+      return <ConversationStep wc={wc} colors={colors} S={S} insets={insets} header={header}
+        index={convIndex} setIndex={setConvIndex} onDone={() => setStep("prayer")} />;
     }
 
     // Step 3: Pray together.
-    if (wc.step === "prayer") {
-      return <PrayerStep wc={wc} colors={colors} S={S} insets={insets} header={header} />;
+    if (step === "prayer") {
+      return <PrayerStep wc={wc} colors={colors} S={S} insets={insets} header={header} onDone={() => setStep("reflection")} />;
     }
 
-    // Step 4: Weekly reflection.
-    if (wc.step === "reflection") {
+    // Step 4: Weekly reflection + the joint "Continue Together" finish.
+    if (step === "reflection") {
       return <ReflectionStep wc={wc} colors={colors} S={S} insets={insets} header={header} />;
     }
 
@@ -258,20 +285,24 @@ export default function WeeklyConnectionScreen() {
             {busy === "start" ? <ActivityIndicator color="#fff" /> : <Text style={S.primaryTxt}>Start Weekly Connection</Text>}
           </LinearGradient>
         </Pressable>
+        <Pressable style={S.ghostBtn} onPress={() => router.push("/weekly-connection-history" as any)} accessibilityRole="button" accessibilityLabel="View past connections">
+          <Text style={[S.ghostTxt, { color: ACCENT }]}>View Past Connections</Text>
+        </Pressable>
       </ScrollView>
     </View>
   );
 }
 
 // ── Guided conversation step (one question at a time; both partners answer) ────
-function ConversationStep({ wc, colors, S, insets, header }: {
+function ConversationStep({ wc, colors, S, insets, header, index: rawIndex, setIndex, onDone }: {
   wc: ReturnType<typeof useWeeklyConnection>; colors: ThemeColors; S: any; insets: any; header: React.ReactNode;
+  index: number; setIndex: (i: number) => void; onDone: () => void;
 }) {
   const { partner } = useUser();
   const partnerName = partner?.name ?? "your partner";
   const questions = wc.conversationQuestions;
   const total = questions.length;
-  const index = Math.min(Math.max(wc.conversationIndex, 0), Math.max(total - 1, 0));
+  const index = Math.min(Math.max(rawIndex, 0), Math.max(total - 1, 0));
   const q = questions[index];
   const isLast = index >= total - 1;
 
@@ -280,7 +311,8 @@ function ConversationStep({ wc, colors, S, insets, header }: {
 
   const [text, setText] = useState(savedMine);
   const [busy, setBusy] = useState<string | null>(null);
-  // Reset the field to this question's saved answer whenever the shared index changes.
+  // Reset the field to this question's saved answer whenever MY local index changes
+  // (or the partner's live answer to the current question arrives).
   useEffect(() => { setText(savedMine); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [index, q?.id]);
 
   if (!q) {
@@ -291,16 +323,16 @@ function ConversationStep({ wc, colors, S, insets, header }: {
   const onNext = async () => {
     if (busy) return;
     setBusy("next"); haptic("light");
-    await saveAnswer();
-    if (isLast) await wc.goToStep("prayer");
-    else await wc.setConversationIndex(index + 1);
+    await saveAnswer();               // answer syncs to Firestore (shared)
+    if (isLast) onDone();             // advance THIS device only → prayer
+    else setIndex(index + 1);         // advance THIS device only → next question
     setBusy(null);
   };
   const onBack = async () => {
     if (busy || index === 0) return;
     setBusy("back");
     await saveAnswer();
-    await wc.setConversationIndex(index - 1);
+    setIndex(index - 1);              // THIS device only
     setBusy(null);
   };
 
@@ -352,8 +384,9 @@ function ConversationStep({ wc, colors, S, insets, header }: {
 }
 
 // ── Pray together step ────────────────────────────────────────────────────────
-function PrayerStep({ wc, colors, S, insets, header }: {
+function PrayerStep({ wc, colors, S, insets, header, onDone }: {
   wc: ReturnType<typeof useWeeklyConnection>; colors: ThemeColors; S: any; insets: any; header: React.ReactNode;
+  onDone: () => void;
 }) {
   // Seed from any already-saved requests, else one empty field.
   const initial = wc.prayerRequests.length ? wc.prayerRequests.map((r, i) => ({ key: `s${i}`, text: r.text })) : [{ key: "k0", text: "" }];
@@ -368,13 +401,14 @@ function PrayerStep({ wc, colors, S, insets, header }: {
   const onSave = async () => {
     if (busy) return;
     setBusy("save"); haptic("medium");
-    await wc.savePrayer(rows.map(r => r.text));
+    await wc.savePrayer(rows.map(r => r.text));   // prayer requests sync (shared)
+    onDone();                                     // advance THIS device only → reflection
     setBusy(null);
   };
   const onSkip = async () => {
     if (busy) return;
     setBusy("skip");
-    await wc.skipPrayer();
+    onDone();                                     // skip = advance THIS device only, save nothing
     setBusy(null);
   };
 
@@ -442,6 +476,12 @@ function ReflectionStep({ wc, colors, S, insets, header }: {
   const partnerRating = wc.partnerCode ? wc.reflection.connection[wc.partnerCode] : undefined;
   const myFavSaved = wc.myCode ? (wc.reflection.favorite[wc.myCode] ?? "") : "";
 
+  // The joint gate: each partner marks themselves done; nobody's screen advances
+  // until BOTH are done and someone taps "Continue Together" (which completes the
+  // shared record → both flip to the recap together via the listener).
+  const iAmDone = !!(wc.myCode && wc.reflection.done?.[wc.myCode]);
+  const partnerDone = !!(wc.partnerCode && wc.reflection.done?.[wc.partnerCode]);
+
   const [rating, setRating] = useState<number | undefined>(myRatingSaved);
   const [fav, setFav] = useState(myFavSaved);
   const [busy, setBusy] = useState<string | null>(null);
@@ -449,13 +489,51 @@ function ReflectionStep({ wc, colors, S, insets, header }: {
   const pickRating = (n: number) => { setRating(n); haptic("light"); wc.saveConnectionRating(n); };
   const saveFav = () => wc.saveFavorite(fav.trim());
 
-  const onFinish = async () => {
-    if (busy) return;
-    setBusy("finish"); haptic("medium");
-    await saveFav();
-    await wc.finishConnection();
+  const onImDone = async () => {
+    if (busy || rating == null) return;
+    setBusy("done"); haptic("medium");
+    await saveFav();                 // per-user, syncs
+    await wc.markReflectionDone();   // per-user done flag, syncs (does NOT navigate the partner)
     setBusy(null);
   };
+  const onContinueTogether = async () => {
+    if (busy) return;
+    setBusy("finish"); haptic("medium");
+    await wc.finishConnection();     // marks the shared record completed → BOTH flip to the recap
+    setBusy(null);
+  };
+
+  // ── After I've marked done: waiting state, then the joint "Continue Together" ──
+  if (iAmDone) {
+    return (
+      <View style={[S.root, { backgroundColor: colors.background }]}>{header}
+        <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: insets.bottom + 28 }} showsVerticalScrollIndicator={false}>
+          <View style={[S.iconTile, { backgroundColor: ACCENT + "1A", alignSelf: "center", marginTop: 16 }]}>
+            <Ionicons name={partnerDone ? "heart" : "checkmark"} size={28} color={ACCENT} />
+          </View>
+          <Text style={[S.h1, { color: colors.foreground, textAlign: "center", marginTop: 16 }]}>You're done</Text>
+          <Text style={[S.body, { color: colors.mutedForeground, textAlign: "center", marginTop: 8 }]}>
+            {partnerDone
+              ? `${partnerName} is ready too. Finish your Weekly Connection together.`
+              : `Waiting for ${partnerName} to finish their reflection…`}
+          </Text>
+
+          {partnerDone ? (
+            <Pressable style={[S.primaryWrap, { marginTop: 26 }]} onPress={onContinueTogether} disabled={!!busy} accessibilityRole="button" accessibilityLabel="Continue together">
+              <LinearGradient colors={[ACCENT, ACCENT2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.primary}>
+                {busy === "finish" ? <ActivityIndicator color="#fff" /> : <Text style={S.primaryTxt}>Continue Together</Text>}
+              </LinearGradient>
+            </Pressable>
+          ) : (
+            <View style={[S.startedBanner, { backgroundColor: colors.card, borderColor: ACCENT + "40", marginTop: 26 }]}>
+              <ActivityIndicator color={ACCENT} />
+              <Text style={[S.startedTxt, { color: colors.foreground }]}>We'll move on together as soon as {partnerName} is done.</Text>
+            </View>
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
 
   return (
     <KeyboardAvoidingView style={[S.root, { backgroundColor: colors.background }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -492,12 +570,14 @@ function ReflectionStep({ wc, colors, S, insets, header }: {
         />
 
         <View style={{ gap: 10, marginTop: 24 }}>
-          <Pressable style={S.primaryWrap} onPress={onFinish} disabled={!!busy} accessibilityRole="button" accessibilityLabel="Save reflection">
+          <Pressable style={[S.primaryWrap, { opacity: rating == null ? 0.5 : 1 }]} onPress={onImDone} disabled={!!busy || rating == null} accessibilityRole="button" accessibilityLabel="I'm done">
             <LinearGradient colors={[ACCENT, ACCENT2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.primary}>
-              {busy === "finish" ? <ActivityIndicator color="#fff" /> : <Text style={S.primaryTxt}>Save Reflection</Text>}
+              {busy === "done" ? <ActivityIndicator color="#fff" /> : <Text style={S.primaryTxt}>I'm Done</Text>}
             </LinearGradient>
           </Pressable>
-          <Text style={[S.savedHint, { color: colors.mutedForeground }]}>This reflection is saved to your Memories.</Text>
+          <Text style={[S.savedHint, { color: colors.mutedForeground }]}>
+            {rating == null ? "Pick how connected you feel to continue." : `You'll finish together once ${partnerName} is done too.`}
+          </Text>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

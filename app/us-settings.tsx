@@ -155,6 +155,17 @@ export default function UsSettingsScreen() {
     }] : []),
   ];
 
+  // "About You" — the info the partner sees on their Cheat Sheet. Edit-only entry
+  // point for MY OWN answers (the partner-facing view lives at /cheat-sheet).
+  const personalRows: SettingsRow[] = [
+    {
+      icon: "document-text-outline", color: colors.primary,
+      label: "My Cheat Sheet Info",
+      sub: partner?.name ? `What ${partner.name} sees about you` : "Info your partner sees about you",
+      onPress: () => (router as any).push("/my-cheat-sheet"),
+    },
+  ];
+
   const preferencesRows: SettingsRow[] = [
     {
       icon: "notifications-outline", color: "#F59E0B",
@@ -239,6 +250,7 @@ export default function UsSettingsScreen() {
 
         <View style={S.content}>
           {renderSection("Couple", coupleSettingsRows)}
+          {mode === "paired" && renderSection("About You", personalRows)}
           {renderSection("Preferences", preferencesRows)}
           {renderSection("Support", supportRows)}
           {renderSection("Account", accountSettingsRows)}

@@ -67,13 +67,17 @@ export type WeeklyConnectionRecord = {
 };
 
 // Phase 6 — weekly reflection. Both partners rate connection + optionally journal.
+// `done` is the per-user "I finished the reflection" signal that drives the final
+// "Continue Together" gate — navigation is otherwise local/independent per partner.
 export type ReflectionState = {
   connection: Record<string, number>;  // inviteCode → 1–5
   favorite:   Record<string, string>;  // inviteCode → "favorite part" text
+  done?:      Record<string, boolean>; // inviteCode → finished reflection (Continue Together gate)
 };
 
 export function reflectionOf(record: WeeklyConnectionRecord | null | undefined): ReflectionState {
-  return record?.reflection ?? { connection: {}, favorite: {} };
+  const r = record?.reflection;
+  return { connection: r?.connection ?? {}, favorite: r?.favorite ?? {}, done: r?.done ?? {} };
 }
 
 // Phase 5 — pray together. Requests entered during the ritual (optional).

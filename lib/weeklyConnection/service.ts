@@ -1,4 +1,4 @@
-import { doc, onSnapshot, runTransaction, setDoc, updateDoc, type Unsubscribe } from "../trackedListeners";
+import { collection, doc, getDoc, getDocs, onSnapshot, runTransaction, setDoc, updateDoc, type Unsubscribe } from "../trackedListeners";
 import { db } from "../firebase";
 import {
   WeeklyConnectionRecord, WeeklyConnectionSettings, WeeklyConnectionStep, PrayerRequest,
@@ -149,13 +149,15 @@ export async function setConversationIndex(
 
 // ── Phase 5 — Pray together ───────────────────────────────────────────────────
 // Save prayer requests onto the record AND (best-effort) into the couple's shared
-// prayer list, then advance to reflection. Skip advances without saving.
+// prayer list. Navigation is LOCAL per partner now, so this NO LONGER writes the
+// shared `step` (that used to move both partners' screens); the caller advances its
+// own screen. Prayer requests are shared data and still sync to both partners.
 export async function savePrayer(
   coupleId: string, weekKey: string, requests: PrayerRequest[], updatedBy: string | null, nowIso: string,
 ): Promise<WeeklyConnectionResult> {
   try {
     await updateDoc(connectionRef(coupleId, weekKey), {
-      prayer: { requests, savedAt: nowIso }, step: "reflection", lastUpdatedAt: nowIso, updatedBy,
+      prayer: { requests, savedAt: nowIso }, lastUpdatedAt: nowIso, updatedBy,
     });
     // Persist to the couple's running prayer list (for a future Prayer section).
     for (const r of requests) {
@@ -193,6 +195,51 @@ export async function saveReflectionField(
     });
     return { ok: true };
   } catch (e) { log("saveReflectionField failed", e); return { ok: false, reason: "error" }; }
+}
+
+// Mark THIS partner as finished with the reflection (the "Continue Together" gate).
+// Transaction read-modify-write so partners never clobber each other's flag.
+export async function markReflectionDone(
+  coupleId: string, weekKey: string, code: string, updatedBy: string | null, nowIso: string,
+): Promise<WeeklyConnectionResult> {
+  try {
+    await runTransaction(db, async tx => {
+      const ref = connectionRef(coupleId, weekKey);
+      const snap = await tx.get(ref);
+      if (!snap.exists()) return;
+      const cur = snap.data() as WeeklyConnectionRecord;
+      const refl = reflectionOf(cur);
+      const done = { ...(refl.done ?? {}), [code]: true };
+      tx.update(ref, { reflection: { connection: refl.connection, favorite: refl.favorite, done }, lastUpdatedAt: nowIso, updatedBy });
+    });
+    return { ok: true };
+  } catch (e) { log("markReflectionDone failed", e); return { ok: false, reason: "error" }; }
+}
+
+// ── Recap / History reads ─────────────────────────────────────────────────────
+// One-shot fetch of a single week's record (used by the read-only recap screen for
+// any past week — the doc is keyed by weekKey and never overwritten).
+export async function getConnection(
+  coupleId: string, weekKey: string,
+): Promise<WeeklyConnectionRecord | null> {
+  try {
+    const snap = await getDoc(connectionRef(coupleId, weekKey));
+    return snap.exists() ? (snap.data() as WeeklyConnectionRecord) : null;
+  } catch (e) { log("getConnection failed", e); return null; }
+}
+
+// All completed weekly connections for a couple, newest first. Each week is its own
+// doc (keyed by weekKey), so history is simply the subcollection — no migration.
+export async function listCompletedConnections(
+  coupleId: string,
+): Promise<WeeklyConnectionRecord[]> {
+  try {
+    const snap = await getDocs(collection(db, "couples", coupleId, "weeklyConnection"));
+    return snap.docs
+      .map(d => d.data() as WeeklyConnectionRecord)
+      .filter(r => r.status === "completed")
+      .sort((a, b) => (a.weekKey < b.weekKey ? 1 : a.weekKey > b.weekKey ? -1 : 0));
+  } catch (e) { log("listCompletedConnections failed", e); return []; }
 }
 
 // Finish the connection: create the ONE shared Memory and mark completed, in a

@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "Us+",
-    "slug": "usplus",
+    "name": "Before+",
+    "slug": "Before-plus",
     "version": "1.0.0",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
@@ -12,11 +12,15 @@
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.andrewmckenzie.usplus",
+      "bundleIdentifier": "com.andrewmckenzie.beforeplus",
+      "googleServicesFile": "./GoogleService-Info.plist",
       "usesAppleSignIn": true,
       "buildNumber": "2",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Us+ uses your location to suggest real date spots nearby.",
+        "NSCameraUsageDescription": "Us+ uses your camera to capture live workout-proof photos for fitness challenges.",
+        "NSMicrophoneUsageDescription": "Us+ uses your microphone so you can recite a verse aloud in Verse Duel.",
+        "NSSpeechRecognitionUsageDescription": "Us+ uses speech recognition to check your spoken verse recitation in Verse Duel.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -24,13 +28,15 @@
       "adaptiveIcon": {
         "backgroundColor": "#FDFCFA"
       },
-      "package": "com.andrewmckenzie.usplus",
+      "package": "com.andrewmckenzie.beforeplus",
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.health.READ_STEPS"
+        "android.permission.health.READ_STEPS",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA"
       ]
     },
     "plugins": [
@@ -38,6 +44,14 @@
       "expo-location",
       "@react-native-community/datetimepicker",
       "expo-apple-authentication",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Us+ uses your camera to capture live workout-proof photos for fitness challenges.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       [
         "@kingstinct/react-native-healthkit",
         {

@@ -8,12 +8,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isDeletionResetActive, SIGNED_OUT_FLAG_KEY } from "./deletionState";
 
 const firebaseConfig = {
-  apiKey:            "AIzaSyBv5ypRNjRFxJgJGj86QUYN8d618E_wjXA",
-  authDomain:        "usplus-6d303.firebaseapp.com",
-  projectId:         "usplus-6d303",
-  storageBucket:     "usplus-6d303.firebasestorage.app",
-  messagingSenderId: "265740949089",
-  appId:             "1:265740949089:web:9dd5630f4b452aa9c1fc20",
+  apiKey: "AIzaSyDOQYIYON-8CkKZbLl8PjmSDyO7a7YVse4",
+  authDomain: "before-plus.firebaseapp.com",
+  projectId: "before-plus",
+  storageBucket: "before-plus.firebasestorage.app",
+  messagingSenderId: "828079649893",
+  appId: "1:828079649893:web:66df633c239f60443c428c",
 };
 
 export const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];

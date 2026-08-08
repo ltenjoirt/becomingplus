@@ -19,7 +19,7 @@ import {
   listenToSettings, saveSettings as saveSettingsSvc, setDateIdea as setDateIdeaSvc, advanceStep as advanceStepSvc,
   saveConversationAnswer as saveAnswerSvc, setConversationIndex as setIndexSvc,
   savePrayer as savePrayerSvc, skipPrayer as skipPrayerSvc,
-  saveReflectionField as saveReflSvc, finishConnection as finishSvc,
+  saveReflectionField as saveReflSvc, markReflectionDone as markReflDoneSvc, finishConnection as finishSvc,
 } from "../lib/weeklyConnection/service";
 
 // ── Weekly Connection — app-wide provider (ONE state system) ──────────────────
@@ -67,6 +67,7 @@ type WeeklyConnectionValue = {
   skipPrayer:             () => Promise<boolean>;
   saveConnectionRating:   (rating: number) => Promise<boolean>;
   saveFavorite:           (text: string) => Promise<boolean>;
+  markReflectionDone:     () => Promise<boolean>;
   finishConnection:       () => Promise<boolean>;
 };
 
@@ -148,8 +149,10 @@ export function WeeklyConnectionProvider({ children }: { children: React.ReactNo
       },
       confirmDate: async () => {
         if (!coupleId) return false;
-        // Persist the chosen idea and move to the conversation step.
-        return (await advanceStepSvc(coupleId, weekKey, "conversation", by, getAppNow().toISOString(), { dateIdeaId: currentIdeaId })).ok;
+        // Persist the chosen idea (shared) ONLY — navigation is local now, so we no
+        // longer write the shared `step` (which used to move both partners' screens).
+        // The caller advances its own screen to the conversation step.
+        return (await setDateIdeaSvc(coupleId, weekKey, currentIdeaId, by, getAppNow().toISOString())).ok;
       },
       goToStep: async (s) => {
         if (!coupleId) return false;
@@ -181,6 +184,10 @@ export function WeeklyConnectionProvider({ children }: { children: React.ReactNo
       saveFavorite: async (text) => {
         if (!coupleId || !by) return false;
         return (await saveReflSvc(coupleId, weekKey, by, { favorite: text.trim() }, by, getAppNow().toISOString())).ok;
+      },
+      markReflectionDone: async () => {
+        if (!coupleId || !by) return false;
+        return (await markReflDoneSvc(coupleId, weekKey, by, by, getAppNow().toISOString())).ok;
       },
       finishConnection: async () => {
         if (!coupleId) return false;

@@ -4,7 +4,7 @@ import {
   RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -46,6 +46,16 @@ export default function StepShowdownScreen() {
   const insets = useSafeAreaInsets();
   const S = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
+  // When opened from Fitness → <category> → Step Showdown, return to that category
+  // on exit (header back / decline / Done); otherwise plain back to wherever we came.
+  const { fromFitnessCat } = useLocalSearchParams<{ fromFitnessCat?: string }>();
+  const goBack = () => {
+    if (typeof fromFitnessCat === "string" && fromFitnessCat) {
+      router.replace({ pathname: "/(tabs)/challenges", params: { reopenFitnessCat: fromFitnessCat } } as any);
+    } else {
+      router.back();
+    }
+  };
   const { user, partner, coupleId, mode } = useUser();
   const myCode = user?.inviteCode ?? "";
   const partnerCode = partner?.inviteCode ?? "";
@@ -87,7 +97,7 @@ export default function StepShowdownScreen() {
 
   const header = (title: string) => (
     <View style={[S.nav, { paddingTop: insets.top + 8 }]}>
-      <Pressable onPress={() => router.back()} hitSlop={16} style={S.navBtn} accessibilityRole="button" accessibilityLabel="Back">
+      <Pressable onPress={goBack} hitSlop={16} style={S.navBtn} accessibilityRole="button" accessibilityLabel="Back">
         <Ionicons name="chevron-back" size={24} color={colors.foreground} />
       </Pressable>
       <Text style={[S.navTitle, { color: colors.foreground }]} numberOfLines={1}>{title}</Text>
@@ -123,6 +133,7 @@ export default function StepShowdownScreen() {
         S={S} colors={colors} insets={insets} header={header} router={router}
         challengeId={liveId} me={me} them={them}
         connected={connected} onConnectSteps={() => { pendingAction.current = null; setShowPerm(true); }}
+        onExit={goBack}
       />
     );
   } else if (challenge && challenge.status === "pending") {
@@ -150,7 +161,7 @@ export default function StepShowdownScreen() {
             <Pressable style={S.primaryWrap} onPress={() => { haptic("medium"); withPermission(async () => { await acceptStepChallenge(challenge.id, myCode, Date.now()); }); }} accessibilityRole="button" accessibilityLabel="Accept">
               <LinearGradient colors={[ACCENT, ACCENT2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.primary}><Text style={S.primaryTxt}>Accept Challenge</Text></LinearGradient>
             </Pressable>
-            <Pressable style={S.ghostBtn} onPress={async () => { await declineStepChallenge(challenge.id, myCode); router.back(); }} accessibilityRole="button" accessibilityLabel="Decline">
+            <Pressable style={S.ghostBtn} onPress={async () => { await declineStepChallenge(challenge.id, myCode); goBack(); }} accessibilityRole="button" accessibilityLabel="Decline">
               <Text style={[S.ghostTxt, { color: colors.mutedForeground }]}>Decline</Text>
             </Pressable>
           </View>
@@ -165,9 +176,10 @@ export default function StepShowdownScreen() {
 }
 
 // ── LIVE + celebration ────────────────────────────────────────────────────────
-function StepShowdownLive({ S, colors, insets, header, router, challengeId, me, them, connected, onConnectSteps }: {
+function StepShowdownLive({ S, colors, insets, header, router, challengeId, me, them, connected, onConnectSteps, onExit }: {
   S: any; colors: ThemeColors; insets: any; header: (t: string) => React.ReactNode; router: any;
   challengeId: string; me: Person; them: Person; connected: boolean; onConnectSteps: () => void;
+  onExit: () => void;
 }) {
   const [challenge, setChallenge] = useState<StepChallenge | null>(null);
   const [parts, setParts] = useState<Record<string, StepParticipant>>({});
@@ -273,7 +285,7 @@ function StepShowdownLive({ S, colors, insets, header, router, challengeId, me, 
         </View>
 
         {done && (
-          <Pressable style={[S.primaryWrap, { marginTop: 22 }]} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Done">
+          <Pressable style={[S.primaryWrap, { marginTop: 22 }]} onPress={onExit} accessibilityRole="button" accessibilityLabel="Done">
             <LinearGradient colors={[ACCENT, ACCENT2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.primary}><Text style={S.primaryTxt}>Done</Text></LinearGradient>
           </Pressable>
         )}

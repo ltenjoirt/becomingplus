@@ -32,6 +32,16 @@ export type FitnessChallengeDef = {
   unit:   string;
   entry:  FitnessEntryType;
   goals:  FitnessGoal[];
+  // Optional one-line description shown under the name in the "Choose Your Goal"
+  // list (used by the Workout Challenge goals).
+  description?: string;
+  // When true the option is shown but not yet selectable (its flow isn't built).
+  comingSoon?:  boolean;
+  // When true, selecting this option opens the standalone Step Showdown feature
+  // (/step-showdown) instead of the generic fitness-battle goal flow — it has its
+  // own Apple Health tracking, pairing, and Firestore model. Same entry appears in
+  // multiple categories but always opens the ONE Step Showdown experience.
+  stepShowdown?: boolean;
 };
 
 // The nature of a category — kept explicit so per-category scoring (co-op vs
@@ -74,20 +84,80 @@ const BODYWEIGHT: FitnessChallengeDef[] = [
   { id: "gym_jumpingjacks", name: "Jumping Jacks", icon: "flash-outline",         unit: "jumping jacks", entry: "reps", goals: REPS(25, 50, 75) },
 ];
 
+// Step Showdown appears as an option inside multiple fitness categories but always
+// opens the ONE existing /step-showdown experience (no duplicate records). goals is
+// intentionally empty — its target is chosen inside its own setup flow, and the
+// picker routes it before the generic goal step ever runs.
+const STEP_SHOWDOWN: FitnessChallengeDef = {
+  id: "step_showdown", name: "Step Showdown", icon: "footsteps-outline",
+  unit: "steps", entry: "goal", goals: [], stepShowdown: true,
+};
+
+// ── Cardio challenges (distance/time activity-based) — used by Cardio Challenge ──
+const CARDIO: FitnessChallengeDef[] = [
+  { id: "cardio_walk", name: "Walk", icon: "walk-outline",     unit: "min", entry: "time",     goals: MINUTES(15, 30, 45) },
+  { id: "cardio_run",  name: "Run",  icon: "trail-sign-outline", unit: "km", entry: "distance", goals: KM(3, 5, 10) },
+  { id: "cardio_bike", name: "Bike", icon: "bicycle-outline",  unit: "km",  entry: "distance", goals: KM(5, 10, 20) },
+  { id: "cardio_swim", name: "Swim", icon: "water-outline",    unit: "min", entry: "time",     goals: MINUTES(15, 30, 45) },
+  { id: "cardio_hike", name: "Hike", icon: "trail-sign-outline", unit: "km", entry: "distance", goals: KM(3, 6, 10) },
+];
+
+// ── Endurance / Strength challenge defs — PRESERVED for internal reuse + so any
+// existing active/completed challenge referencing these ids still resolves. No
+// longer surfaced as top-level menu categories (consolidated into the simplified
+// Workout Challenge concept), but intentionally kept, not deleted.
+export const ENDURANCE_CHALLENGES: FitnessChallengeDef[] = [
+  { id: "end_plank",   name: "Plank",        icon: "time-outline",          unit: "seconds", entry: "time", goals: SECONDS(30, 60, 90) },
+  { id: "end_wallsit", name: "Wall Sit",     icon: "square-outline",        unit: "seconds", entry: "time", goals: SECONDS(30, 60, 90) },
+  { id: "end_deadhang", name: "Dead Hang",   icon: "barbell-outline",       unit: "seconds", entry: "time", goals: SECONDS(20, 40, 60) },
+  { id: "end_balance", name: "Balance Hold", icon: "accessibility-outline", unit: "seconds", entry: "time", goals: SECONDS(30, 60, 90) },
+];
+export const STRENGTH_CHALLENGES: FitnessChallengeDef[] = [
+  { id: "str_bench",         name: "Bench Press",    icon: "barbell-outline", unit: "reps", entry: "weight_reps", goals: REP_TARGET(5, 8, 10) },
+  { id: "str_squat",         name: "Squat",          icon: "barbell-outline", unit: "reps", entry: "weight_reps", goals: REP_TARGET(5, 8, 10) },
+  { id: "str_deadlift",      name: "Deadlift",       icon: "barbell-outline", unit: "reps", entry: "weight_reps", goals: REP_TARGET(3, 5, 8) },
+  { id: "str_shoulderpress", name: "Shoulder Press", icon: "barbell-outline", unit: "reps", entry: "weight_reps", goals: REP_TARGET(5, 8, 10) },
+  { id: "str_curl",          name: "Dumbbell Curl",  icon: "barbell-outline", unit: "reps", entry: "weight_reps", goals: REP_TARGET(8, 10, 12) },
+];
+
+// ── Workout Challenge goals — the "Choose Your Goal" step. Goal-based, proof-photo
+// challenges (entry "goal" → app/fitness-challenge-setup.tsx). Numbers here are
+// only defaults; the setup screen picks the real target. Competition is implicit
+// (Us+ fitness challenges are always between the paired partners) — there is no
+// separate "Head-to-Head" step anymore.
+const WORKOUT_GOALS: FitnessChallengeDef[] = [
+  { id: "workoutCount",  name: "Number of Workouts", icon: "checkmark-done-outline", unit: "workouts", entry: "goal", goals: [{ label: "3 workouts", value: 3 }],
+    description: "Complete a set number of workouts. First to complete 3 workouts." },
+  { id: "workoutStreak", name: "Workout Streak",     icon: "flame-outline",          unit: "days",     entry: "goal", goals: [{ label: "3-day streak", value: 3 }],
+    description: "Complete workouts on consecutive days. First to a 3-day workout streak." },
+  { id: "workoutTime",   name: "Total Workout Time", icon: "time-outline",           unit: "min",      entry: "goal", goals: [{ label: "180 minutes", value: 180 }],
+    description: "Compete on total workout time. First to complete 180 minutes.", comingSoon: true },
+];
+
+// ── THREE top-level fitness challenges (simplified from six). "What do you want to
+// compete on?" — Workout / Cardio / Personal Best. Head-to-Head, Endurance, and
+// Strength are no longer top-level (their capabilities are preserved above and
+// folded into the Workout Challenge concept).
 export const FITNESS_CATEGORIES: FitnessCategoryDef[] = [
   {
-    id: "fitness_challenge",
-    title: "Fitness Challenge",
-    description: "Complete the same fitness goal together.",
-    icon: "ribbon-outline",
-    kind: "coop",
+    id: "workout_challenge",
+    title: "Workout Challenge",
+    description: "Complete workouts and compete together.",
+    icon: "barbell-outline",
+    kind: "versus",
+    detailTitle: "Choose Your Goal",
+    challenges: WORKOUT_GOALS,
+  },
+  {
+    id: "cardio",
+    title: "Cardio Challenge",
+    description: "Steps, walking, running, biking, and more.",
+    icon: "bicycle-outline",
+    kind: "cardio",
     detailTitle: "Choose Your Challenge",
-    challenges: [
-      { id: "fc_3workouts",   name: "Complete 3 workouts this week", icon: "calendar-outline",  unit: "workouts", entry: "goal", goals: [{ label: "3 workouts this week", value: 3 }] },
-      { id: "fc_5days",       name: "Exercise 5 days in a row",      icon: "flame-outline",     unit: "days",     entry: "goal", goals: [{ label: "5 days in a row", value: 5 }] },
-      { id: "fc_stretch10",   name: "Stretch together for 10 minutes", icon: "body-outline",    unit: "minutes",  entry: "goal", goals: [{ label: "10 minutes", value: 10 }] },
-      { id: "fc_homeworkout", name: "Complete a home workout together", icon: "home-outline",   unit: "workout",  entry: "goal", goals: [{ label: "1 workout", value: 1 }] },
-    ],
+    // Opens the standalone Step Showdown feature (Apple Health step race) alongside
+    // the distance/time cardio activities.
+    challenges: [...CARDIO, STEP_SHOWDOWN],
   },
   {
     id: "personal_best",
@@ -97,63 +167,6 @@ export const FITNESS_CATEGORIES: FitnessCategoryDef[] = [
     kind: "personal_best",
     detailTitle: "Choose Your Challenge",
     challenges: BODYWEIGHT,
-  },
-  {
-    id: "head_to_head",
-    title: "Head-to-Head",
-    description: "Compete directly against your partner.",
-    icon: "people-outline",
-    kind: "versus",
-    detailTitle: "Choose Your Challenge",
-    footnote: "Best for couples with similar fitness levels.",
-    challenges: BODYWEIGHT,
-  },
-  {
-    id: "endurance",
-    title: "Endurance",
-    description: "See who can last the longest.",
-    icon: "hourglass-outline",
-    kind: "endurance",
-    detailTitle: "Choose Your Challenge",
-    challenges: [
-      { id: "end_plank",   name: "Plank",        icon: "time-outline",          unit: "seconds", entry: "time", goals: SECONDS(30, 60, 90) },
-      { id: "end_wallsit", name: "Wall Sit",     icon: "square-outline",        unit: "seconds", entry: "time", goals: SECONDS(30, 60, 90) },
-      { id: "end_deadhang", name: "Dead Hang",   icon: "barbell-outline",       unit: "seconds", entry: "time", goals: SECONDS(20, 40, 60) },
-      { id: "end_balance", name: "Balance Hold", icon: "accessibility-outline", unit: "seconds", entry: "time", goals: SECONDS(30, 60, 90) },
-    ],
-  },
-  {
-    id: "cardio",
-    title: "Cardio",
-    description: "Walking, running, biking, and more.",
-    icon: "bicycle-outline",
-    kind: "cardio",
-    detailTitle: "Choose Your Challenge",
-    // NOTE: the Step Challenge is intentionally NOT here — it already ships as
-    // its own Step Showdown feature.
-    challenges: [
-      { id: "cardio_walk", name: "Walk", icon: "walk-outline",     unit: "min", entry: "time",     goals: MINUTES(15, 30, 45) },
-      { id: "cardio_run",  name: "Run",  icon: "trail-sign-outline", unit: "km", entry: "distance", goals: KM(3, 5, 10) },
-      { id: "cardio_bike", name: "Bike", icon: "bicycle-outline",  unit: "km",  entry: "distance", goals: KM(5, 10, 20) },
-      { id: "cardio_swim", name: "Swim", icon: "water-outline",    unit: "min", entry: "time",     goals: MINUTES(15, 30, 45) },
-      { id: "cardio_hike", name: "Hike", icon: "trail-sign-outline", unit: "km", entry: "distance", goals: KM(3, 6, 10) },
-    ],
-  },
-  {
-    id: "strength",
-    title: "Strength",
-    description: "Weightlifting and gym-based challenges.",
-    icon: "barbell-outline",
-    kind: "strength",
-    detailTitle: "Choose Your Challenge",
-    // Manual weight + reps entry; add more lifts by appending here.
-    challenges: [
-      { id: "str_bench",         name: "Bench Press",    icon: "barbell-outline", unit: "reps", entry: "weight_reps", goals: REP_TARGET(5, 8, 10) },
-      { id: "str_squat",         name: "Squat",          icon: "barbell-outline", unit: "reps", entry: "weight_reps", goals: REP_TARGET(5, 8, 10) },
-      { id: "str_deadlift",      name: "Deadlift",       icon: "barbell-outline", unit: "reps", entry: "weight_reps", goals: REP_TARGET(3, 5, 8) },
-      { id: "str_shoulderpress", name: "Shoulder Press", icon: "barbell-outline", unit: "reps", entry: "weight_reps", goals: REP_TARGET(5, 8, 10) },
-      { id: "str_curl",          name: "Dumbbell Curl",  icon: "barbell-outline", unit: "reps", entry: "weight_reps", goals: REP_TARGET(8, 10, 12) },
-    ],
   },
 ];
 

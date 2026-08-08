@@ -287,22 +287,26 @@ function WeeklyContributionCard({
 // ── TaskCard ──────────────────────────────────────────────────────────────────
 
 function TaskCard({
-  task, canAct, onToggle, onEdit, onSwipeDelete, colors, S,
+  task, canAct, onToggle, onEdit, onSwipeDelete, colors, S, variant = "card",
 }: {
   task: Task;
   canAct: boolean; onToggle: () => void; onEdit: () => void;
   onSwipeDelete: () => void; colors: ThemeColors; S: ReturnType<typeof makeStyles>;
+  // "card" = the original standalone rounded card (solo view, unchanged).
+  // "row"  = a flat compact row inside a person card (couple view) — no rounded
+  //          background/shadow, a hairline divider on top. Same controls & behavior.
+  variant?: "card" | "row";
 }) {
+  const isRow = variant === "row";
   const swipeRef  = useRef<Swipeable>(null);
   const scaleAnim = useRef(new Animated.Value(1)).current;
 
-  // The owner is now shown by the section header, so the per-card "Assigned to"
-  // line is gone. Card meta = category icon (existing taskType), due date (when
-  // set), and the existing chore-challenge source — nothing invented.
+  // Clean checklist rows: no "Assigned to" (shown by the person header), no
+  // "From Chore Blitz" label, and no category/source icon. The task's
+  // source === "choreChallenge" data/logic is untouched — just not shown. The
+  // functional Due date is kept (only shown when a task actually has one).
   const dueLabel = fmtDueLabel(task.dueDate);
-  const typeMeta = TASK_TYPES.find(t => t.id === task.taskType);
-  const isFromChallenge = task.source === "choreChallenge";
-  const hasMeta = !!typeMeta || !!dueLabel || isFromChallenge;
+  const hasMeta = !!dueLabel;
 
   const handleToggle = () => {
     if (!task.completed) {
@@ -328,11 +332,11 @@ function TaskCard({
       friction={2}
       overshootRight={false}
       overshootLeft={false}
-      containerStyle={{ borderRadius: 20 }}
+      containerStyle={isRow ? undefined : { borderRadius: 20 }}
       renderRightActions={() =>
         canAct ? (
           <Pressable
-            style={[S.swipeDelete, { borderRadius: 20 }]}
+            style={[S.swipeDelete, isRow ? null : { borderRadius: 20 }]}
             onPress={() => { swipeRef.current?.close(); onSwipeDelete(); }}
           >
             <Ionicons name="trash-outline" size={18} color="#fff" />
@@ -342,7 +346,7 @@ function TaskCard({
       }
       renderLeftActions={() => (
         <Pressable
-          style={[S.swipeDone, task.completed && { backgroundColor: "#64748B" }, { borderRadius: 20 }]}
+          style={[S.swipeDone, task.completed && { backgroundColor: "#64748B" }, isRow ? null : { borderRadius: 20 }]}
           onPress={() => { swipeRef.current?.close(); handleToggle(); }}
         >
           <Ionicons name={task.completed ? "refresh-outline" : "checkmark"} size={18} color="#fff" />
@@ -351,7 +355,14 @@ function TaskCard({
       )}
     >
       <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
-        <Pressable style={[S.taskCard, task.completed && S.taskCardDone]} onPress={handleRowPress}>
+        <Pressable
+          style={({ pressed }) => [
+            isRow ? S.taskItemRow : S.taskCard,
+            task.completed && S.taskCardDone,
+            isRow && pressed && S.taskItemRowPressed,   // subtle tap feedback (row variant only)
+          ]}
+          onPress={handleRowPress}
+        >
           <View style={S.taskRow}>
             {/* Completion control (left) — always tappable, like the swipe "Done". */}
             <Pressable
@@ -376,9 +387,7 @@ function TaskCard({
               <Text style={[S.taskCardTitle, task.completed && S.taskStrike]} numberOfLines={2}>{task.title}</Text>
               {hasMeta && (
                 <View style={S.taskMetaRow}>
-                  {typeMeta && <Ionicons name={typeMeta.icon} size={13} color={colors.mutedForeground} />}
                   {dueLabel && <Text style={S.taskCardMeta}>{`Due ${dueLabel}`}</Text>}
-                  {isFromChallenge && <Text style={S.taskCardMeta}>{"From Chore Blitz"}</Text>}
                 </View>
               )}
             </View>
@@ -710,12 +719,15 @@ function TaskSheet({
 // shows a simple message. All colors come from theme tokens.
 
 function PersonSection({
-  name, photo, color, tasks, canAct, onToggle, onEdit, onDelete, colors, S,
+  name, photo, color, tasks, canAct, onToggle, onEdit, onDelete, colors, S, hidePhoto = false,
 }: {
   name: string; photo?: string; color: string; tasks: Task[];
   canAct: (t: Task) => boolean;
   onToggle: (t: Task) => void; onEdit: (t: Task) => void; onDelete: (t: Task) => void;
   colors: ThemeColors; S: ReturnType<typeof makeStyles>;
+  // When true (the CURRENT user's own section), show the name only — no profile
+  // photo/avatar — so the partner's section is the one visually anchored by a face.
+  hidePhoto?: boolean;
 }) {
   const ordered = useMemo(
     () => [...tasks.filter(t => !t.completed), ...tasks.filter(t => t.completed)],
@@ -732,19 +744,24 @@ function PersonSection({
   }, [tasks]);
 
   return (
-    <View style={{ gap: 12 }}>
-      {/* Compact per-user header — subtle rounded card for clear separation. */}
-      <View style={S.personHeaderCard}>
+    // ONE card per person: header on top, then this person's tasks as compact rows
+    // (each TaskCard renders as a flat row with a hairline top divider). overflow
+    // hidden so the rounded corners clip the rows and their swipe actions.
+    <View style={S.personCard}>
+      {/* Compact per-user header (photo / name / count / percentage / bar). */}
+      <View style={S.personHeader}>
         <View style={S.personHeaderTop}>
-          {photo ? (
-            <Image
-              source={{ uri: photo }}
-              style={S.personPhoto}
-              accessible
-              accessibilityLabel={`${name} profile photo`}
-            />
-          ) : (
-            <Avatar name={name} color={color} size={34} />
+          {!hidePhoto && (
+            photo ? (
+              <Image
+                source={{ uri: photo }}
+                style={S.personPhoto}
+                accessible
+                accessibilityLabel={`${name} profile photo`}
+              />
+            ) : (
+              <Avatar name={name} color={color} size={34} />
+            )
           )}
           <Text style={S.personName} numberOfLines={1}>{name}</Text>
         </View>
@@ -783,6 +800,7 @@ function PersonSection({
             onSwipeDelete={() => onDelete(t)}
             colors={colors}
             S={S}
+            variant="row"
           />
         ))
       )}
@@ -1015,12 +1033,16 @@ export default function WorkloadScreen() {
                   cards, swipe actions, or the tab bar. */}
               <Pressable
                 onPress={openAddTask}
-                style={S.primaryCta}
+                style={({ pressed }) => [S.addTaskRow, pressed && { backgroundColor: colors.primary + "0C" }]}
                 accessibilityRole="button"
                 accessibilityLabel="Add Task"
               >
-                <Ionicons name="add" size={20} color="#fff" />
-                <Text style={S.primaryCtaText}>{"Add Task"}</Text>
+                <View style={S.addTaskIcon}>
+                  <Ionicons name="add" size={20} color={colors.primary} />
+                </View>
+                <Text style={S.addTaskLabel}>{"Add Task"}</Text>
+                {/* Subtle chevron — the row opens the existing Add Task modal. */}
+                <Ionicons name="chevron-forward" size={18} color={colors.mutedForeground} />
               </Pressable>
 
               {tasks.length === 0 ? (
@@ -1046,6 +1068,7 @@ export default function WorkloadScreen() {
                     onDelete={confirmAndDelete}
                     colors={colors}
                     S={S}
+                    hidePhoto   /* current user's own section — name only, no photo */
                   />
                   <PersonSection
                     name={partnerName}
@@ -1256,13 +1279,18 @@ const makeStyles = (c: ThemeColors) => StyleSheet.create({
   menuDivider:       { height: 1, marginVertical: 5, marginHorizontal: 12 },
   title:             { fontSize: 27, fontWeight: "800", color: c.foreground, textAlign: "center", letterSpacing: -0.5 },
   headerCoupleNames: { fontSize: 16, color: c.primary, fontWeight: "800", marginTop: 4 },
-  content:           { paddingHorizontal: 16, gap: 24 },
+  content:           { paddingHorizontal: 16, gap: 14 },
 
   sectionLabel: { fontSize: 12, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1.2, color: c.mutedForeground },
 
-  // Per-person section header (profile + name + progress). Theme tokens only;
-  // subtle rounded card + thin brand progress bar, matching the app's cards.
-  personHeaderCard:    { backgroundColor: c.card, borderRadius: 16, padding: 14, gap: 10, borderWidth: 1, borderColor: c.border + "25" },
+  // ONE parent card per person: header + this person's task rows live inside it.
+  // overflow hidden so the rounded corners clip the rows + their swipe actions.
+  personCard:          { backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.border + "25", overflow: "hidden" },
+  // Header block INSIDE the person card (no separate background of its own).
+  // Horizontal padding matches the task rows (16) so the left edge lines up.
+  // Compacted for Phase 4 (paddingVertical 14→12, gap 10→8).
+  personHeader:        { paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
+  // Per-person header inner rows (profile + name + progress). Theme tokens only.
   personHeaderTop:     { flexDirection: "row", alignItems: "center", gap: 12 },
   personPhoto:         { width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface },
   personName:          { flex: 1, fontSize: 17, fontWeight: "800", color: c.foreground, letterSpacing: -0.2 },
@@ -1271,23 +1299,33 @@ const makeStyles = (c: ThemeColors) => StyleSheet.create({
   personProgressPct:   { fontSize: 13, fontWeight: "800", color: c.foreground },
   personProgressTrack: { height: 8, backgroundColor: c.border + "35", borderRadius: 4, overflow: "hidden" },
   personProgressFill:  { height: "100%", borderRadius: 4 },
-  personEmpty:         { fontSize: 14, fontWeight: "600", color: c.mutedForeground, paddingVertical: 8, paddingHorizontal: 4 },
+  // Empty state sits inside the person card as its own row (aligned padding + a
+  // hairline divider under the header), instead of floating flush-left.
+  personEmpty:         { fontSize: 14, fontWeight: "600", color: c.mutedForeground, paddingVertical: 16, paddingHorizontal: 16, borderTopWidth: 1, borderTopColor: c.border + "22" },
 
   // Primary CTA
-  primaryCta:     { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: c.primary, borderRadius: 16, paddingVertical: 16 },
-  primaryCtaText: { fontSize: 16, fontWeight: "800", color: "#fff" },
+  // Compact Add Task row — card surface (not a heavy solid-pink block), pink
+  // accent on the + and label, subtle chevron, rounded to match the cards.
+  addTaskRow:   { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.border + "25", paddingVertical: 10, paddingHorizontal: 16 },
+  addTaskIcon:  { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center", backgroundColor: c.primary + "16" },
+  addTaskLabel: { flex: 1, fontSize: 15.5, fontWeight: "800", color: c.primary, letterSpacing: -0.2 },
   libraryBtn:     { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: c.card, borderWidth: 1.5, borderColor: c.border + "40", borderRadius: 14, paddingVertical: 13, paddingHorizontal: 16 },
   libraryBtnText: { flex: 1, fontSize: 14.5, fontWeight: "700" },
 
   // Task card — compact horizontal layout: [checkbox] [info] [repeat badge]
-  taskCard:     { backgroundColor: c.card, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 16, borderWidth: 1, borderColor: c.border + "25", shadowColor: "#000", shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.05, shadowRadius: 10, elevation: 2 },
+  taskCard:     { backgroundColor: c.card, borderRadius: 20, paddingVertical: 12, paddingHorizontal: 16, borderWidth: 1, borderColor: c.border + "25", shadowColor: "#000", shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.05, shadowRadius: 10, elevation: 2 },
+  // Flat compact ROW variant (inside a person card): no rounding/border/shadow —
+  // just padding, a solid bg (so swipe reveal is hidden until dragged), and a
+  // hairline top divider that separates it from the header / the row above.
+  taskItemRow:  { backgroundColor: c.card, paddingVertical: 10, paddingHorizontal: 16, borderTopWidth: 1, borderTopColor: c.border + "22" },
+  taskItemRowPressed: { backgroundColor: c.primary + "0C" },   // subtle tap feedback
   taskCardDone: { opacity: 0.6 },
   taskRow:      { flexDirection: "row", alignItems: "center", gap: 12 },
   checkHit:     { width: 40, height: 40, alignItems: "center", justifyContent: "center", marginLeft: -6, marginVertical: -4 },
   checkFilled:  { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
   checkEmpty:   { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: c.border },
   taskCenter:   { flex: 1, gap: 6 },
-  taskCardTitle:{ fontSize: 16.5, fontWeight: "800", color: c.foreground, letterSpacing: -0.2, lineHeight: 21 },
+  taskCardTitle:{ fontSize: 14, fontWeight: "600", color: c.foreground, letterSpacing: -0.2, lineHeight: 20 },
   taskMetaRow:  { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
   taskCardMeta: { fontSize: 12.5, fontWeight: "600", color: c.mutedForeground },
   taskStrike:   { textDecorationLine: "line-through", color: c.mutedForeground },

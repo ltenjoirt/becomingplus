@@ -107,6 +107,23 @@ function NotificationResponseHandler() {
       }
       if (data.type === "gratitude" && data.challengeId) {
         router.push({ pathname: "/gratitude-journey", params: { challengeId: data.challengeId } } as any);
+        return;
+      }
+      // Verse Duel finished — deep-link to that completed match's results. This
+      // fires only on an intentional notification tap (never on a plain relaunch),
+      // so it satisfies "tap to see the result" without auto-launching results on
+      // a normal cold start.
+      if (data.type === "verse_result" && data.challengeId) {
+        router.push({ pathname: "/(tabs)/challenges", params: { openVerseResult: data.challengeId } } as any);
+        return;
+      }
+      // Generic challenge update (finished / progress). Only ever fires on an
+      // intentional tap — open the Challenges tab (where the card shows the right
+      // contextual action). Deliberately does NOT auto-open a specific result
+      // modal, so a relaunch can't launch a stale result.
+      if (data.type === "challenge_update") {
+        router.push({ pathname: "/(tabs)/challenges" } as any);
+        return;
       }
     };
 

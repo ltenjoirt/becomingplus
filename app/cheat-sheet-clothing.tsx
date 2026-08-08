@@ -1,19 +1,15 @@
 import React from "react";
-import { useUser } from "../context/UserContext";
 import CheatKeyValueScreen from "../components/CheatKeyValueScreen";
 import { CHEAT_CATEGORY_META, CLOTHING_SUGGESTIONS } from "../constants/cheatSheet";
 
 export default function CheatSheetClothingScreen() {
-  const { partner } = useUser();
-  const firstName = partner?.name?.trim().split(/\s+/)[0];
-
   return (
     <CheatKeyValueScreen
       category="clothing"
       accent={CHEAT_CATEGORY_META.clothing.color}
       headerEmoji={CHEAT_CATEGORY_META.clothing.emoji}
       headerTitle="Clothing & Sizes"
-      subtitle={firstName ? `Everything to shop for ${firstName} with ease.` : "Everything to shop with ease."}
+      subtitle="Your sizes, brands & the stores you love."
       suggestions={CLOTHING_SUGGESTIONS}
       fallbackEmoji="🧵"
       addSheetTitle="Add a Size or Detail"
@@ -23,7 +19,7 @@ export default function CheatSheetClothingScreen() {
       empty={{
         emoji: "👕",
         title: "Make gifting effortless",
-        sub: "Save their sizes, favorite brands, and go-to stores so you're always ready to surprise them.",
+        sub: "Add your sizes, favorite brands, and go-to stores so your partner can shop for you with ease.",
         cta: "Add a Detail",
       }}
     />

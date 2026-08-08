@@ -38,6 +38,7 @@ import { ProgressBar, SectionHeader, NotificationBadge, AnimatedPressable } from
 import { useUser, getConnectionLabel } from "../../context/UserContext";
 import { selectDailyQuestion } from "../../lib/checkInQuestionSelector";
 import { shouldAutoOpenDailyCheckIn, consumeDailyCheckInPrompt } from "../../lib/dailyCheckInGate";
+import { shouldAutoOpenWeeklyCheckIn, consumeWeeklyCheckInPrompt } from "../../lib/weeklyCheckInGate";
 import { useTheme } from "../../context/ThemeContext";
 import { useCalendar } from "../../context/CalendarContext";
 import { useChallenges, Challenge } from "../../context/ChallengesContext";
@@ -50,6 +51,8 @@ import {
   SoloMood, SoloFocus, CoupleMood, ConnectionLevel, IntimacyStatus, CheckIn,
 } from "../../context/CheckInContext";
 import { useSavedMeals, SavedMeal, MealCategory } from "../../context/SavedMealsContext";
+import { usePendingGameSessions } from "../../context/GameSessionContext";
+import { usePendingSketchMatches } from "../../lib/sketchGuess";
 import { usePartnerNotes, PartnerNote } from "../../context/PartnerNotesContext";
 import { parseRelationshipDate } from "../../components/TimeTogether";
 import { CalendarPickerModal } from "../../components/CalendarPickerModal";
@@ -616,7 +619,7 @@ function MonthCalendar({ history, colors }: { history: string[]; colors: FullThe
 // only a ~12% tint behind the icon plus the icon glyph itself at full
 // strength. Title/subtitle/chevron-adjacent text all stay fixed white/gray.
 function PriorityCard({
-  icon, iconFamily = "ionicons", emoji, color, title, statusText, badge, paused, completed,
+  icon, iconFamily = "ionicons", emoji, color, title, statusText, badge, badgeCount, paused, completed,
   width, height, onPress, onLongPress, S, index = 0,
 }: {
   icon?:            string;
@@ -631,6 +634,9 @@ function PriorityCard({
   // Daily Check-In state 3 — small top-right "READY" badge + one-time card
   // pulse/shimmer the first time it appears, until the reflection is viewed.
   badge?:           "ready";
+  // Numeric red notification badge (e.g. count of games waiting on the user).
+  // Takes precedence over the "ready" dot when > 0. Same NotificationBadge style.
+  badgeCount?:      number;
   paused?:          boolean;
   // Priority finished for today — shows the floating green completion badge
   // (bottom-right) and slightly softens the card. Data-driven; no logic here.
@@ -782,7 +788,7 @@ function PriorityCard({
 
         {/* Unread indicator — top-right "READY" badge (separate from the
             completion badge), cleared when that card is opened. */}
-        <NotificationBadge count={badge === "ready" ? 1 : 0} />
+        <NotificationBadge count={(badgeCount && badgeCount > 0) ? badgeCount : (badge === "ready" ? 1 : 0)} />
       </Pressable>
     </Animated.View>
   );
@@ -1514,8 +1520,39 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // room to spare, regardless of device size. See the ScrollView below.
   const PRIORITY_BADGE_HEADROOM = 14;
   const { user, partner, coupleId, mode, photoListenerActive, partnerRecords, healPartnerPhoto } = useUser();
+
+  // ── Pending game badge (Play Together) ──────────────────────────────────────
+  // Count games WAITING ON ME (needs my next action), from the existing real-time
+  // session data — no new writes/mechanics. gameSessions: my turn (turnState) or
+  // I haven't answered yet ("Your Turn", the app's own definition). Sketch & Guess
+  // (separate collection): a match in the lobby I haven't readied into (partner
+  // started, I haven't joined). Excludes completed / abandoned / waiting-on-partner.
+  const myGameCode = user?.inviteCode ?? null;
+  const pendingGameSessions  = usePendingGameSessions(myGameCode);
+  const pendingSketchMatches = usePendingSketchMatches(myGameCode);
+  const sessionsWaitingOnMe = useMemo(() => pendingGameSessions.filter(s => {
+    if (!myGameCode) return false;
+    if (s.status === "completed" || (s as any).abandoned) return false;
+    if (s.turnState) return s.turnState.outcome?.status === "playing" && s.turnState.currentTurn === myGameCode;
+    if (s.status === "ready_to_compare") return false;      // I've responded → waiting on partner/results
+    return !s.completedBy.includes(myGameCode);             // "Your Turn" — I haven't responded
+  }), [pendingGameSessions, myGameCode]);
+  const sketchWaitingOnMe = useMemo(
+    () => pendingSketchMatches.filter(m => m.status === "lobby" && !(m.ready?.[myGameCode ?? ""])),
+    [pendingSketchMatches, myGameCode],
+  );
+  const pendingGameCount = sessionsWaitingOnMe.length + sketchWaitingOnMe.length;
+  useEffect(() => {
+    if (!__DEV__) return;
+    console.log("[PlayBadge] activeSessions:", pendingGameSessions.length, "sketchActive:", pendingSketchMatches.length,
+      "| waitingOnMe:", pendingGameCount,
+      "| ids:", [...sessionsWaitingOnMe.map(s => `${s.id}:${s.status}`), ...sketchWaitingOnMe.map(m => `${m.id}:${m.status}`)]);
+  }, [pendingGameSessions, pendingSketchMatches, sessionsWaitingOnMe, sketchWaitingOnMe, pendingGameCount]);
+
   const [homeDebugTaps, setHomeDebugTaps] = useState(0);
   const [showHomeDebug, setShowHomeDebug] = useState(false);
+  // Phase 2: local-only expand/collapse for Today's Focus (not persisted).
+  const [prioritiesExpanded, setPrioritiesExpanded] = useState(false);
   const isSolo = user?.relationshipType === "solo";
   const label = getConnectionLabel(user?.relationshipType);
   const { colors, darkMode } = useTheme();
@@ -1602,6 +1639,20 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
 
   const appMode: "solo" | "couple" = user?.appMode ?? (mode === "paired" ? "couple" : "solo");
   const checkInEnabled = user?.enableDailyCheckIn !== false;
+
+  // ── ONE shared Daily-vs-Weekly Check-In rule ────────────────────────────────
+  // The Weekly Check-In (Weekly Connection) is the couple's PRIMARY relationship
+  // check-in on its connection day. When it's due, it REPLACES the Daily Check-In
+  // for that whole day — even after it's completed — so the two are never shown
+  // or prompted together. The next calendar day the Daily Check-In returns
+  // normally (unless a Weekly is due again). Both the Home priority cards AND the
+  // app-opening prompt read these same values so they can't disagree.
+  const weeklyDueToday  = weeklyConnection.available;                       // it's the connection day
+  const weeklyCompleted = weeklyConnection.status === "completed";
+  const weeklyPending   = weeklyDueToday && !weeklyCompleted;              // due and not yet done
+  // Daily participates only when the Weekly isn't taking over today.
+  const dailyCheckInActive = mode === "paired" && checkInEnabled && !weeklyDueToday;
+
   const [showStreakModal,       setShowStreakModal]       = useState(false);
 
   // ── Streak sheet celebration triggers — detected here (not inside the
@@ -1657,7 +1708,9 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // splash already waited for `dailyStatusLoaded`, so `checkedInToday` is accurate
   // on first render and Home doesn't flash first. `checkInAutoLaunched` marks that
   // this open was the automatic prompt (drives the "Not Right Now" label).
-  const autoOpenCheckIn = checkInEnabled && !checkedInToday && shouldAutoOpenDailyCheckIn(todayStr());
+  // Same shared rule as the cards: never auto-prompt the Daily Check-In on a day
+  // the Weekly Check-In is due — the Weekly takes over that day.
+  const autoOpenCheckIn = checkInEnabled && !checkedInToday && !weeklyDueToday && shouldAutoOpenDailyCheckIn(todayStr());
   const [showCheckInModal, setShowCheckInModal] = useState(autoOpenCheckIn);
   const [checkInAutoLaunched, setCheckInAutoLaunched] = useState(autoOpenCheckIn);
 
@@ -1666,6 +1719,18 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     // new local day (whether the user completes it or taps "Not Right Now").
     if (autoOpenCheckIn) consumeDailyCheckInPrompt(todayStr());
   }, []);
+
+  // On a Weekly-due day, open the Weekly Check-In prompt FIRST instead of the
+  // Daily one — once per launch, and only after the weekly record has loaded so
+  // `weeklyPending` is accurate (no spurious open before data arrives). If the
+  // Weekly is already completed, nothing opens and the user lands on Home.
+  useEffect(() => {
+    if (weeklyConnection.loading) return;
+    if (!weeklyPending) return;
+    if (!shouldAutoOpenWeeklyCheckIn(todayStr())) return;
+    consumeWeeklyCheckInPrompt(todayStr());
+    router.push("/weekly-connection" as any);
+  }, [weeklyConnection.loading, weeklyPending]);
   const [coachCardDismissed, setCoachCardDismissed] = useState(false);
   const [deleteTarget,    setDeleteTarget]    = useState<Goal | null>(null);
   const [longPressTarget, setLongPressTarget] = useState<Goal | null>(null);
@@ -1754,7 +1819,9 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   const heroCtx = useMemo<HeroContext>(() => {
     const now = devNow();
     const h = now.getHours();
-    const timeOfDay = (h < 12 ? "morning" : h < 17 ? "afternoon" : h < 22 ? "evening" : "night") as HeroContext["timeOfDay"];
+    // Buckets: 12–4:59am night ("Still up?"), 5–11:59am morning, 12–4:59pm
+    // afternoon, 5–11:59pm evening.
+    const timeOfDay = (h < 5 ? "night" : h < 12 ? "morning" : h < 17 ? "afternoon" : "evening") as HeroContext["timeOfDay"];
     const today = todayStr();
 
     // Relationship length — from the stored start date only.
@@ -1779,6 +1846,18 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       && (MILESTONES.includes(streakCount) || (streakCount >= 100 && streakCount % 100 === 0) || (streakCount >= 365 && streakCount % 365 === 0));
     const streakActiveToday = streak.lastBothActiveDate === today || streak.lastActiveDate === today;
 
+    // Days since the couple was last active together (for the "welcome back"
+    // greeting). Derived from already-loaded streak dates — no extra reads.
+    let daysSinceActive: number | null = null;
+    const lastActive = streak.lastBothActiveDate ?? streak.lastActiveDate;
+    if (lastActive) {
+      const la = new Date(lastActive + "T00:00:00");
+      if (!isNaN(la.getTime())) {
+        const d = Math.floor((now.getTime() - la.getTime()) / 86_400_000);
+        if (d >= 0) daysSinceActive = d;
+      }
+    }
+
     const fp = user?.faithPreference;
     const faithEnabled = !!fp && fp !== "none" && fp !== "prefer-not-to-say";
 
@@ -1794,16 +1873,21 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
 
     return {
       isPaired: mode === "paired",
+      userName: user?.name ?? "",
+      partnerName: partner?.name ?? "",
       timeOfDay,
       dayOfWeek: now.getDay(),
       daySeed: Math.floor(now.getTime() / 86_400_000),
+      daysSinceActive,
       streakCount,
       streakActiveToday,
       streakIsMilestone,
       bothCheckedInToday: checkedInToday && partnerCheckedIn,
       challengeCompletedToday: completedChallenges.some(c => (c.completedAt ?? "").slice(0, 10) === today),
       isAnniversaryToday,
-      checkInPending: mode === "paired" && checkInEnabled && !checkedInToday,
+      // Same shared rule: on a Weekly-due day the Daily Check-In is replaced, so
+      // it's never "pending" for the hero either.
+      checkInPending: mode === "paired" && checkInEnabled && !checkedInToday && !weeklyDueToday,
       prioritiesPending: activeJourneys.length,
       daysTogether,
       marriedYears,
@@ -1816,9 +1900,9 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       gratitudePending,
       playedTogetherToday,
     };
-  }, [mode, user?.relationshipStartDate, user?.relationshipType, user?.faithPreference,
+  }, [mode, user?.name, partner?.name, user?.relationshipStartDate, user?.relationshipType, user?.faithPreference,
       streak.couple, streak.lastBothActiveDate, streak.lastActiveDate,
-      checkedInToday, partnerCheckedIn, checkInEnabled,
+      checkedInToday, partnerCheckedIn, checkInEnabled, weeklyDueToday,
       completedChallenges, activeJourneys, plannedCompletedDates,
       celebrationActiveEffective, devOv.celebration, devClockOffset, devotBothComplete, devotMyComplete, playedTogetherToday]);
 
@@ -1922,7 +2006,9 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // 1 — Daily Check-In (core)
   dailyCards.push({
     id: "checkin", type: "checkin", title: "Daily Check-In", defaultPriority: 100,
-    isAvailable: mode === "paired" && checkInEnabled, isCompletedToday: bothCheckedIn, canMoveToBack: true,
+    // Hidden on Weekly-due days — the Weekly Check-In replaces it (see the shared
+    // rule above). Returns automatically the next day when no Weekly is due.
+    isAvailable: dailyCheckInActive, isCompletedToday: bothCheckedIn, canMoveToBack: true,
     render: (i) => (
       <PriorityCard key="checkin" icon="heart-outline" color={PRIORITY_ACCENT.pink}
         title="Daily Check-In"
@@ -2029,7 +2115,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       <PriorityCard key="play" icon="game-controller-outline" color="#EC4899"
         title="Play Together" statusText={`${PLAY_GAMES.length} games`}
         onPress={() => router.push("/play-together" as any)}
-        completed={false}
+        completed={false} badgeCount={pendingGameCount}
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
     ),
   });
@@ -2039,7 +2125,10 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // stays on the day showing its completed state + next connection day. The
   // Date Night idea/wheel lives elsewhere in the app (reused in Phase 3).
   dailyCards.push({
-    id: "weekly_connection", type: "weekly_connection", title: "Weekly Check-In", defaultPriority: 200,
+    // On its connection day the Weekly Check-In takes the Daily Check-In's front
+    // slot (priority 100) — the Daily card is hidden that day, so there's no
+    // clash. Once completed it moves to the back like any finished card.
+    id: "weekly_connection", type: "weekly_connection", title: "Weekly Check-In", defaultPriority: 100,
     isAvailable: weeklyConnection.available,
     isCompletedToday: weeklyConnection.status === "completed", canMoveToBack: true,
     render: (i) => (
@@ -2105,10 +2194,36 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     return a.defaultPriority - b.defaultPriority;
   });
 
-  // Ease the card positions when the priority order changes. It's derived from
-  // state, so this only fires after an action (a check-in, journey progress, …) —
-  // never mid-scroll — which satisfies "don't reorder while the user is interacting."
-  const carouselOrderSig = orderedCards.map(c => `${c.id}:${isDone(c) ? 1 : 0}`).join("|");
+  // Phase 1: Today's Focus renders at most the first 3 cards by default. The full
+  // priority-ordered list (order + data) stays in `orderedCards` untouched — the
+  // remaining cards are simply not rendered yet (a later phase adds "See More").
+  // Revert = render `orderedCards` instead of `visibleCards` at the map below.
+  const MAX_VISIBLE_PRIORITIES = 3;
+  // ── Phase 3: visible = UNFINISHED priorities only (max 3), never backfilled with
+  //    completed. `isDone` + `orderedCards` (both unchanged) are the source of
+  //    truth, so this is purely a SELECTION over the existing order/logic.
+  //    • unfinishedCards — keep orderedCards' existing priority order.
+  //    • completedByPriority — the done cards, back in their base priority order
+  //      (for the See All "completed" group; existing order within the group).
+  //    • collapsed = first 3 unfinished; if everything is done, show the completed
+  //      state (the done cards, capped) rather than an empty section.
+  //    • expanded (See All) = unfinished first, then completed.
+  //    Revert to Phase 2B = `visibleCards = prioritiesExpanded ? orderedCards : orderedCards.slice(0, 3)`.
+  const unfinishedCards     = orderedCards.filter(c => !isDone(c));
+  const completedByPriority = orderedCards.filter(c => isDone(c)).sort((a, b) => a.defaultPriority - b.defaultPriority);
+  const expandedCards       = [...unfinishedCards, ...completedByPriority];
+  const collapsedCards      = (unfinishedCards.length > 0 ? unfinishedCards : completedByPriority).slice(0, MAX_VISIBLE_PRIORITIES);
+  const visibleCards        = prioritiesExpanded ? expandedCards : collapsedCards;
+  const hasMorePriorities   = expandedCards.length > collapsedCards.length;
+  const togglePriorities = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setPrioritiesExpanded(v => !v);
+  };
+
+  // Ease the card positions when the VISIBLE set/order changes (e.g. a completed
+  // card leaves the 3 and the next unfinished one is promoted in). Derived from
+  // state, so it only fires after an action — never mid-scroll.
+  const carouselOrderSig = visibleCards.map(c => c.id).join("|");
   const prevCarouselSigRef = useRef<string | null>(null);
   if (prevCarouselSigRef.current !== null && prevCarouselSigRef.current !== carouselOrderSig) {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -2438,9 +2553,19 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
 
             return (
               <View>
-                <Text style={{ fontSize: 10, fontWeight: "800", color: colors.mutedForeground, letterSpacing: 1.2, textTransform: "uppercase", marginBottom: 10 }}>
-                  TODAY'S PRIORITIES
-                </Text>
+                {/* Section header row: label left, expand control right (Phase 2B). */}
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+                  <Text style={{ fontSize: 10, fontWeight: "800", color: colors.mutedForeground, letterSpacing: 1.2, textTransform: "uppercase" }}>
+                    TODAY'S PRIORITIES
+                  </Text>
+                  {hasMorePriorities && (
+                    <Pressable onPress={togglePriorities} hitSlop={10} accessibilityRole="button" accessibilityLabel={prioritiesExpanded ? "Show less" : "See all"}>
+                      <Text style={{ fontSize: 12, fontWeight: "700", color: colors.primary }}>
+                        {prioritiesExpanded ? "Show Less" : "See All"}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
                 {/* Static premium GRID (matches the reference): the dynamically
                     ordered cards wrap into PRIORITY_COLS columns, all visible at
                     once — no horizontal scroll, no peeking card. paddingTop gives
@@ -2457,7 +2582,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
                     marginTop: -PRIORITY_BADGE_HEADROOM, paddingTop: PRIORITY_BADGE_HEADROOM,
                   }}
                 >
-                  {orderedCards.map((c, i) => c.render(i))}
+                  {visibleCards.map((c, i) => c.render(i))}
                 </View>
               </View>
             );

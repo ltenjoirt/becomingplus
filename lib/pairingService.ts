@@ -216,7 +216,16 @@ export async function generateUniqueInviteCode(maxAttempts = 10): Promise<string
         return code;
       }
       if (__DEV__) console.warn(`[InviteCode] generateUniqueInviteCode: ${code} already taken — retrying`);
-    } catch (err) {
+    } catch (err: any) {
+      // Auth is guaranteed ready before this runs (callers await
+      // ensureAnonymousAuth), and the users/{code} rule now permits reading a
+      // NON-existent doc — so a permission-denied here means the doc EXISTS and
+      // is owned by someone else: the code is TAKEN. Treat it exactly like a
+      // collision (retry), instead of surfacing it as a hard failure.
+      if (err?.code === "permission-denied") {
+        if (__DEV__) console.warn(`[InviteCode] generateUniqueInviteCode: ${code} taken (owned) — retrying`);
+        continue;
+      }
       console.error("[InviteCode] generateUniqueInviteCode: Firestore read failed", err);
       throw err;
     }

@@ -680,6 +680,26 @@ export async function saveSketchGallery(coupleId: string, match: SketchGuessMatc
   }
 }
 
+// Live list of this user's non-completed Sketch & Guess matches — used only to
+// badge Play Together with games waiting on the user. Read-only (no mechanics
+// touched); covered by the existing participants-based match read rule.
+export function usePendingSketchMatches(myCode: string | null): SketchGuessMatch[] {
+  const [matches, setMatches] = useState<SketchGuessMatch[]>([]);
+  useEffect(() => {
+    if (!myCode) { setMatches([]); return; }
+    let unsub: (() => void) | undefined;
+    try {
+      const q = query(collection(db, SKETCH_GUESS_COLLECTION), where("participants", "array-contains", myCode));
+      unsub = onSnapshot(q,
+        snap => setMatches(snap.docs.map(d => d.data() as SketchGuessMatch).filter(m => m.status !== "completed")),
+        () => {},
+      );
+    } catch { /* ignore */ }
+    return () => unsub?.();
+  }, [myCode]);
+  return matches;
+}
+
 export function useSketchGallery(coupleId: string | null): { entries: SketchGalleryEntry[]; loading: boolean } {
   const [entries, setEntries] = useState<SketchGalleryEntry[]>([]);
   const [loading, setLoading] = useState(true);

@@ -1,13 +1,15 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import {
   collection, query, where, onSnapshot, getDocs,
-  addDoc, updateDoc, deleteDoc, doc,
+  addDoc, updateDoc, deleteDoc, doc, runTransaction, serverTimestamp, setDoc,
 } from "../lib/trackedListeners";
 import type { Unsubscribe } from "../lib/trackedListeners";
 import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 import { sendConnectionPush } from "../lib/pairingService";
 import { gratitudeDayKey } from "../lib/gratitudeDay";
+import { wheelRoleState } from "../lib/challengeWheel";
+import { StreakSlot, localDayKey, advanceSlot, completedToday } from "../lib/workoutStreak";
 
 export type ChallengeCategory = "Fitness" | "Nutrition" | "Chores" | "Devotionals" | "Reading" | "Custom";
 export type VerificationStatus = "not_required" | "self_confirmed";
@@ -62,6 +64,16 @@ export type VerseSessionResult = {
   completedAt: string;
 };
 
+// A single Verse Duel recitation attempt (voice or typed). Stored in the match's
+// `verseAttempts` subcollection; scored identically for both methods.
+export type VerseAttemptInput = {
+  method:          "voice" | "typed";
+  rawInput:        string;   // transcript (voice) or typed text
+  normalizedInput: string;
+  similarityScore: number;
+  result:          "correct" | "almost" | "incorrect";
+};
+
 // Chore Relay: both partners race through the SAME checklist (chosen by the
 // creator at setup, fixed for the life of the challenge) — first to check
 // off every item wins. Self-confirmed, same as every other beta mini-flow.
@@ -88,6 +100,8 @@ export type Challenge = {
   category:     ChallengeCategory;
   reward:       string;
   consequence:  string;
+  // Custom challenge only: free-text, user-written rules (no tracking/interpretation).
+  rules?:       string;
   revealMode?:  "mystery" | "revealed";
   dueDate?:     string | null;
   recurring?:   RecurringSchedule;
@@ -100,6 +114,20 @@ export type Challenge = {
   // shared-target race (unaffected — this is additive, not a replacement).
   p1Target?:    number;
   p2Target?:    number;
+  // Workout-count / frequency Fitness Challenge marker (e.g. "Complete 3 workouts
+  // this week"). Set to the source fitness variant id. When present, the challenge
+  // opens its dedicated tracking screen (app/fitness-challenge.tsx) instead of the
+  // generic Log sheet — same underlying progress/completion mechanics.
+  fitnessVariantId?: string;
+  // ── Workout Streak (the ONE reusable, flexible fitness challenge) ────────────
+  // fitnessVariantId === "workoutStreak". The creator chooses how many CONSECUTIVE
+  // local-calendar days both partners race to complete (targetDays, also mirrored
+  // to `total` so the shared progress/winner UI works unchanged). Each partner's
+  // streak state lives in streakProgress, keyed by invite code; p1Progress /
+  // p2Progress mirror each side's currentStreak so the existing ProgressCard keeps
+  // rendering. See lib/workoutStreak.ts for the calendar math + submit logic.
+  targetDays?:     number;
+  streakProgress?: Record<string, StreakSlot>;
   verification: VerificationStatus;
   status:       ChallengeStatus;
   mode?:              "compete" | "grow_together";
@@ -144,10 +172,37 @@ export type Challenge = {
   gameType?:           "trivia" | "verse" | "chore";
   triviaDifficulty?:   TriviaDifficulty;
   triviaQuestionIds?:  string[];  // fixed set both partners answer, chosen once at send time
-  triviaSessions?:     Record<string, TriviaSessionResult>;  // keyed by inviteCode
+  triviaSessions?:     Record<string, TriviaSessionResult>;  // keyed by inviteCode — FINAL result
+  // Per-player IN-PROGRESS state (keyed by inviteCode), isolated per partner.
+  // Lets the creator play before the partner accepts and resume after an app
+  // restart. Written per answer via a field-path update so one partner's save
+  // never overwrites the other's; the final result still lands in triviaSessions.
+  triviaProgress?:     Record<string, { currentQuestionIndex: number; answers: TriviaAnswer[] }>;
   verseId?:            string;   // fixed verse both partners memorize, chosen once at send time
   verseDifficulty?:    TriviaDifficulty; // reuses the same easy/medium/hard scale
   verseSessions?:      Record<string, VerseSessionResult>;  // keyed by inviteCode
+  // ── Verse Duel LIVE-RACE state machine (rebuild) ───────────────────────────
+  // The challenge doc IS the single shared match. `verseStatus` is the
+  // fine-grained verse state; the generic `status` stays pending→active→completed
+  // for list/history compatibility. Timing fields use Firestore serverTimestamp
+  // so both phones compute from the same clock. All set via transactions.
+  verseStatus?:        "pending" | "waiting_for_ready" | "countdown" | "memorizing" | "reciting" | "completed" | "cancelled";
+  readyPlayers?:       Record<string, unknown>; // inviteCode → serverTimestamp when they tapped Ready
+  // Per-player recitation state. Once the shared countdown reveals the verse
+  // (verseStatus "memorizing"), there is NO memorization timer — each player
+  // memorizes as long as they want, then taps "Ready to Recite", which records
+  // ONLY them here (field-path). From that instant the verse is hidden for THAT
+  // player and they enter recitation; the partner keeps memorizing. Hiding the
+  // verse is therefore per-player, never a shared status. It also locks that
+  // player out of the verse permanently (no return to memorization).
+  recitingPlayers?:    Record<string, unknown>; // inviteCode → serverTimestamp when they tapped Ready to Recite
+  countdownStartedAt?: unknown;  // serverTimestamp — the shared 3-2-1 start
+  verseRevealAt?:      unknown;  // serverTimestamp — when the verse becomes visible
+  // (LEGACY, no longer written) — the old timed-memorization mechanic used these.
+  recitationStartsAt?: unknown;
+  memorizationDuration?: number;
+  winningAttemptId?:   string | null;
+  verseUpdatedAt?:     unknown;  // serverTimestamp — last verse-match mutation
   // Chore Relay (LEGACY) — shared checklist fixed at creation (same list for
   // both partners), plus each partner's own completed-item ids. Kept so any
   // in-flight pre-redesign relay still works. New chore challenges set
@@ -215,7 +270,9 @@ type AddChallengeData = Omit<Challenge,
   | "luckyMomentTriggered" | "luckyMomentRarity" | "doubleOrNothingResult"
   | "acceptedReady" | "sharedProgress"
   | "startAnimationAt" | "growCelebAckedBy"
-  | "triviaSessions" | "verseSessions" | "choreRelayDone"
+  | "triviaSessions" | "triviaProgress" | "verseSessions" | "choreRelayDone"
+  | "readyPlayers" | "countdownStartedAt" | "verseRevealAt" | "recitationStartsAt"
+  | "winningAttemptId" | "verseUpdatedAt" | "streakProgress"
 >;
 
 type ChallengesContextType = {
@@ -226,10 +283,43 @@ type ChallengesContextType = {
   loading:             boolean;
   addChallenge:        (c: AddChallengeData) => Promise<string | null>;
   incrementProgress:   (id: string, player: "p1" | "p2") => Promise<boolean>;
+  // Workout Streak: record ONE verified workout for today (called after the proof
+  // uploads). Advances the player's consecutive-day streak by at most one per
+  // local calendar day (same-day duplicates never advance it), resets it on a
+  // missed day, and claims the win when the streak reaches targetDays. Returns
+  // what happened so the screen can message it.
+  submitWorkoutStreakDay: (id: string, playerCode: string) => Promise<{ counted: boolean; alreadyCountedToday: boolean; isWinner: boolean; currentStreak: number }>;
   addProgress:         (id: string, player: "p1" | "p2", amount: number) => Promise<boolean>;
+  // Custom challenges: SET a participant's score to an exact total (not add).
+  // Does not auto-complete — custom challenges are won via manual "Declare Winner".
+  setProgress:         (id: string, player: "p1" | "p2", total: number) => Promise<void>;
   completeChallenge:   (id: string, winner: "p1" | "p2" | "tie") => Promise<void>;
+  // Custom challenges with an end date: complete any whose deadline has passed,
+  // using current totals to pick the winner (equal totals → tie). Safe to call
+  // repeatedly (no-op when nothing is due).
+  completeExpiredCustomChallenges: () => Promise<void>;
   submitTriviaSession: (id: string, playerCode: string, session: TriviaSessionResult) => Promise<void>;
+  // Save this player's in-progress trivia state (answered questions so far).
+  // Isolated per player; safe to call before the partner accepts.
+  saveTriviaProgress:  (id: string, playerCode: string, currentQuestionIndex: number, answers: TriviaAnswer[]) => Promise<void>;
   submitVerseSession:  (id: string, playerCode: string, session: VerseSessionResult) => Promise<void>;
+  // Verse Duel: transaction-protected JOIN of the existing shared match. Adds
+  // the acceptor to the match and moves it into the ready room — never resets,
+  // recreates, re-picks the verse, or starts the countdown.
+  acceptVerseDuel:     (id: string) => Promise<void>;
+  // Verse Duel ready room: mark ONLY the current user ready. When both
+  // participants are ready, atomically start the one shared countdown.
+  setVerseReady:       (id: string) => Promise<void>;
+  // Verse Duel: countdown → memorizing (reveals the verse). Idempotent/once.
+  beginVerseMemorizing:(id: string) => Promise<void>;
+  // Verse Duel: mark ONLY the current player "ready to recite" (per-player,
+  // field-path). Hides the verse for that player and opens their recitation
+  // screen; the partner keeps memorizing. There is no timer and no shared
+  // transition — this locks that player in (they can't view the verse again).
+  setVerseReciting:    (id: string) => Promise<void>;
+  // Verse Duel recitation: save an attempt and, if correct, claim the win via a
+  // transaction (first correct write wins; winnerId never overwritten).
+  submitVerseAttempt:  (id: string, playerCode: string, attempt: VerseAttemptInput) => Promise<{ result: VerseAttemptInput["result"]; isWinner: boolean }>;
   toggleChoreRelayItem: (id: string, playerCode: string, itemId: string, done: boolean) => Promise<void>;
   updateChallenge:     (id: string, patch: Partial<Pick<Challenge, "title" | "category" | "reward" | "consequence" | "dueDate" | "recurring" | "total" | "verification">>) => Promise<void>;
   deleteChallenge:     (id: string) => Promise<void>;
@@ -259,10 +349,19 @@ const Ctx = createContext<ChallengesContextType>({
   submitGratitudeEntry: async () => {},
   addChallenge:      async () => null,
   incrementProgress: async () => false,
+  submitWorkoutStreakDay: async () => ({ counted: false, alreadyCountedToday: false, isWinner: false, currentStreak: 0 }),
   addProgress:       async () => false,
+  setProgress:       async () => {},
   completeChallenge: async () => {},
+  completeExpiredCustomChallenges: async () => {},
   submitTriviaSession: async () => {},
+  saveTriviaProgress:  async () => {},
   submitVerseSession:  async () => {},
+  acceptVerseDuel:     async () => {},
+  setVerseReady:       async () => {},
+  beginVerseMemorizing: async () => {},
+  setVerseReciting:    async () => {},
+  submitVerseAttempt:  async () => ({ result: "incorrect", isWinner: false }),
   toggleChoreRelayItem: async () => {},
   updateChallenge:   async () => {},
   deleteChallenge:     async () => {},
@@ -309,8 +408,23 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
 
   const pendingChallenges    = challenges.filter(c => c.status === "pending" && !c.archived);
   const confirmingChallenges = challenges.filter(c => c.status === "accepted_confirmation" && !c.archived);
-  const activeChallenges     = challenges.filter(c => c.status === "active" && !c.archived);
-  const completedChallenges  = challenges.filter(c => (c.status === "completed" || c.status === "expired") && !c.archived);
+  // ── Lifecycle split: "game complete" ≠ "challenge closed" ────────────────────
+  // Determining a winner (status → "completed") finishes only the COMPETITIVE
+  // portion. A competitive challenge with a real winner still owes the shared
+  // Reward & Consequence resolution (the wheel), which isn't done until
+  // celebrationPhase === "complete". Until then the challenge is "resolution
+  // pending" and MUST stay in Active on BOTH devices — neither partner should
+  // lose access (or see it vanish) mid-resolution. `wheelPending` from
+  // wheelRoleState captures exactly this and is device-independent (it doesn't
+  // depend on who is viewing), so both phones agree. Ties, cooperative journeys,
+  // custom challenges (which set celebrationPhase "complete" up front), and
+  // already-resolved wheels are NOT pending → they go straight to History.
+  const isResolutionPending = (c: Challenge) =>
+    c.status === "completed" && wheelRoleState(c, user?.inviteCode).wheelPending;
+  const activeChallenges     = challenges.filter(c =>
+    !c.archived && (c.status === "active" || isResolutionPending(c)));
+  const completedChallenges  = challenges.filter(c =>
+    !c.archived && (c.status === "expired" || (c.status === "completed" && !isResolutionPending(c))));
 
   // ── One-time cleanup: dedupe pre-existing duplicate grow_together plans ──────
   // Before the race-condition fix above existed, both partners tapping "start"
@@ -369,12 +483,15 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
 
   const addChallenge = async (data: AddChallengeData): Promise<string | null> => {
     if (!user?.inviteCode || !coupleId) return null;
+    // Workout/fitness challenges (marked by fitnessVariantId — the type field,
+    // never display text) SKIP the invite flow: they auto-start active for both
+    // partners the moment one creates them (no Accept/Decline, no pending card,
+    // no "waiting for partner"). Determined by the existing marker only.
+    const isAutoStartFitness = !!data.fitnessVariantId;
     // Paired mode: compete-mode challenges need partner acceptance before
-    // going active (it's a wager/invite). Grow Together journeys are a
-    // shared habit, not a challenge invite — they go active immediately for
-    // both partners, same as solo mode, matching every other Grow Together
-    // journey's "start now, discover together" design.
-    const needsAcceptance = !!partner && data.mode !== "grow_together";
+    // going active (it's a wager/invite). Grow Together journeys AND workout
+    // challenges are exceptions — they go active immediately for both partners.
+    const needsAcceptance = !!partner && data.mode !== "grow_together" && !isAutoStartFitness;
 
     // Duplicate-plan guard: if both partners tap "start" on the same journey
     // around the same time, the cached `activeChallenges` list on either
@@ -413,14 +530,29 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
         coupleId,
         createdBy:   user.inviteCode,
         participants: [user.inviteCode, ...(partner ? [partner.inviteCode] : [])],
-        // Creator implicitly accepts by creating — acceptedBy tracks both sides
-        acceptedBy:  [user.inviteCode],
+        // Creator implicitly accepts by creating — acceptedBy tracks both sides.
+        // Auto-start fitness challenges are fully accepted by both up front (no
+        // acceptance step), so both codes are recorded immediately.
+        acceptedBy:  (isAutoStartFitness && partner) ? [user.inviteCode, partner.inviteCode] : [user.inviteCode],
       };
       if (!needsAcceptance) payload.startedAt = new Date().toISOString();
+      if (isAutoStartFitness && partner) payload.acceptedAt = new Date().toISOString();
       if (data.mode === "grow_together") payload.sharedProgress = 0;
       // Strip any undefined values Firestore would reject
       Object.keys(payload).forEach(k => payload[k] === undefined && delete payload[k]);
       const docRef = await addDoc(collection(db, "challenges"), payload);
+      // Auto-start fitness: let the partner know (data-only → no interruption;
+      // tapping opens the already-ACTIVE challenge, never an invitation). The card
+      // itself appears on their device in real time via the couple onSnapshot.
+      if (isAutoStartFitness && partner?.inviteCode) {
+        const myName = user.name?.trim() || "Your partner";
+        sendConnectionPush(
+          partner.inviteCode,
+          "Workout challenge started",
+          `${myName} started a workout challenge with you.`,
+          { type: "challenge_update", challengeId: docRef.id },
+        ).catch(() => {});
+      }
       return docRef.id;
     } catch (e) {
       console.error("[addChallenge] Firestore write failed:", e);
@@ -460,7 +592,9 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
     const logKey  = player === "p1" ? "lastLogP1" : "lastLogP2";
     const newLog: LogEntry = { player, date: today, amount: 1 };
     const newLogs = [...(challenge.recentLogs ?? []).slice(-29), newLog];
-    if (newVal >= myTarget) {
+    // Custom challenges (free-text `rules`, no real numeric goal) NEVER auto-
+    // complete on score — they end only via manual "End Challenge".
+    if (newVal >= myTarget && !challenge.rules) {
       const otherScore  = player === "p1" ? challenge.p2Progress : challenge.p1Progress;
       const otherTarget = otherTargetFor(challenge, player);
       const winner: "p1" | "p2" | "tie" = otherScore >= otherTarget ? "tie" : player;
@@ -469,11 +603,74 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
         [field]: newVal, status: "completed", winner, winnerId, loserId,
         completedAt: new Date().toISOString(), [logKey]: today, recentLogs: newLogs,
       }).catch(() => {});
+      notifyPartnerChallengeDone(challenge);   // reached target → notify partner (no interruption)
       return true;
     } else {
       await updateDoc(doc(db, "challenges", id), { [field]: newVal, [logKey]: today, recentLogs: newLogs }).catch(() => {});
       return false;
     }
+  };
+
+  // ── Workout Streak: record today's verified workout ──────────────────────────
+  // Runs INSIDE a transaction so the win write (shared winnerId) is race-safe when
+  // both partners are close, and so the same-day / missed-day math reads the
+  // authoritative doc, not a possibly-stale local snapshot. Each partner only
+  // touches their OWN streak slot + their OWN progress mirror; the FIRST to reach
+  // targetDays claims the win and winnerId is never overwritten.
+  const submitWorkoutStreakDay = async (
+    id: string, playerCode: string,
+  ): Promise<{ counted: boolean; alreadyCountedToday: boolean; isWinner: boolean; currentStreak: number }> => {
+    const ref = doc(db, "challenges", id);
+    const todayKey = localDayKey();
+    let result = { counted: false, alreadyCountedToday: false, isWinner: false, currentStreak: 0 };
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const c = snap.data() as Challenge;
+        if (c.fitnessVariantId !== "workoutStreak") return;
+        if (c.status !== "active") return;                 // already completed / not started
+        const target  = c.targetDays ?? c.total ?? 1;
+        const slot: StreakSlot | undefined = c.streakProgress?.[playerCode];
+        const isP1    = playerCode === c.createdBy;
+        const progField = isP1 ? "p1Progress" : "p2Progress";
+
+        // Same-day guard: today already counted → preserve everything, advance nothing.
+        if (completedToday(slot, todayKey)) {
+          result = { counted: false, alreadyCountedToday: true, isWinner: false, currentStreak: slot?.currentStreak ?? 0 };
+          return;
+        }
+
+        const next = advanceSlot(slot, todayKey);          // consecutive → +1, missed day → reset to 1
+        const willWin = next.currentStreak >= target && !c.winnerId;
+        const updates: Record<string, unknown> = {
+          [`streakProgress.${playerCode}`]: next,
+          [progField]: next.currentStreak,                 // mirror for the shared ProgressCard
+        };
+        if (willWin) {
+          // The couple's two codes are exactly coupleId split on "_" (sorted) — the
+          // loser is the code that isn't the winner. Device-independent, so both
+          // phones agree without reading `partner` inside the transaction.
+          const loserId = (c.coupleId?.split("_") ?? []).find(code => code !== playerCode) ?? null;
+          updates.status      = "completed";
+          updates.winner      = isP1 ? "p1" : "p2";
+          updates.winnerId    = playerCode;
+          updates.loserId     = loserId;
+          updates.completedAt = new Date().toISOString();
+        }
+        tx.update(ref, updates);
+        result = { counted: true, alreadyCountedToday: false, isWinner: willWin, currentStreak: next.currentStreak };
+      });
+    } catch {
+      // Listener reflects the true state either way; report "not counted".
+    }
+    // Reaching the target notifies the partner WITHOUT interrupting them (data-only),
+    // matching every other challenge's completion push.
+    if (result.isWinner) {
+      const challenge = challenges.find(c => c.id === id);
+      if (challenge) notifyPartnerChallengeDone(challenge);
+    }
+    return result;
   };
 
   const addProgress = async (id: string, player: "p1" | "p2", amount: number): Promise<boolean> => {
@@ -486,7 +683,8 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
     const logKey  = player === "p1" ? "lastLogP1" : "lastLogP2";
     const newLog: LogEntry = { player, date: today, amount };
     const newLogs = [...(challenge.recentLogs ?? []).slice(-29), newLog];
-    if (newVal >= myTarget) {
+    // Custom challenges NEVER auto-complete on score (see incrementProgress).
+    if (newVal >= myTarget && !challenge.rules) {
       const otherScore  = player === "p1" ? challenge.p2Progress : challenge.p1Progress;
       const otherTarget = otherTargetFor(challenge, player);
       const winner: "p1" | "p2" | "tie" = otherScore >= otherTarget ? "tie" : player;
@@ -495,6 +693,7 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
         [field]: newVal, status: "completed", winner, winnerId, loserId,
         completedAt: new Date().toISOString(), [logKey]: today, recentLogs: newLogs,
       }).catch(() => {});
+      notifyPartnerChallengeDone(challenge);   // reached target → notify partner (no interruption)
       return true;
     } else {
       await updateDoc(doc(db, "challenges", id), { [field]: newVal, [logKey]: today, recentLogs: newLogs }).catch(() => {});
@@ -502,28 +701,106 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
     }
   };
 
+  // Custom challenges track a free-form number (followers, weight, savings, …)
+  // with no numeric goal, so logging SETS the participant's exact total rather
+  // than adding to it, and never auto-completes (the winner is declared
+  // manually). Value is clamped to non-negative. Syncs to both partners via the
+  // same Firestore write path as addProgress.
+  const setProgress = async (id: string, player: "p1" | "p2", total: number): Promise<void> => {
+    const challenge = challenges.find(c => c.id === id);
+    if (!challenge || challenge.status !== "active") return;
+    if (!isFinite(total)) return;
+    const field = player === "p1" ? "p1Progress" : "p2Progress";
+    const val   = Math.max(0, total);
+    const today = new Date().toISOString().split("T")[0];
+    const logKey = player === "p1" ? "lastLogP1" : "lastLogP2";
+    await updateDoc(doc(db, "challenges", id), { [field]: val, [logKey]: today }).catch(() => {});
+  };
+
+  // Fire-and-forget completion notification to the PARTNER (never self). Data-only
+  // so the recipient is NOT navigated — their card updates live and tapping the
+  // push opens the Challenges tab (see the no-interruption rule in challenges.tsx).
+  const notifyPartnerChallengeDone = (challenge: Challenge) => {
+    if (!partner?.inviteCode) return;
+    const myName = user?.name?.trim() || "Your partner";
+    sendConnectionPush(
+      partner.inviteCode,
+      "Challenge finished",
+      `${myName} finished "${challenge.title || "your challenge"}". Tap to see the result.`,
+      { type: "challenge_update", challengeId: challenge.id },
+    ).catch(() => {});
+  };
+
   const completeChallenge = async (id: string, winner: "p1" | "p2" | "tie") => {
     const challenge = challenges.find(c => c.id === id);
     if (!challenge) return;
+    if (challenge.status === "completed") return;   // idempotent — no re-complete / duplicate notify
     const { winnerId, loserId } = resolveWinnerIds(challenge, winner);
-    await updateDoc(doc(db, "challenges", id), {
+    const patch: Record<string, unknown> = {
       status: "completed", winner, winnerId, loserId,
       completedAt: new Date().toISOString(),
-    }).catch(() => {});
+    };
+    // Custom challenges carry a fixed, user-written reward/consequence (no wheel
+    // pool), so skip the post-challenge reward/consequence wheel — mark it
+    // already-complete so the auto-open wheel never fires. Final totals, rules,
+    // reward and consequence already live on the doc and are preserved as-is.
+    if (challenge.rules) patch.celebrationPhase = "complete";
+    await updateDoc(doc(db, "challenges", id), patch).catch(() => {});
+    // Notify the partner the challenge finished — WITHOUT interrupting them.
+    // Custom challenges (rules) are ended manually by a present user and are
+    // excluded (also avoids the expired-interval double-fire, which only completes
+    // custom). Verse Duel notifies from its own first-correct-wins path instead.
+    if (!challenge.rules) notifyPartnerChallengeDone(challenge);
+  };
+
+  // Deadline-based completion for custom challenges (see interface). Reads the
+  // live `challenges` list so totals are current; winner is purely totals-based.
+  const completeExpiredCustomChallenges = async (): Promise<void> => {
+    const now = Date.now();
+    for (const c of challenges) {
+      if (c.status !== "active") continue;
+      if (!c.rules || !c.dueDate) continue;                 // custom + has a deadline
+      const deadline = new Date(c.dueDate).getTime();
+      if (!isFinite(deadline) || now < deadline) continue;  // not due yet
+      const winner: "p1" | "p2" | "tie" =
+        c.p1Progress > c.p2Progress ? "p1"
+        : c.p2Progress > c.p1Progress ? "p2"
+        : "tie";
+      await completeChallenge(c.id, winner);
+    }
   };
 
   // Bible Trivia: each partner plays their fixed question set independently and
   // submits a final session. Once both sessions are in, resolves a winner by
   // comparing correctCount and reuses completeChallenge() for the rest.
+  // Save a player's in-progress trivia state. Field-path update so it only
+  // touches THIS player's slot — the partner's progress/session is never
+  // overwritten. Allowed while "pending" so the creator can play (and persist)
+  // before the partner has accepted.
+  const saveTriviaProgress = async (
+    id: string, playerCode: string, currentQuestionIndex: number, answers: TriviaAnswer[],
+  ) => {
+    const challenge = challenges.find(c => c.id === id);
+    if (!challenge || (challenge.status !== "active" && challenge.status !== "pending")) return;
+    await updateDoc(doc(db, "challenges", id), {
+      [`triviaProgress.${playerCode}`]: { currentQuestionIndex, answers },
+    }).catch(() => {});
+  };
+
   const submitTriviaSession = async (id: string, playerCode: string, session: TriviaSessionResult) => {
     const challenge = challenges.find(c => c.id === id);
-    if (!challenge || challenge.status !== "active") return;
+    // Allow "pending" too: the creator may finish before the partner accepts.
+    // The challenge only COMPLETES once both sessions exist (below).
+    if (!challenge || (challenge.status !== "active" && challenge.status !== "pending")) return;
     const isP1 = playerCode === challenge.createdBy;
     const field = isP1 ? "p1Progress" : "p2Progress";
     const sessions = { ...(challenge.triviaSessions ?? {}), [playerCode]: session };
+    // Field-path write for THIS player's slot only — never overwrites the
+    // partner's session (the merged `sessions` above is used just to decide
+    // completion below).
     await updateDoc(doc(db, "challenges", id), {
       [field]: session.correctCount,
-      triviaSessions: sessions,
+      [`triviaSessions.${playerCode}`]: session,
     }).catch(() => {});
 
     const otherCode = Object.keys(sessions).find(code => code !== playerCode);
@@ -545,6 +822,185 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
   // finished faster (totalMs); reuses completeChallenge() for the rest.
   // Verse Duel: self-confirmation race — whoever marks the verse complete
   // first wins. No accuracy grading for beta (see VerseSessionResult).
+  // Verse Duel accept = JOIN the one shared match, inside a transaction so two
+  // near-simultaneous accepts (or a re-tap) can't double-append or race. Never
+  // recreates/duplicates the doc, never re-picks the verse, never resets
+  // progress. When both have accepted, moves the match into the READY ROOM
+  // (verseStatus "waiting_for_ready") — NOT the countdown (that waits until both
+  // tap "I'm Ready", Phase 3/4).
+  const acceptVerseDuel = async (id: string): Promise<void> => {
+    if (!user?.inviteCode) return;
+    const code = user.inviteCode;
+    const ref = doc(db, "challenges", id);
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const c = snap.data() as Challenge;
+        if (c.gameType !== "verse") return;
+        if (c.status !== "pending") return;                 // already joined/active
+        if ((c.acceptedBy ?? []).includes(code)) return;    // idempotent — no double-accept
+        const acceptedBy = [...(c.acceptedBy ?? []), code];
+        const updates: Record<string, unknown> = {
+          acceptedBy,
+          verseUpdatedAt: serverTimestamp(),
+        };
+        if (acceptedBy.length >= 2) {
+          // Generic status → active (shows in the Active list); verse machine →
+          // the ready room. No countdown/reveal yet.
+          updates.status       = "active";
+          updates.acceptedAt   = new Date().toISOString();
+          updates.verseStatus  = "waiting_for_ready";
+        }
+        tx.update(ref, updates);
+      });
+    } catch {
+      // Swallow — the snapshot listener will reflect the true state either way.
+    }
+  };
+
+  // Ready room: mark ONLY me ready (field-path, so I can never set my partner's
+  // readiness). When both participants are ready, start the ONE shared countdown
+  // in the same transaction — so both phones can't each initialize it.
+  const setVerseReady = async (id: string): Promise<void> => {
+    if (!user?.inviteCode) return;
+    const code = user.inviteCode;
+    const ref = doc(db, "challenges", id);
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const c = snap.data() as Challenge;
+        if (c.gameType !== "verse") return;
+        if (c.verseStatus !== "waiting_for_ready") return;  // only in the ready room
+        const ready = (c.readyPlayers ?? {}) as Record<string, unknown>;
+        const updates: Record<string, unknown> = {
+          [`readyPlayers.${code}`]: serverTimestamp(),
+          verseUpdatedAt: serverTimestamp(),
+        };
+        const participants = c.acceptedBy ?? [];
+        const willReady = new Set([...Object.keys(ready), code]);
+        const bothReady = participants.length >= 2 && participants.every(p => willReady.has(p));
+        if (bothReady) {
+          updates.verseStatus = "countdown";
+          updates.countdownStartedAt = serverTimestamp();  // the ONE shared start
+        }
+        tx.update(ref, updates);
+      });
+    } catch { /* the snapshot listener reflects the true state */ }
+  };
+
+  // Countdown → memorizing (reveals the verse). Guarded so only the first write
+  // takes effect — both phones may call it at the same computed instant.
+  const beginVerseMemorizing = async (id: string): Promise<void> => {
+    const ref = doc(db, "challenges", id);
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const c = snap.data() as Challenge;
+        if (c.gameType !== "verse") return;
+        if (c.verseStatus !== "countdown") return;          // once only
+        tx.update(ref, {
+          verseStatus:   "memorizing",
+          verseRevealAt: serverTimestamp(),
+          verseUpdatedAt: serverTimestamp(),
+        });
+      });
+    } catch { /* listener reflects truth */ }
+  };
+
+  // "Ready to Recite" — mark ONLY the current player as reciting (field-path, so
+  // one player can never move the other). No timer, no shared transition: the
+  // match stays "memorizing" (the active-race phase) while this player flips to
+  // recitation. The verse hides for them and stays hidden — this is a one-way
+  // commitment, so we never remove them from recitingPlayers.
+  const setVerseReciting = async (id: string): Promise<void> => {
+    if (!user?.inviteCode) return;
+    const code = user.inviteCode;
+    const challenge = challenges.find(c => c.id === id);
+    // Only meaningful during the active race, and only once (don't re-stamp).
+    if (!challenge || challenge.gameType !== "verse") return;
+    if (challenge.verseStatus !== "memorizing") return;
+    if ((challenge.recitingPlayers ?? {})[code]) return;
+    await updateDoc(doc(db, "challenges", id), {
+      [`recitingPlayers.${code}`]: serverTimestamp(),
+      verseUpdatedAt: serverTimestamp(),
+    }).catch(() => {});
+  };
+
+  // Save a recitation attempt to the match's verseAttempts subcollection (owned
+  // by the submitting user), then — only for a CORRECT attempt — claim the win
+  // inside a transaction: first correct write wins, winnerId is never
+  // overwritten. The winner is decided by the server-processed transaction, not
+  // any device clock.
+  const submitVerseAttempt = async (
+    id: string, playerCode: string, attempt: VerseAttemptInput,
+  ): Promise<{ result: VerseAttemptInput["result"]; isWinner: boolean }> => {
+    const attemptId = `att_${Date.now()}_${playerCode}`;
+    try {
+      await setDoc(doc(db, "challenges", id, "verseAttempts", attemptId), {
+        attemptId,
+        matchId:         id,
+        userId:          playerCode,
+        method:          attempt.method,
+        rawInput:        attempt.rawInput,
+        normalizedInput: attempt.normalizedInput,
+        similarityScore: attempt.similarityScore,
+        result:          attempt.result,
+        submittedAt:     serverTimestamp(),
+      });
+    } catch { /* best-effort log of the attempt */ }
+
+    if (attempt.result !== "correct") return { result: attempt.result, isWinner: false };
+
+    let isWinner = false;
+    try {
+      await runTransaction(db, async (tx) => {
+        const ref = doc(db, "challenges", id);
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const c = snap.data() as Challenge;
+        if (c.gameType !== "verse") return;
+        // "memorizing" is the whole active-race phase now (recitation is per-
+        // player, tracked in recitingPlayers) — a correct attempt is claimable
+        // any time the race is live and unclaimed.
+        if (c.verseStatus !== "memorizing") return;
+        if (c.winnerId) return;                       // already won — never overwrite
+        const isP1 = playerCode === c.createdBy;
+        const loserId = (c.acceptedBy ?? []).find(x => x !== playerCode) ?? null;
+        tx.update(ref, {
+          winner:           isP1 ? "p1" : "p2",
+          winnerId:         playerCode,
+          loserId,
+          winningAttemptId: attemptId,
+          [isP1 ? "p1Progress" : "p2Progress"]: 1,
+          verseStatus:      "completed",
+          status:           "completed",
+          completedAt:      new Date().toISOString(),
+          verseUpdatedAt:   serverTimestamp(),
+        });
+        isWinner = true;
+      });
+    } catch { /* listener reflects the true winner either way */ }
+
+    // Completion push — fired ONLY from the winning device and exactly once (the
+    // win transaction sets winnerId a single time, so only one submit anywhere
+    // ever returns isWinner=true; this is the dedupe). Tells the partner the duel
+    // finished WITHOUT hijacking their screen — the shared listener updates their
+    // data/card, and tapping this deep-links to the completed result.
+    if (isWinner && partner?.inviteCode) {
+      const myName = user?.name?.trim() || "Your partner";
+      sendConnectionPush(
+        partner.inviteCode,
+        "Verse Duel finished",
+        `${myName} won the Verse Duel. Tap to see the result.`,
+        { type: "verse_result", challengeId: id },
+      ).catch(() => {});
+    }
+    return { result: attempt.result, isWinner };
+  };
+
   const submitVerseSession = async (id: string, playerCode: string, session: VerseSessionResult) => {
     const challenge = challenges.find(c => c.id === id);
     // Reject any completion before the challenge is officially active AND its
@@ -764,6 +1220,18 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
       updates.challengeStartsAt = startAnim + 1800;
     }
     await updateDoc(doc(db, "challenges", id), updates).catch(() => {});
+    // Tell the creator (the away partner) their challenge was accepted — data-only,
+    // no interruption; tapping opens Challenges. Runs once, on the acceptor's
+    // device, only when the challenge actually goes active (no duplicate/race).
+    if (newAcceptedBy.length >= 2 && partner?.inviteCode) {
+      const myName = user.name?.trim() || "Your partner";
+      sendConnectionPush(
+        partner.inviteCode,
+        "Challenge accepted",
+        `${myName} accepted your challenge. Tap to open it.`,
+        { type: "challenge_update", challengeId: id },
+      ).catch(() => {});
+    }
   };
 
   // No-op kept for backward compatibility with any challenges still in
@@ -857,7 +1325,7 @@ export function ChallengesProvider({ children }: { children: React.ReactNode }) 
   return (
     <Ctx.Provider value={{
       pendingChallenges, confirmingChallenges, activeChallenges, completedChallenges, loading,
-      addChallenge, incrementProgress, addProgress, completeChallenge, submitTriviaSession, submitVerseSession, toggleChoreRelayItem, logGrowTogether, toggleChecklistItem, assignChecklistItem, submitGratitudeEntry,
+      addChallenge, incrementProgress, submitWorkoutStreakDay, addProgress, setProgress, completeChallenge, completeExpiredCustomChallenges, submitTriviaSession, saveTriviaProgress, submitVerseSession, acceptVerseDuel, setVerseReady, beginVerseMemorizing, setVerseReciting, submitVerseAttempt, toggleChoreRelayItem, logGrowTogether, toggleChecklistItem, assignChecklistItem, submitGratitudeEntry,
       updateChallenge, deleteChallenge, acceptChallenge, markReady, declineChallenge,
       cancelChallenge, recordWinnersChoice, updateCelebrationPhase, ackGrowCelebration,
       pauseChallenge, resumeChallenge, restartChallenge, archiveChallenge,

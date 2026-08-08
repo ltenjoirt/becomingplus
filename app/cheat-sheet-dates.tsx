@@ -7,7 +7,6 @@ import DateTimePicker, { DateTimePickerAndroid, DateTimePickerEvent } from "@rea
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useUser } from "../context/UserContext";
 import { useTheme } from "../context/ThemeContext";
 import { useCheatSheet } from "../context/CheatSheetContext";
 import {
@@ -41,12 +40,10 @@ export default function CheatSheetDatesScreen() {
   const insets     = useSafeAreaInsets();
   const router     = useRouter();
   const { colors } = useTheme();
-  const { partner } = useUser();
   const { itemsByCategory, addItem, updateItem, deleteItem, loaded } = useCheatSheet();
 
   const S = useMemo(() => makeStyles(colors), [colors]);
   const items = itemsByCategory("dates");
-  const firstName = partner?.name?.trim().split(/\s+/)[0];
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -174,7 +171,7 @@ export default function CheatSheetDatesScreen() {
             <Text style={S.titleEmoji}>{CHEAT_CATEGORY_META.dates.emoji}</Text>
             <Text style={S.title}>Important Dates</Text>
           </View>
-          <Text style={S.subtitle}>{firstName ? `The days that matter to ${firstName}.` : "The days that matter."}</Text>
+          <Text style={S.subtitle}>The days that matter to you.</Text>
         </View>
 
         {sorted.length === 0 ? (

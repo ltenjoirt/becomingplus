@@ -78,7 +78,7 @@ function TriviaGameContent({
 }: ContentProps) {
   const { colors } = useTheme();
   const insets     = useSafeAreaInsets();
-  const { submitTriviaSession } = useChallenges();
+  const { submitTriviaSession, saveTriviaProgress } = useChallenges();
   const S = useMemo(() => makeStyles(colors), [colors]);
 
   const difficulty = challenge.triviaDifficulty ?? "easy";
@@ -94,11 +94,24 @@ function TriviaGameContent({
   const existingSession = challenge.triviaSessions?.[myCode] ?? null;
   const shouldAutoStart = !!autoStart && !existingSession;
 
-  const [phase,    setPhase]    = useState<Phase>(existingSession ? "results" : shouldAutoStart ? "countdown" : "intro");
+  // Isolated in-progress state saved for THIS player. Read ONCE at mount so a
+  // resume (app restart, or reopening after the partner joins) restores my own
+  // answers/index — and so a later Firestore update (e.g. the partner
+  // accepting) can never clobber my live progress mid-game.
+  const savedProgress = existingSession ? null : (challenge.triviaProgress?.[myCode] ?? null);
+  const isResuming = !!savedProgress && (savedProgress.answers.length > 0 || savedProgress.currentQuestionIndex > 0);
+  const resumeIndex = savedProgress ? Math.min(savedProgress.currentQuestionIndex, Math.max(0, (challenge.triviaQuestionIds?.length ?? challenge.total ?? 10) - 1)) : 0;
+
+  const [phase,    setPhase]    = useState<Phase>(
+    existingSession ? "results"
+    : isResuming    ? "playing"
+    : shouldAutoStart ? "countdown"
+    : "intro",
+  );
   const [countNum, setCountNum] = useState<3 | 2 | 1 | 0>(3);
-  const [qIndex,   setQIndex]   = useState(0);
+  const [qIndex,   setQIndex]   = useState(isResuming ? resumeIndex : 0);
   const [selected, setSelected] = useState<number | null>(null);
-  const [answers,  setAnswers]  = useState<TriviaAnswer[]>([]);
+  const [answers,  setAnswers]  = useState<TriviaAnswer[]>(isResuming ? (savedProgress?.answers ?? []) : []);
   const [mySession, setMySession] = useState<TriviaSessionResult | null>(existingSession);
   const startedAtRef = useRef(0);
 
@@ -176,6 +189,18 @@ function TriviaGameContent({
     onSessionSubmitted?.();
   };
 
+  // Resume housekeeping (runs once): start the timer for a resumed game, and if
+  // every question was already answered but the final submit never landed
+  // (e.g. app closed mid-submit), finish now instead of re-asking.
+  useEffect(() => {
+    if (existingSession || !isResuming) return;
+    startedAtRef.current = Date.now();
+    if ((savedProgress?.answers.length ?? 0) >= questions.length && questions.length > 0) {
+      finishGame(savedProgress!.answers);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const selectAnswer = (choiceIndex: number) => {
     if (selected !== null || !question) return;
     const correct = choiceIndex === question.correctIndex;
@@ -187,6 +212,9 @@ function TriviaGameContent({
     } catch {}
     const newAnswers = [...answers, { questionId: question.id, choiceIndex, correct }];
     setAnswers(newAnswers);
+    // Persist my own progress immediately (isolated per player) so it survives
+    // an app restart and the partner joining — resume index = answers logged.
+    saveTriviaProgress(challenge.id, myCode, newAnswers.length, newAnswers).catch(() => {});
     setTimeout(() => {
       if (qIndex + 1 < questions.length) {
         setQIndex(i => i + 1);

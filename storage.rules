@@ -67,6 +67,14 @@ service firebase.storage {
       allow write: if isCoupleMember(coupleId) && validImage();
     }
 
+    // Fitness Challenge — workout proof photos (surroundings + selfie). Path:
+    //   workoutProofs/{coupleId}/{challengeId}/{userCode}/{file}
+    // Readable/writable ONLY by members of that couple, images only.
+    match /workoutProofs/{coupleId}/{rest=**} {
+      allow read:  if isCoupleMember(coupleId);
+      allow write: if isCoupleMember(coupleId) && validImage();
+    }
+
     // Default deny.
     match /{allPaths=**} {
       allow read, write: if false;

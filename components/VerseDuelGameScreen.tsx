@@ -1,16 +1,34 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View,
+  TextInput, KeyboardAvoidingView, Platform, Keyboard,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { Challenge, useChallenges } from "../context/ChallengesContext";
+import { Challenge, useChallenges, VerseAttemptInput } from "../context/ChallengesContext";
 import {
   DuelVerse, VerseTheme, getVerseById, pickRandomVerse, estimateMemorizeMinutes,
 } from "../constants/verseDuelVerses";
+import { compareVerse, normalizeVerse } from "../lib/verseCompare";
 import { useTheme, FullThemeColors } from "../context/ThemeContext";
+
+// Shared 3-2-1-Go countdown length. Both phones compute the reveal instant from
+// the same Firestore serverTimestamp (countdownStartedAt) + this, so a device
+// that receives the update late still lands at the correct point.
+const COUNTDOWN_MS = 3200;
+
+// Firestore serverTimestamp reads back as a Timestamp ({toMillis}); tolerate a
+// raw number or a pending (null) value.
+function tsToMillis(v: unknown): number | null {
+  if (v == null) return null;
+  if (typeof v === "number") return v;
+  const anyV = v as { toMillis?: () => number; seconds?: number };
+  if (typeof anyV.toMillis === "function") return anyV.toMillis();
+  if (typeof anyV.seconds === "number") return anyV.seconds * 1000;
+  return null;
+}
 
 const THEME_META: Record<VerseTheme, { icon: React.ComponentProps<typeof Ionicons>["name"]; color: string }> = {
   Faith:       { icon: "flame-outline",      color: "#8B5CF6" },
@@ -90,8 +108,25 @@ function VerseDuelContent({
 }: ContentProps) {
   const { colors } = useTheme();
   const insets     = useSafeAreaInsets();
-  const { submitVerseSession } = useChallenges();
+  const { submitVerseSession, setVerseReady, beginVerseMemorizing, setVerseReciting, submitVerseAttempt } = useChallenges();
   const S = useMemo(() => makeStyles(colors), [colors]);
+
+  // Score a recitation (same for voice & typed) and submit it. Returns the
+  // result so the recitation UI can show "Not quite—try again" on a miss. A
+  // correct attempt claims the win via the Firestore transaction → the match
+  // flips to completed and both phones route to the results branch.
+  const handleRecite = async (method: "voice" | "typed", rawInput: string): Promise<VerseAttemptInput["result"]> => {
+    const verseText = (challenge.verseId && getVerseById(challenge.verseId)?.text) || "";
+    const { score, result } = compareVerse(verseText, rawInput);
+    const { result: saved } = await submitVerseAttempt(challenge.id, myCode, {
+      method,
+      rawInput,
+      normalizedInput: normalizeVerse(rawInput),
+      similarityScore: score,
+      result,
+    });
+    return saved;
+  };
 
   const difficulty = challenge.verseDifficulty ?? "easy";
 
@@ -100,22 +135,75 @@ function VerseDuelContent({
   // waiting → countdown → active flow stays in lockstep and survives any
   // close/reopen (the correct phase is always re-derived on mount).
   const status    = challenge.status;
-  const startsAt  = challenge.challengeStartsAt ?? null;
+  const vStatus   = challenge.verseStatus;             // single shared source of truth
   const isCreator = challenge.createdBy === myCode;
-  const isDeclined = status === "declined";
-  const isWaiting  = status === "pending" || status === "accepted_confirmation";
-  // Tick only during the pre-reveal countdown; auto-stops the moment it reveals.
-  const now        = useNow(status === "active" && startsAt != null, startsAt);
-  const isCountingDown = status === "active" && startsAt != null && now < startsAt;
-  // The verse is revealed (and the memorize race is live) only once the shared
-  // start instant has passed — or for an already-finished challenge.
-  const isRevealed = (status === "active" && (startsAt == null || now >= startsAt))
-    || status === "completed" || status === "expired";
+  const isSolo    = (challenge.acceptedBy ?? []).length < 2;
+  const isDeclined = status === "declined" || vStatus === "cancelled";
+  // Waiting for the partner to accept (verse hidden). (Legacy docs with no
+  // verseStatus still show waiting while pending, but NEVER reveal — see below.)
+  const isWaiting  = vStatus === "pending" || (!vStatus && (status === "pending" || status === "accepted_confirmation"));
+  // Ready room — both accepted, waiting for both to tap "I'm Ready".
+  const isReadyRoom = vStatus === "waiting_for_ready";
 
-  // 3-2-1 digit for the synchronized pre-reveal countdown, with a small pop.
-  const countInt = isCountingDown && startsAt != null
-    ? Math.min(3, Math.max(1, Math.ceil((startsAt - now) / 1000)))
-    : 0;
+  // ── Shared, server-timestamp countdown ──────────────────────────────────────
+  const countdownStart = tsToMillis(challenge.countdownStartedAt);
+  const countdownEnd   = countdownStart != null ? countdownStart + COUNTDOWN_MS : null;
+  const isCountingDown = vStatus === "countdown";
+  // Tick during the countdown; auto-stops at the reveal instant.
+  const now = useNow(isCountingDown, countdownEnd ?? undefined);
+  const countInt = countdownEnd != null ? Math.max(0, Math.ceil((countdownEnd - now) / 1000)) : 3;
+
+  // Stage flags. "memorizing" is the whole active-race phase now — whether THIS
+  // player sees the verse or their recitation screen is decided per-player by
+  // recitingPlayers (derived below), NOT by a shared status, so one partner can
+  // still be reading the verse while the other is already reciting.
+  const isMemorizing = vStatus === "memorizing";
+  // A duel is over if ANY completion marker is set. Including winnerId makes
+  // "completed → results" hold on reopen even if a status field ever lagged, and
+  // this branch is rendered FIRST (below) so a finished match can never land back
+  // on the memorize/recite screens after a reconnect.
+  const isCompleted  = vStatus === "completed" || status === "completed" || !!challenge.winnerId;
+  const isRevealed   = isMemorizing || isCompleted; // any post-countdown stage
+
+  // When the shared countdown elapses, flip the match to memorizing (transaction,
+  // guarded to fire once). Both phones trigger this at the SAME computed instant.
+  const beganMemorizingRef = useRef(false);
+  useEffect(() => {
+    if (vStatus !== "countdown" || countdownEnd == null) return;
+    if (now < countdownEnd || beganMemorizingRef.current) return;
+    beganMemorizingRef.current = true;
+    beginVerseMemorizing(challenge.id).catch(() => {});
+  }, [vStatus, countdownEnd, now, challenge.id, beginVerseMemorizing]);
+
+  // NOTE: there is intentionally NO memorization timer and NO automatic
+  // memorizing → reciting transition. The verse stays visible until each player
+  // individually taps "Ready to Recite" (see recitingPlayers below).
+
+  // ── Ready-room state (from the shared doc) ──────────────────────────────────
+  const readyPlayers = (challenge.readyPlayers ?? {}) as Record<string, unknown>;
+  const playerIds    = challenge.acceptedBy ?? [];
+  const iAmReady     = !!readyPlayers[myCode];
+  const partnerReadyCode = playerIds.find(c => c !== myCode);
+  const partnerReady = partnerReadyCode ? !!readyPlayers[partnerReadyCode] : false;
+  // Everyone who's supposed to play has tapped ready.
+  const bothReady = playerIds.length >= 2 && playerIds.every(id => !!readyPlayers[id]);
+
+  // ── Per-player recitation state ─────────────────────────────────────────────
+  // Each player individually taps "Ready to Recite", which records ONLY them in
+  // recitingPlayers. From that instant the verse hides for THEM and they enter
+  // recitation, while the partner keeps memorizing. This is why hiding the verse
+  // can't be a shared status — the two players are in different stages at once.
+  const recitingPlayers = (challenge.recitingPlayers ?? {}) as Record<string, unknown>;
+  const iAmReciting     = !!recitingPlayers[myCode];
+
+  // HARD guard on the verse TEXT itself (independent of which branch renders):
+  // the words appear only during the active memorize phase, only once both
+  // players are ready (solo has no ready gate), and NEVER once I've committed to
+  // reciting (a one-way lock — I can't look at the verse again).
+  const mayDisplayVerse = vStatus === "memorizing" && !iAmReciting && (isSolo || bothReady);
+
+
+  // Small pop on each countdown tick.
   const countScale = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     if (!isCountingDown) return;
@@ -156,11 +244,9 @@ function VerseDuelContent({
   }, []);
 
   const markComplete = async () => {
-    // Button protection: never claim completion unless the challenge is active,
-    // both accepted, and the shared start time has actually been reached. This
-    // guards the UI path; submitVerseSession re-checks the same rules.
+    // Solo self-confirm only (paired duels are decided by recitation, Phases 6-7).
+    // Guarded by the revealed/memorizing state; submitVerseSession re-checks.
     if (!isRevealed || status !== "active") return;
-    if (startsAt != null && Date.now() < startsAt) return;
     if (mySession || submitting) return;
     setSubmitting(true);
     const session = { completedAt: new Date().toISOString() };
@@ -171,21 +257,14 @@ function VerseDuelContent({
     onSessionSubmitted?.();
   };
 
-  // ── Partner comparison ────────────────────────────────────────────────────────
-  const partnerCode    = Object.keys(challenge.verseSessions ?? {}).find(code => code !== myCode);
-  const partnerSession = partnerCode ? challenge.verseSessions?.[partnerCode] : undefined;
-  const bothDone = !!mySession && !!partnerSession;
-
-  let resultBanner: { text: string; color: string } | null = null;
-  if (bothDone && mySession) {
-    if (mySession.completedAt === partnerSession!.completedAt) {
-      resultBanner = { text: "⚔️  It's a tie!", color: colors.mutedForeground };
-    } else if (mySession.completedAt < partnerSession!.completedAt) {
-      resultBanner = { text: "🏆  You won — first to memorize it!", color: "#22C55E" };
-    } else {
-      resultBanner = { text: `😅  ${partnerName} got there first`, color: "#EF4444" };
-    }
-  }
+  // ── Result (winner decided by the Firestore transaction, read from winnerId) ──
+  const iWon        = !!challenge.winnerId && challenge.winnerId === myCode;
+  const someoneWon  = !!challenge.winnerId;
+  const resultBanner: { text: string; color: string } | null = !someoneWon
+    ? null
+    : iWon
+      ? { text: "You won the Verse Duel", color: "#22C55E" }
+      : { text: `${partnerName} won the Verse Duel`, color: "#EF4444" };
 
   const prompt = useMemo(() => verse.prompts[Math.floor(Math.random() * verse.prompts.length)], [verse.id]);
 
@@ -204,8 +283,8 @@ function VerseDuelContent({
         <Text style={[S.navTitle, { color: colors.foreground }]} numberOfLines={1}>
           {challenge.title || "Verse Duel"}
         </Text>
-        {/* Theme badge hints at the verse — kept hidden until it's revealed. */}
-        {isRevealed ? (
+        {/* Theme hint — only while the verse is actually visible, or in results. */}
+        {(mayDisplayVerse || isCompleted) ? (
           <View style={[S.themeBadge, { backgroundColor: themeMeta.color + "18", borderColor: themeMeta.color + "35" }]}>
             <Ionicons name={themeMeta.icon} size={12} color={themeMeta.color} />
             <Text style={[S.themeBadgeTxt, { color: themeMeta.color }]}>{verse.theme}</Text>
@@ -255,61 +334,122 @@ function VerseDuelContent({
             <Text style={[S.textBtnTxt, { color: colors.mutedForeground }]}>Back</Text>
           </Pressable>
         </View>
+      ) : isReadyRoom ? (
+        /* ── Ready room (both accepted; verse hidden until BOTH tap ready) ── */
+        <View style={S.centerPane}>
+          <View style={[S.phaseIconWrap, { backgroundColor: colors.primary + "14" }]}>
+            <Ionicons name="people-outline" size={38} color={colors.primary} />
+          </View>
+          <Text style={[S.phaseTitle, { color: colors.foreground }]}>Ready Room</Text>
+          <Text style={[S.phaseSub, { color: colors.mutedForeground }]}>
+            The verse stays hidden until you're both ready.
+          </Text>
+
+          {/* Both partners' readiness */}
+          <View style={[S.trackerCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
+            <View style={S.trackerRow}>
+              <View style={S.trackerPlayer}>
+                <Ionicons name={iAmReady ? "checkmark-circle" : "ellipse-outline"} size={22} color={iAmReady ? "#22C55E" : colors.mutedForeground} />
+                <Text style={[S.trackerName, { color: colors.foreground }]}>{myName}</Text>
+                <Text style={[S.trackerStatus, { color: iAmReady ? "#22C55E" : colors.mutedForeground }]}>
+                  {iAmReady ? "Ready" : "Not ready"}
+                </Text>
+              </View>
+              <View style={S.trackerPlayer}>
+                <Ionicons name={partnerReady ? "checkmark-circle" : "ellipse-outline"} size={22} color={partnerReady ? "#22C55E" : colors.mutedForeground} />
+                <Text style={[S.trackerName, { color: colors.foreground }]}>{partnerName}</Text>
+                <Text style={[S.trackerStatus, { color: partnerReady ? "#22C55E" : colors.mutedForeground }]}>
+                  {partnerReady ? "Ready" : "Not ready"}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {!iAmReady ? (
+            <Pressable style={S.primaryBtnWrap} onPress={() => setVerseReady(challenge.id)}>
+              <LinearGradient colors={[colors.primary, colors.accent]} style={S.primaryBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+                <Ionicons name="checkmark-circle-outline" size={19} color="#fff" />
+                <Text style={S.primaryBtnTxt}>I'm Ready</Text>
+              </LinearGradient>
+            </Pressable>
+          ) : (
+            <View style={[S.statusPill, { backgroundColor: "#22C55E14", borderColor: "#22C55E35" }]}>
+              <Ionicons name="checkmark-circle" size={15} color="#22C55E" />
+              <Text style={[S.statusPillTxt, { color: "#22C55E" }]}>
+                {partnerReady ? "Both ready — starting…" : `You're ready. Waiting for ${partnerName}…`}
+              </Text>
+            </View>
+          )}
+
+          <Pressable style={S.textBtn} onPress={onClose} hitSlop={10}>
+            <Text style={[S.textBtnTxt, { color: colors.mutedForeground }]}>Back</Text>
+          </Pressable>
+        </View>
       ) : isCountingDown ? (
-        /* ── Synchronized countdown (verse still hidden, button unavailable) ── */
+        /* ── Synchronized countdown (verse still hidden) — driven by the shared
+              serverTimestamp so both phones show the same digit. ── */
         <View style={S.centerPane}>
           <Text style={[S.countLabel, { color: colors.mutedForeground }]}>Memorize together in…</Text>
           <Animated.Text style={[S.countNum, { color: colors.primary, transform: [{ scale: countScale }] }]}>
-            {countInt}
+            {countInt > 0 ? countInt : "Go!"}
           </Animated.Text>
           <Text style={[S.phaseSub, { color: colors.mutedForeground }]}>
             The verse reveals for both of you at the same moment.
           </Text>
         </View>
-      ) : (
-      <ScrollView contentContainerStyle={S.scroll}>
-        <Text style={[S.eyebrow, { color: colors.mutedForeground }]}>
-          {difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} · Who can memorize it first?
-        </Text>
+      ) : !isCompleted && isMemorizing && iAmReciting ? (
+        /* ── Recitation (THIS player committed; verse HIDDEN): Say It / Type It.
+              The partner may still be on the memorize screen. ── */
+        <VerseRecitation
+          reference={verse.reference}
+          onSubmit={handleRecite}
+          onClose={onClose}
+          colors={colors}
+          S={S}
+        />
+      ) : !isCompleted && isMemorizing ? (
+        /* ── Memorize (NO timer): read the verse as long as you want, then
+              commit to reciting. Tapping "Ready to Recite" hides the verse for
+              YOU only and can't be undone; your partner keeps memorizing. ── */
+        <ScrollView contentContainerStyle={S.scroll}>
+          <Text style={[S.eyebrow, { color: colors.mutedForeground }]}>
+            {difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} · Memorize it, then recite from memory
+          </Text>
 
-        <View style={[S.verseCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
-          <Text style={[S.verseReference, { color: themeMeta.color }]}>{verse.reference}</Text>
-          <Text style={[S.verseText, { color: colors.foreground }]}>{verse.text}</Text>
-        </View>
-
-        <View style={[S.metaChip, { backgroundColor: colors.card, borderColor: colors.border + "40", alignSelf: "center" }]}>
-          <Ionicons name="time-outline" size={14} color={colors.mutedForeground} />
-          <Text style={[S.metaChipTxt, { color: colors.mutedForeground }]}>~{estMinutes} min to memorize</Text>
-        </View>
-
-        {/* ── Progress tracker ── */}
-        <View style={[S.trackerCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
-          <Text style={[S.trackerLabel, { color: colors.mutedForeground }]}>PROGRESS</Text>
-          <View style={S.trackerRow}>
-            <View style={S.trackerPlayer}>
-              <Ionicons name={mySession ? "checkmark-circle" : "ellipse-outline"} size={22} color={mySession ? "#22C55E" : colors.mutedForeground} />
-              <Text style={[S.trackerName, { color: colors.foreground }]}>{myName}</Text>
-              <Text style={[S.trackerStatus, { color: mySession ? "#22C55E" : colors.mutedForeground }]}>
-                {mySession ? "Memorized" : "In progress"}
-              </Text>
+          {/* HARD guard: reference AND text mount ONLY when mayDisplayVerse. */}
+          {mayDisplayVerse && (
+            <View style={[S.verseCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
+              <Text style={[S.verseReference, { color: themeMeta.color }]}>{verse.reference}</Text>
+              <Text style={[S.verseText, { color: colors.foreground }]}>{verse.text}</Text>
             </View>
-            <View style={S.trackerPlayer}>
-              <Ionicons name={partnerSession ? "checkmark-circle" : "ellipse-outline"} size={22} color={partnerSession ? "#22C55E" : colors.mutedForeground} />
-              <Text style={[S.trackerName, { color: colors.foreground }]}>{partnerName}</Text>
-              <Text style={[S.trackerStatus, { color: partnerSession ? "#22C55E" : colors.mutedForeground }]}>
-                {partnerSession ? "Memorized" : "In progress"}
-              </Text>
+          )}
+
+          <Text style={[S.phaseSub, { color: colors.mutedForeground }]}>
+            Take as long as you need. When you tap Ready to Recite, the verse hides
+            for you — your partner keeps memorizing — and you can't view it again.
+          </Text>
+
+          <Pressable style={S.primaryBtnWrap} onPress={() => setVerseReciting(challenge.id)}>
+            <LinearGradient colors={[colors.primary, colors.accent]} style={S.primaryBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+              <Ionicons name="mic-outline" size={19} color="#fff" />
+              <Text style={S.primaryBtnTxt}>Ready to Recite</Text>
+            </LinearGradient>
+          </Pressable>
+
+          <Text style={[S.eyebrow, { color: colors.mutedForeground }]}>First correct recitation wins</Text>
+        </ScrollView>
+      ) : isCompleted ? (
+        /* ── Results (verse revealed, game over) ── */
+        <ScrollView contentContainerStyle={S.scroll}>
+          <View style={[S.verseCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
+            <Text style={[S.verseReference, { color: themeMeta.color }]}>{verse.reference}</Text>
+            <Text style={[S.verseText, { color: colors.foreground }]}>{verse.text}</Text>
+          </View>
+          {resultBanner && (
+            <View style={[S.resultBanner, { backgroundColor: resultBanner.color + "14", borderColor: resultBanner.color + "35" }]}>
+              <Text style={[S.resultBannerTxt, { color: resultBanner.color }]}>{resultBanner.text}</Text>
             </View>
-          </View>
-        </View>
-
-        {bothDone && resultBanner && (
-          <View style={[S.resultBanner, { backgroundColor: resultBanner.color + "14", borderColor: resultBanner.color + "35" }]}>
-            <Text style={[S.resultBannerTxt, { color: resultBanner.color }]}>{resultBanner.text}</Text>
-          </View>
-        )}
-
-        {bothDone && (
+          )}
           <View style={[S.devotionalCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }}>
               <Ionicons name="heart" size={14} color={colors.primary} />
@@ -317,30 +457,205 @@ function VerseDuelContent({
             </View>
             <Text style={[S.promptText, { color: colors.foreground }]}>{prompt}</Text>
           </View>
-        )}
-
-        {!mySession ? (
-          <Pressable style={S.primaryBtnWrap} onPress={markComplete} disabled={submitting}>
-            <LinearGradient colors={[colors.primary, colors.accent]} style={S.primaryBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-              <Ionicons name="checkmark-circle-outline" size={19} color="#fff" />
-              <Text style={S.primaryBtnTxt}>I've Memorized It</Text>
-            </LinearGradient>
-          </Pressable>
-        ) : !bothDone ? (
-          <View style={[S.waitingBadge, { backgroundColor: "#F59E0B14", borderColor: "#F59E0B35" }]}>
-            <Ionicons name="hourglass-outline" size={15} color="#F59E0B" />
-            <Text style={[S.waitingTxt, { color: "#F59E0B" }]}>Waiting for {partnerName} to finish</Text>
-          </View>
-        ) : (
           <Pressable style={S.primaryBtnWrap} onPress={onClose}>
             <LinearGradient colors={[colors.primary, colors.accent]} style={S.primaryBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
               <Text style={S.primaryBtnTxt}>Done</Text>
             </LinearGradient>
           </Pressable>
-        )}
-      </ScrollView>
+        </ScrollView>
+      ) : (
+        /* ── Safe fallback: unknown/loading state — verse ALWAYS hidden ── */
+        <View style={S.centerPane}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={[S.phaseSub, { color: colors.mutedForeground, marginTop: 12 }]}>Loading match…</Text>
+          <Pressable style={S.textBtn} onPress={onClose} hitSlop={10}>
+            <Text style={[S.textBtnTxt, { color: colors.mutedForeground }]}>Back</Text>
+          </Pressable>
+        </View>
       )}
     </Animated.View>
+  );
+}
+
+// ── Recitation: Say It / Type It ────────────────────────────────────────────────
+
+function mapVoiceError(e: unknown): string {
+  const anyE = e as { error?: { code?: string; message?: string }; code?: string; message?: string };
+  const code = String(anyE?.error?.code ?? anyE?.code ?? "");
+  const msg  = String(anyE?.error?.message ?? anyE?.message ?? "").toLowerCase();
+  if (code.includes("permission") || msg.includes("permission") || msg.includes("denied") || msg.includes("not authorized")) {
+    return "Microphone / speech permission is off. Enable it in Settings, or use Type It.";
+  }
+  if (msg.includes("no match") || msg.includes("no speech")) {
+    return "Didn't catch that — tap the mic and try again, or use Type It.";
+  }
+  return "Speech recognition had a problem. Try again, or use Type It.";
+}
+
+function VerseRecitation({ reference, onSubmit, onClose, colors, S }: {
+  reference: string;
+  onSubmit: (method: "voice" | "typed", rawInput: string) => Promise<VerseAttemptInput["result"]>;
+  onClose: () => void;
+  colors: FullThemeColors;
+  S: ReturnType<typeof makeStyles>;
+}) {
+  const [method, setMethod]         = useState<"voice" | "typed" | null>(null);
+  const [typed, setTyped]           = useState("");
+  const [transcript, setTranscript] = useState("");
+  const [listening, setListening]   = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [lastMiss, setLastMiss]     = useState<null | "almost" | "incorrect">(null);
+  const [voiceAvailable, setVoiceAvailable] = useState(true);
+
+  // Lazy-load the native speech module. It builds a NativeEventEmitter at import,
+  // which throws when the native module isn't in the current build — so we
+  // require() it inside try/catch. If it's unavailable, "Say It" degrades to a
+  // helpful message and "Type It" keeps working (no crash pre-rebuild).
+  const voiceRef = useRef<any>(null);
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const V = require("@react-native-voice/voice").default;
+      V.onSpeechResults        = (e: { value?: string[] }) => { const t = e?.value?.[0]; if (t) setTranscript(t); };
+      V.onSpeechPartialResults = (e: { value?: string[] }) => { const t = e?.value?.[0]; if (t) setTranscript(t); };
+      V.onSpeechError          = (e: unknown) => { setListening(false); setVoiceError(mapVoiceError(e)); };
+      V.onSpeechEnd            = () => setListening(false);
+      voiceRef.current = V;
+      setVoiceAvailable(true);
+    } catch {
+      voiceRef.current = null;
+      setVoiceAvailable(false);
+    }
+    return () => {
+      const V = voiceRef.current;
+      if (!V) return;
+      try { V.stop?.().catch?.(() => {}); } catch {}
+      try { V.destroy?.().then?.(() => V.removeAllListeners?.()).catch?.(() => {}); } catch {}
+    };
+  }, []);
+
+  const startListening = async () => {
+    const V = voiceRef.current;
+    if (!V) { setVoiceError("Voice recitation needs an updated app build. Use Type It for now."); return; }
+    setVoiceError(null); setTranscript(""); setLastMiss(null);
+    try { await V.start("en-US"); setListening(true); }
+    catch { setVoiceError("Couldn't start the microphone. Check permissions, or use Type It."); setListening(false); }
+  };
+  const stopListening = async () => { const V = voiceRef.current; try { await V?.stop?.(); } catch {} setListening(false); };
+
+  const raw = (method === "voice" ? transcript : typed).trim();
+  const canSubmit = !!method && raw.length > 0 && !submitting;
+
+  const doSubmit = async () => {
+    if (!method || !raw || submitting) return;
+    if (listening) await stopListening();
+    Keyboard.dismiss();
+    setSubmitting(true);
+    const result = await onSubmit(method, raw);
+    setSubmitting(false);
+    if (result !== "correct") {
+      // Wrong: allow another attempt, but never reveal the verse or which words
+      // were missed — clear the input so there's no partial-verse prompt.
+      setLastMiss(result);
+      setTranscript("");
+      setTyped("");
+    }
+    // Correct → the match transitions to completed → this screen unmounts.
+  };
+
+  return (
+    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={S.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <View style={[S.phaseIconWrap, { backgroundColor: colors.primary + "14", alignSelf: "center" }]}>
+          <Ionicons name="mic-outline" size={34} color={colors.primary} />
+        </View>
+        <Text style={[S.phaseTitle, { color: colors.foreground, textAlign: "center" }]}>Recite the Verse</Text>
+        <Text style={[S.eyebrow, { color: colors.mutedForeground }]}>{reference} · from memory · first correct wins</Text>
+
+        {/* Method selector — nothing auto-opens until a method is chosen. */}
+        <View style={S.methodRow}>
+          {(["voice", "typed"] as const).map(m => {
+            const active = method === m;
+            return (
+              <Pressable
+                key={m}
+                onPress={() => { setMethod(m); setLastMiss(null); if (m !== "voice" && listening) stopListening(); }}
+                style={[S.methodBtn, active
+                  ? { backgroundColor: colors.primary + "18", borderColor: colors.primary }
+                  : { backgroundColor: colors.card, borderColor: colors.border + "60" }]}
+              >
+                <Ionicons name={m === "voice" ? "mic" : "create"} size={18} color={active ? colors.primary : colors.mutedForeground} />
+                <Text style={[S.methodBtnTxt, { color: active ? colors.primary : colors.foreground }]}>{m === "voice" ? "Say It" : "Type It"}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {lastMiss && (
+          <View style={[S.statusPill, { backgroundColor: "#EF444414", borderColor: "#EF444435", alignSelf: "center" }]}>
+            <Ionicons name="close-circle-outline" size={15} color="#EF4444" />
+            <Text style={[S.statusPillTxt, { color: "#EF4444" }]}>Not quite—try again.</Text>
+          </View>
+        )}
+
+        {method === "voice" && (
+          <View style={{ gap: 14, alignItems: "center", width: "100%" }}>
+            <Pressable
+              onPress={listening ? stopListening : startListening}
+              style={[S.micBtn, { backgroundColor: listening ? "#EF444414" : colors.primary + "14", borderColor: listening ? "#EF4444" : colors.primary }]}
+            >
+              <Ionicons name={listening ? "stop" : "mic"} size={34} color={listening ? "#EF4444" : colors.primary} />
+            </Pressable>
+            <Text style={[S.phaseSub, { color: colors.mutedForeground }]}>
+              {!voiceAvailable ? "Voice needs an updated app build — use Type It for now."
+                : listening ? "Listening… tap to stop"
+                : "Tap the mic and recite the verse"}
+            </Text>
+            {!!transcript && (
+              <View style={[S.verseCard, { backgroundColor: colors.card, borderColor: colors.border + "40", width: "100%" }]}>
+                <Text style={[S.trackerLabel, { color: colors.mutedForeground }]}>WHAT WE HEARD</Text>
+                <Text style={{ fontSize: 16, fontWeight: "600", lineHeight: 23, color: colors.foreground, marginTop: 4 }}>{transcript}</Text>
+              </View>
+            )}
+            {!!voiceError && <Text style={[S.phaseSub, { color: "#EF4444" }]}>{voiceError}</Text>}
+          </View>
+        )}
+
+        {method === "typed" && (
+          <TextInput
+            style={[S.reciteInput, { backgroundColor: colors.card, borderColor: colors.border + "60", color: colors.foreground }]}
+            value={typed}
+            onChangeText={(t) => { setTyped(t); setLastMiss(null); }}
+            placeholder="Type the verse from memory…"
+            placeholderTextColor={colors.mutedForeground}
+            autoFocus
+            multiline
+            textAlignVertical="top"
+            autoCorrect={false}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            keyboardType="default"
+            textContentType="none"
+            importantForAutofill="no"
+            accessibilityLabel="Type the verse"
+          />
+        )}
+
+        {method && (
+          <Pressable style={[S.primaryBtnWrap, { opacity: canSubmit ? 1 : 0.4 }]} disabled={!canSubmit} onPress={doSubmit}>
+            <LinearGradient colors={[colors.primary, colors.accent]} style={S.primaryBtn} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+              <Text style={S.primaryBtnTxt}>{submitting ? "Checking…" : "Submit Recitation"}</Text>
+            </LinearGradient>
+          </Pressable>
+        )}
+
+        <Pressable style={S.textBtn} onPress={onClose} hitSlop={10}>
+          <Text style={[S.textBtnTxt, { color: colors.mutedForeground }]}>Back</Text>
+        </Pressable>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -348,6 +663,11 @@ function VerseDuelContent({
 
 const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   root: { flex: 1 },
+  methodRow:   { flexDirection: "row", gap: 10, width: "100%" },
+  methodBtn:   { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 14, borderWidth: 1.5, paddingVertical: 14 },
+  methodBtnTxt:{ fontSize: 15, fontWeight: "800" },
+  micBtn:      { width: 92, height: 92, borderRadius: 46, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  reciteInput: { width: "100%", borderRadius: 16, borderWidth: 1, padding: 16, fontSize: 16, fontWeight: "500", lineHeight: 23, minHeight: 130 },
 
   nav: {
     flexDirection: "row", alignItems: "center", gap: 10,

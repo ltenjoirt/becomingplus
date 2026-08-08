@@ -1,12 +1,13 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Modal,
-  TextInput, KeyboardAvoidingView, Platform, Alert, Animated, Dimensions,
+  TextInput, KeyboardAvoidingView, Platform, Alert, Animated, Dimensions, Keyboard,
 } from "react-native";
 
 const { width: SW } = Dimensions.get("window");
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import Swipeable from "react-native-gesture-handler/Swipeable";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { NAV_CLEARANCE } from "../../constants/navigation";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,7 +15,6 @@ import * as Haptics from "expo-haptics";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useChallenges, Challenge, ChallengeCategory, TriviaDifficulty } from "../../context/ChallengesContext";
 import { useWorkload } from "../../context/WorkloadContext";
-import { ChallengeDetailModal } from "../../components/ChallengeDetailModal";
 import { OutcomeFlow } from "../../components/OutcomeFlow";
 import { ChallengeInvitationModal } from "../../components/ChallengeInvitationModal";
 import { ChallengeConfirmationScreen } from "../../components/ChallengeConfirmationScreen";
@@ -26,9 +26,13 @@ import { ChoreRaceGameScreen } from "../../components/ChoreRaceGameScreen";
 import { ChoreRelaySetup } from "../../components/ChoreRelaySetup";
 import { FitnessBaselineModal } from "../../components/FitnessBaselineModal";
 import { updateUserFitnessBaseline, fetchUserFitnessBaselines } from "../../lib/pairingService";
-import { FITNESS_CATEGORIES, FitnessCategoryDef, FitnessChallengeDef } from "../../constants/fitnessBattles";
+import { FITNESS_CATEGORIES, FitnessCategoryDef, FitnessChallengeDef, fitnessCategory, fitnessChallenge } from "../../constants/fitnessBattles";
 import { sendConnectionPush } from "../../lib/pairingService";
 import { drawFromBag } from "../../lib/outcomeRandomizer";
+import {
+  getEnabledPool, enabledNames, subscribeChallengeSettings,
+  DEFAULT_REWARDS, DEFAULT_CONSEQUENCES,
+} from "../../lib/challengeSettings";
 import { wheelRoleState } from "../../lib/challengeWheel";
 import { useUser } from "../../context/UserContext";
 import { useTheme, FullThemeColors } from "../../context/ThemeContext";
@@ -74,7 +78,7 @@ type ChallengeExperience = {
 // ── Compete: 1v1 named experiences ───────────────────────────────────────────
 const COMPETE_EXPERIENCES: ChallengeExperience[] = [
   {
-    id: "gym", icon: "barbell-outline", name: "Fitness", tagline: "Choose your battle — challenges, personal bests, head-to-head & more",
+    id: "gym", icon: "barbell-outline", name: "Fitness", tagline: "See who can complete the most workouts.",
     unit: "workouts", category: "Fitness", gradient: ["#22C55E","#16A34A"],
     showInBeta: true, section: "Fitness",
     // Achievable, realistic presets — not intimidating numbers like 500.
@@ -107,7 +111,12 @@ const COMPETE_EXPERIENCES: ChallengeExperience[] = [
     ],
   },
   {
-    id: "steps", icon: "footsteps-outline", name: "Step Showdown", tagline: "Race to the most steps",
+    // Restored as a standalone top-level card in the FITNESS section, alongside
+    // the "gym"/Fitness card. Tapping it opens the EXISTING /step-showdown flow
+    // (see openExperience: exp.id === "steps") — its own Health-connected setup,
+    // NOT the workout wizard. It is intentionally separate from Fitness → Choose
+    // Your Goal (which stays Number of Workouts / Workout Streak / Total Time).
+    id: "steps", icon: "footsteps-outline", name: "Step Challenge", tagline: "See who can get the most steps.",
     unit: "steps", category: "Fitness", gradient: ["#06B6D4","#0891B2"],
     showInBeta: true, section: "Fitness",
     // Achievable in a single day's activity — not a multi-day grind to 100k.
@@ -364,6 +373,14 @@ function ArenaCard({ c, myName, partnerName, myPhoto, partnerPhoto, isP1, myCode
     : (myCode ? c.choreRelayDone?.[myCode]?.length ?? 0 : 0);
   const isGameChallenge = c.gameType === "trivia" || c.gameType === "verse" || c.gameType === "chore";
 
+  // Post-game, pre-resolution state: the competitive portion is over (a winner
+  // exists) but the shared Reward & Consequence wheel isn't resolved yet, so the
+  // challenge is still in Active. The card must stop offering gameplay actions
+  // and instead point at the shared resolution ("See Result").
+  const wheel        = wheelRoleState(c, myCode);
+  const gameDone     = wheel.wheelPending;
+  const gameWinnerNm = !wheel.hasWinner ? null : wheel.isWinner ? myName : partnerName;
+
   return (
     <Pressable
       style={[S.arenaCard, { backgroundColor: colors.card, borderColor: colors.border + "45" }]}
@@ -452,10 +469,23 @@ function ArenaCard({ c, myName, partnerName, myPhoto, partnerPhoto, isP1, myCode
       </View>
 
       {/* ── Status ──────────────────────────────────────────────────────── */}
-      <Text style={[S.statusLine, { color: statusColor, fontSize: 12 }]}>{statusText}</Text>
+      {gameDone ? (
+        // Winner decided; only the shared reward/consequence resolution remains.
+        // Show the outcome (not a live "who's leading") — the score bars above
+        // still show the final score.
+        <View style={[S.triviaStatusRow, { backgroundColor: "#F59E0B0F", borderColor: "#F59E0B33" }]}>
+          <Ionicons name="trophy" size={13} color="#F59E0B" />
+          <Text style={[S.triviaStatusText, { color: "#F59E0B" }]}>
+            {gameWinnerNm ? `${gameWinnerNm} won · tap See Result to finish` : "Result ready · tap See Result to finish"}
+          </Text>
+        </View>
+      ) : (
+        <Text style={[S.statusLine, { color: statusColor, fontSize: 12 }]}>{statusText}</Text>
+      )}
 
-      {/* ── Trivia/Verse Duel status — uses the space freed by removing the stakes cards ── */}
-      {c.gameType === "trivia" && (
+      {/* ── Trivia/Verse Duel status — uses the space freed by removing the stakes cards.
+            Hidden once the game is decided (the result banner above replaces it). ── */}
+      {!gameDone && c.gameType === "trivia" && (
         mySession ? (
           <View style={[S.triviaStatusRow, { backgroundColor: colors.primary + "0A", borderColor: colors.primary + "25" }]}>
             <Ionicons name="checkmark-circle" size={13} color={colors.primary} />
@@ -472,7 +502,7 @@ function ArenaCard({ c, myName, partnerName, myPhoto, partnerPhoto, isP1, myCode
           </View>
         )
       )}
-      {c.gameType === "verse" && (
+      {!gameDone && c.gameType === "verse" && (
         myVerseSession ? (
           <View style={[S.triviaStatusRow, { backgroundColor: colors.primary + "0A", borderColor: colors.primary + "25" }]}>
             <Ionicons name="checkmark-circle" size={13} color={colors.primary} />
@@ -484,7 +514,7 @@ function ArenaCard({ c, myName, partnerName, myPhoto, partnerPhoto, isP1, myCode
           <View style={[S.triviaStatusRow, { backgroundColor: colors.purple + "0A", borderColor: colors.purple + "25" }]}>
             <Ionicons name="book-outline" size={13} color={colors.purple} />
             <Text style={[S.triviaStatusText, { color: colors.purple }]}>
-              {`${(c.verseDifficulty ?? "easy").charAt(0).toUpperCase()}${(c.verseDifficulty ?? "easy").slice(1)} difficulty · first to memorize wins`}
+              {`${(c.verseDifficulty ?? "easy").charAt(0).toUpperCase()}${(c.verseDifficulty ?? "easy").slice(1)} difficulty · first correct recitation wins`}
             </Text>
           </View>
         )
@@ -507,14 +537,25 @@ function ArenaCard({ c, myName, partnerName, myPhoto, partnerPhoto, isP1, myCode
             start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
           >
             <Ionicons
-              name={c.gameType === "trivia" ? "play-circle" : c.gameType === "verse" ? "book" : c.gameType === "chore" ? "home" : "add-circle"}
+              name={gameDone ? "trophy" : c.gameType === "trivia" ? "play-circle" : c.gameType === "verse" ? "book" : c.gameType === "chore" ? "home" : "add-circle"}
               size={isGameChallenge ? 20 : 16} color="#fff"
             />
             <Text style={[S.logBtnText, isGameChallenge && S.logBtnTextLarge]}>
-              {c.gameType === "trivia"
+              {gameDone
+                // Winner decided, shared reward/consequence not yet resolved.
+                ? "See Result"
+                : c.gameType === "trivia"
                 ? (mySession ? "View Score" : "Play Trivia")
                 : c.gameType === "verse"
-                ? (myVerseSession ? "View Progress" : "Memorize Verse")
+                ? (
+                    // Completed always wins, even over a stale local phase.
+                    (c.winnerId || c.verseStatus === "completed") ? "See Result"
+                    : c.verseStatus === "waiting_for_ready" ? "Enter Ready Room"
+                    : c.verseStatus === "countdown" ? "Rejoin Duel"
+                    : c.verseStatus === "memorizing"
+                      ? ((myCode && c.recitingPlayers?.[myCode]) ? "Continue Recitation" : "Memorize Verse")
+                    : "Memorize Verse"
+                  )
                 : c.gameType === "chore"
                 ? (choreIsAssigned
                     ? (myChoreRelayDone > 0 ? "Continue Chores" : "Start Chores")
@@ -523,14 +564,139 @@ function ArenaCard({ c, myName, partnerName, myPhoto, partnerPhoto, isP1, myCode
             </Text>
           </LinearGradient>
         </Pressable>
-        <Pressable style={[S.declareBtn, { borderColor: colors.border + "60", backgroundColor: colors.background }]} onPress={e => { e.stopPropagation?.(); onDeclareWinner(); }}>
-          <Ionicons name="flag-outline" size={15} color={colors.mutedForeground} />
-        </Pressable>
+        {/* "Declare winner" is a gameplay action — hide it once a winner already
+            exists and only the shared resolution remains. */}
+        {!gameDone && (
+          <Pressable style={[S.declareBtn, { borderColor: colors.border + "60", backgroundColor: colors.background }]} onPress={e => { e.stopPropagation?.(); onDeclareWinner(); }}>
+            <Ionicons name="flag-outline" size={15} color={colors.mutedForeground} />
+          </Pressable>
+        )}
         <View style={[S.detailHint, { borderColor: colors.border + "50", backgroundColor: colors.background }]}>
           <Ionicons name="chevron-forward" size={13} color={colors.mutedForeground} />
         </View>
       </View>
     </Pressable>
+  );
+}
+
+// ── Compact active-challenge ROW (multiplayer-inbox style) ────────────────────
+// A glanceable overview only: partner photo → title → score/progress → the one
+// contextual action/status. Tapping routes STRAIGHT to the challenge's next real
+// action (no generic detail screen); the ⋯ menu holds secondary actions. Derives
+// its presentation from the challenge's existing type/config — no logic changes.
+function ChallengeRow({ c, myCode, myName, partnerName, partnerPhoto, colors, onPress, onLongPress, onDelete, onSwipeOpen, onSwipeClose }: {
+  c: Challenge; myCode: string; myName: string; partnerName: string;
+  partnerPhoto?: string | null; colors: FullThemeColors;
+  onPress: () => void; onLongPress: () => void;
+  onDelete: () => void;
+  onSwipeOpen: (ref: Swipeable | null) => void;
+  onSwipeClose: (ref: Swipeable | null) => void;
+}) {
+  const swipeRef = useRef<Swipeable>(null);
+  const openRef  = useRef(false);           // is THIS row's swipe action revealed?
+  const isP1         = c.createdBy === myCode;
+  const myScore      = isP1 ? c.p1Progress : c.p2Progress;
+  const partnerScore = isP1 ? c.p2Progress : c.p1Progress;
+  const wheel        = wheelRoleState(c, myCode);
+  const gameDone     = wheel.wheelPending;                       // winner decided, wheel unresolved
+  const isGame       = c.gameType === "verse" || c.gameType === "trivia";
+
+  // Center subtitle: a compact score/standings line (partner is the anchor).
+  const subtitle = isGame
+    ? `${partnerName} · ${myScore}–${partnerScore}`
+    : `You ${myScore} · ${partnerName} ${partnerScore}`;
+
+  // Right-side contextual action/status — derived from the actual type/state, so
+  // turn-style labels never appear on non-turn challenges and gameplay actions
+  // never appear once a winner exists.
+  let action = "Log Progress";
+  let done = false;                         // true only once a winner exists (amber "See Result")
+  if (gameDone) {
+    action = "See Result"; done = true;
+  } else if (c.gameType === "verse") {
+    const iAmReciting = !!(myCode && c.recitingPlayers?.[myCode]);
+    action =
+      c.verseStatus === "waiting_for_ready" ? "Ready Room"
+      : c.verseStatus === "countdown"       ? "Starting…"
+      : c.verseStatus === "memorizing"      ? (iAmReciting ? "Recite" : "Memorize")
+      :                                        "Play";
+  } else if (c.gameType === "trivia") {
+    action = (myCode && c.triviaSessions?.[myCode]) ? "View Score" : "Play";
+  } else if (c.gameType === "chore") {
+    action = myScore > 0 ? "Continue" : "Chores";
+  } else if (c.rules) {
+    action = "Log";                                              // custom numeric challenge
+  } else {
+    action = "Log Progress";                                     // manual-progress preset
+  }
+  const toneColor = done ? "#F59E0B" : colors.primary;
+
+  // Tapping the row while its swipe action is open should CLOSE it, not navigate
+  // (native iOS behavior; also prevents accidental navigation mid-swipe).
+  const handlePress = () => {
+    if (openRef.current) { swipeRef.current?.close(); return; }
+    onPress();
+  };
+
+  return (
+    <Swipeable
+      ref={swipeRef}
+      friction={2}
+      rightThreshold={40}
+      overshootRight={false}
+      containerStyle={{ borderRadius: 18 }}
+      onSwipeableWillOpen={() => { openRef.current = true; onSwipeOpen(swipeRef.current); }}
+      onSwipeableClose={() => { openRef.current = false; onSwipeClose(swipeRef.current); }}
+      renderRightActions={() => (
+        <Pressable
+          onPress={() => { swipeRef.current?.close(); onDelete(); }}
+          style={{
+            width: 92, marginLeft: 8, borderRadius: 18,
+            backgroundColor: "#EF4444",
+            alignItems: "center", justifyContent: "center", gap: 4,
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Delete ${c.title}`}
+        >
+          <Ionicons name="trash-outline" size={20} color="#fff" />
+          <Text style={{ fontSize: 12, fontWeight: "800", color: "#fff" }}>Delete</Text>
+        </Pressable>
+      )}
+    >
+    <Pressable
+      onPress={handlePress}
+      onLongPress={onLongPress}
+      style={({ pressed }) => ({
+        flexDirection: "row", alignItems: "center", gap: 14,
+        paddingVertical: 16, paddingHorizontal: 16, minHeight: 88,
+        borderRadius: 18, borderWidth: 1,
+        borderColor: colors.border + "40",
+        backgroundColor: pressed ? colors.primary + "0C" : colors.card,
+      })}
+    >
+      {/* LEFT — partner photo only (Avatar renders the Us+ initials placeholder
+          when there's no photo). The partner is the competitive anchor. */}
+      <View style={{ width: 52, height: 52, borderRadius: 26, overflow: "hidden", borderWidth: 1.5, borderColor: colors.primary + "40" }}>
+        <Avatar uri={partnerPhoto} name={partnerName} textSize={20} textColor={colors.primary} />
+      </View>
+
+      {/* CENTER — title + compact score/progress */}
+      <View style={{ flex: 1, gap: 3 }}>
+        <Text style={{ fontSize: 16, fontWeight: "800", color: colors.foreground, letterSpacing: -0.3 }} numberOfLines={1}>
+          {c.title}
+        </Text>
+        <Text style={{ fontSize: 12.5, fontWeight: "600", color: colors.mutedForeground }} numberOfLines={1}>
+          {subtitle}
+        </Text>
+      </View>
+
+      {/* RIGHT — one contextual action/status + chevron */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 0 }}>
+        <Text style={{ fontSize: 13, fontWeight: "800", color: toneColor }} numberOfLines={1}>{action}</Text>
+        <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+      </View>
+    </Pressable>
+    </Swipeable>
   );
 }
 
@@ -619,10 +785,10 @@ function ChallengeStartAnimation({ visible, myName, partnerName, myPhoto, partne
 // ── History card components ───────────────────────────────────────────────────
 
 function CompetitionHistoryCard({
-  c, myName, partnerName, userId, colors, onRematch,
+  c, myName, partnerName, userId, colors, onRematch, onSeeResults,
 }: {
   c: Challenge; myName: string; partnerName: string; userId: string;
-  colors: ThemeColors; onRematch: () => void;
+  colors: ThemeColors; onRematch: () => void; onSeeResults?: () => void;
 }) {
   const iAmCreator   = c.createdBy === userId;
   const myScore      = iAmCreator ? c.p1Progress : c.p2Progress;
@@ -728,14 +894,39 @@ function CompetitionHistoryCard({
         </View>
       )}
 
-      {/* ── Rematch ── */}
-      <Pressable
-        onPress={onRematch}
-        style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: colors.primary + "50", backgroundColor: colors.primary + "10" }}
-      >
-        <Ionicons name="refresh" size={13} color={colors.primary} />
-        <Text style={{ fontSize: 13, fontWeight: "700", color: colors.primary }}>Rematch</Text>
-      </Pressable>
+      {/* ── Rules (custom challenges) ── */}
+      {c.rules ? (
+        <View style={{ flexDirection: "row", gap: 6, alignItems: "flex-start" }}>
+          <View style={{ backgroundColor: colors.mutedForeground + "22", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
+            <Text style={{ fontSize: 9, fontWeight: "800", color: colors.mutedForeground, textTransform: "uppercase", letterSpacing: 0.4 }}>Rules</Text>
+          </View>
+          <Text style={{ fontSize: 12, color: colors.foreground, flex: 1 }} numberOfLines={3}>{c.rules}</Text>
+        </View>
+      ) : null}
+
+      {/* ── Actions ── */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        {/* Verse Duel (and other live games) reveal their completed result inside
+            the game screen — the ONLY way back in once the match is over. Never
+            re-enters memorization/recitation (the screen renders the results
+            branch off the shared completed status). */}
+        {onSeeResults && (
+          <Pressable
+            onPress={onSeeResults}
+            style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: "#F59E0B55", backgroundColor: "#F59E0B14" }}
+          >
+            <Ionicons name="trophy-outline" size={13} color="#F59E0B" />
+            <Text style={{ fontSize: 13, fontWeight: "800", color: "#F59E0B" }}>See Results</Text>
+          </Pressable>
+        )}
+        <Pressable
+          onPress={onRematch}
+          style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: colors.primary + "50", backgroundColor: colors.primary + "10" }}
+        >
+          <Ionicons name="refresh" size={13} color={colors.primary} />
+          <Text style={{ fontSize: 13, fontWeight: "700", color: colors.primary }}>Rematch</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -750,8 +941,8 @@ export default function ChallengesScreen() {
   const outcomeCoupleId = coupleId ?? user?.inviteCode ?? null;
   const {
     pendingChallenges: allPendingChallenges, confirmingChallenges, activeChallenges: allActiveChallenges,
-    completedChallenges: allCompletedChallenges, addChallenge, addProgress, completeChallenge, updateChallenge,
-    deleteChallenge, acceptChallenge, markReady, declineChallenge, cancelChallenge, recordWinnersChoice, updateCelebrationPhase,
+    completedChallenges: allCompletedChallenges, addChallenge, addProgress, setProgress, completeChallenge, completeExpiredCustomChallenges, updateChallenge,
+    deleteChallenge, acceptChallenge, acceptVerseDuel, markReady, declineChallenge, cancelChallenge, recordWinnersChoice, updateCelebrationPhase,
   } = useChallenges();
   // Chore Challenge is now backed by the shared Household Chore Library + the
   // Shared Workload task records (single source of truth) — starting one is an
@@ -770,7 +961,23 @@ export default function ChallengesScreen() {
   const partnerName = partner?.name ?? "Partner";
   const isPaired    = mode === "paired";
 
-  const [tab, setTab] = useState<"pending" | "active" | "history">("active");
+  // Pending challenges now live at the top of the Active tab (no separate
+  // Pending tab) — so the screen has just two tabs: Active and History.
+  const [tab, setTab] = useState<"active" | "history">("active");
+
+  // Live enabled reward/consequence names from Challenge Settings (couple-shared).
+  // Fed to the outcome wheel so its visible slices are exactly what's enabled;
+  // updates in real time when either partner changes their settings.
+  const [rewardWheelPool,      setRewardWheelPool]      = useState<string[]>([]);
+  const [consequenceWheelPool, setConsequenceWheelPool] = useState<string[]>([]);
+  useEffect(() => {
+    if (!outcomeCoupleId) return;
+    const unsub = subscribeChallengeSettings(outcomeCoupleId, data => {
+      setRewardWheelPool(enabledNames(data.rewards));
+      setConsequenceWheelPool(enabledNames(data.consequences));
+    });
+    return () => unsub();
+  }, [outcomeCoupleId]);
 
   // ── Wizard state ─────────────────────────────────────────────────────────────
   const [showWizard,        setShowWizard]        = useState(false);
@@ -848,9 +1055,6 @@ export default function ChallengesScreen() {
 
   // Challenger's name for the invitation screen — the person who sent the challenge
   const invitationChallenger = invitationChallenge?.createdBy === user?.inviteCode ? null : partner;
-  // ── Detail modal state ────────────────────────────────────────────────────────
-  const [detailChallenge, setDetailChallenge] = useState<Challenge | null>(null);
-  const [showDetail,      setShowDetail]      = useState(false);
 
   // ── Trivia mini-game state ────────────────────────────────────────────────────
   const [triviaChallengeId, setTriviaChallengeId] = useState<string | null>(null);
@@ -867,6 +1071,17 @@ export default function ChallengesScreen() {
     ? [...pendingChallenges, ...activeChallenges, ...completedChallenges].find(c => c.id === triviaChallengeId) ?? null
     : null;
 
+  // Tracks the single active-row Swipeable currently revealed, so opening one
+  // closes any other (one-open-at-a-time, native-iOS style).
+  const openSwipeRef = useRef<Swipeable | null>(null);
+  const handleRowSwipeOpen = (ref: Swipeable | null) => {
+    if (openSwipeRef.current && openSwipeRef.current !== ref) openSwipeRef.current.close();
+    openSwipeRef.current = ref;
+  };
+  const handleRowSwipeClose = (ref: Swipeable | null) => {
+    if (openSwipeRef.current === ref) openSwipeRef.current = null;
+  };
+
   // ── Verse Duel mini-game state ─────────────────────────────────────────────────
   const [verseChallengeId, setVerseChallengeId] = useState<string | null>(null);
   const [showVerseGame,    setShowVerseGame]    = useState(false);
@@ -878,6 +1093,8 @@ export default function ChallengesScreen() {
   // can tell a silent cancel apart from a partner decline.
   const iCancelledVerseRef = useRef(false);
   const prevVerseChallengeRef = useRef<Challenge | null>(null);
+  // Guards against a double-tap creating two Verse Duel match documents.
+  const verseCreatingRef = useRef(false);
 
   // The verse screen renders from live shared state; a declined/cancelled/deleted
   // challenge drops out of every list, so close the screen and — if the creator
@@ -900,6 +1117,45 @@ export default function ChallengesScreen() {
       Alert.alert("Challenge Declined", `${partnerName} declined the Verse Duel.`);
     }
   }, [verseChallenge, showVerseGame, verseChallengeId, myCode, partnerName]);
+
+  // Deep-link: a "Verse Duel finished" push tap routes here with ?openVerseResult
+  // = the completed match id. Open that match's results screen ONCE (the screen
+  // renders the completed results branch off the shared status — never memorize/
+  // recite), then clear the param so it never re-fires on a later re-render or a
+  // plain relaunch. A relaunch with no param opens the app normally (Test C).
+  const { openVerseResult, reopenFitnessCat } = useLocalSearchParams<{ openVerseResult?: string; reopenFitnessCat?: string }>();
+  const handledVerseResultRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = typeof openVerseResult === "string" ? openVerseResult : undefined;
+    if (!id || handledVerseResultRef.current === id) return;
+    handledVerseResultRef.current = id;
+    setTab("history");
+    setVerseAutoStart(false);
+    setVerseChallengeId(id);
+    setShowVerseGame(true);
+    router.setParams({ openVerseResult: undefined } as any);
+  }, [openVerseResult]);
+
+  // Return from Step Showdown that was entered via Fitness → <category>: reopen the
+  // creation wizard on that exact category's challenge list (requirement: back
+  // returns to the category you came from). Ref-guarded + cleared so it fires once
+  // per return and supports repeat use; a plain relaunch (no param) does nothing.
+  const handledReopenFitnessRef = useRef<string | null>(null);
+  useEffect(() => {
+    const catId = typeof reopenFitnessCat === "string" ? reopenFitnessCat : undefined;
+    if (!catId) { handledReopenFitnessRef.current = null; return; }
+    if (handledReopenFitnessRef.current === catId) return;
+    handledReopenFitnessRef.current = catId;
+    const cat = fitnessCategory(catId);
+    const gymExp = COMPETE_EXPERIENCES.find(e => e.id === "gym") ?? null;
+    if (cat && gymExp) {
+      setWizStep(1);
+      setBattlePickerExp(gymExp);
+      setBattlePickerCat(cat);
+      setShowWizard(true);
+    }
+    router.setParams({ reopenFitnessCat: undefined } as any);
+  }, [reopenFitnessCat]);
 
   // ── Chore Race mini-game state ─────────────────────────────────────────────────
   const [choreChallengeId, setChoreChallengeId] = useState<string | null>(null);
@@ -959,6 +1215,14 @@ export default function ChallengesScreen() {
   const [deleteChallengeId, setDeleteChallengeId] = useState<string | null>(null);
   const [logPlayer,         setLogPlayer]         = useState<"p1" | "p2">("p1");
   const [logAmount,         setLogAmount]         = useState(1);
+  // Custom challenges: the exact total the user types (string while editing).
+  const [logTotalInput,     setLogTotalInput]     = useState("");
+  // Reset the typed total each time the Log Progress sheet opens.
+  useEffect(() => { if (logChallengeId) setLogTotalInput(""); }, [logChallengeId]);
+
+  // Manual "End Challenge" flow for Custom challenges (they never auto-complete
+  // on score). The winner is decided by current totals — no manual pick.
+  const [endChallengeId, setEndChallengeId] = useState<string | null>(null);
 
   // ── Post-accept UX state ──────────────────────────────────────────────────────
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
@@ -997,21 +1261,32 @@ export default function ChallengesScreen() {
   // Relationship XP" etc. can't repeat back-to-back or within the last 5
   // challenges. Falls back to a plain random pick only if Firestore is
   // unreachable, so challenge creation never gets blocked by it.
+  // The wheel draws only from the options the couple has ENABLED in Challenge
+  // Settings (couple-shared, so both partners pull from the same pool). If they
+  // somehow have nothing enabled, fall back to the seeded defaults so a draw is
+  // never empty. Legacy WINNER_REWARDS/LOSER_CONSEQUENCES remain the last-resort
+  // fallback if even the settings/defaults can't be read.
   const drawChallengeReward = async (): Promise<string> => {
-    if (!outcomeCoupleId) return WINNER_REWARDS[Math.floor(Math.random() * WINNER_REWARDS.length)];
+    let pool = await getEnabledPool(outcomeCoupleId, "reward");
+    if (pool.length === 0) pool = DEFAULT_REWARDS.map(r => r.name);
+    if (pool.length === 0) pool = WINNER_REWARDS;
+    if (!outcomeCoupleId) return pool[Math.floor(Math.random() * pool.length)];
     try {
-      return await drawFromBag(outcomeCoupleId, "challenge_reward", WINNER_REWARDS);
+      return await drawFromBag(outcomeCoupleId, "challenge_reward", pool);
     } catch {
-      return WINNER_REWARDS[Math.floor(Math.random() * WINNER_REWARDS.length)];
+      return pool[Math.floor(Math.random() * pool.length)];
     }
   };
 
   const drawChallengeConsequence = async (): Promise<string> => {
-    if (!outcomeCoupleId) return LOSER_CONSEQUENCES[Math.floor(Math.random() * LOSER_CONSEQUENCES.length)];
+    let pool = await getEnabledPool(outcomeCoupleId, "consequence");
+    if (pool.length === 0) pool = DEFAULT_CONSEQUENCES.map(c => c.name);
+    if (pool.length === 0) pool = LOSER_CONSEQUENCES;
+    if (!outcomeCoupleId) return pool[Math.floor(Math.random() * pool.length)];
     try {
-      return await drawFromBag(outcomeCoupleId, "challenge_consequence", LOSER_CONSEQUENCES);
+      return await drawFromBag(outcomeCoupleId, "challenge_consequence", pool);
     } catch {
-      return LOSER_CONSEQUENCES[Math.floor(Math.random() * LOSER_CONSEQUENCES.length)];
+      return pool[Math.floor(Math.random() * pool.length)];
     }
   };
 
@@ -1072,6 +1347,85 @@ export default function ChallengesScreen() {
     }
   };
 
+  // Step Showdown option (inside Fitness → Head-to-Head / Cardio) → open the ONE
+  // existing /step-showdown setup. Close the wizard first (a pushed route renders
+  // behind an open Modal on RN), and pass the origin category so Step Showdown's
+  // back button returns to that category (via the reopenFitnessCat effect above).
+  const openStepShowdownFromFitness = (catId: string) => {
+    setShowWizard(false);
+    setTimeout(() => router.push({ pathname: "/step-showdown", params: { fromFitnessCat: catId } } as any), 350);
+  };
+
+  // Workout-count / frequency fitness challenges (entry "goal": "Complete 3
+  // workouts this week", "Exercise 5 days in a row") are NOT rep-based, so they
+  // must NOT show the "how many can you do in one set?" baseline modal. Route them
+  // to their own dedicated Fitness Challenge setup screen. Close the wizard FIRST
+  // (a pushed route renders behind an open Modal on RN — the exact reason the
+  // baseline modal was appearing behind "Pick Your Battle") so navigation is clean.
+  const openFitnessChallengeSetup = (ch: FitnessChallengeDef, parentExp: ChallengeExperience) => {
+    setBattlePickerCat(null);
+    setBattlePickerExp(null);
+    setShowWizard(false);
+    setTimeout(() => router.push({
+      pathname: "/fitness-challenge-setup",
+      params: {
+        variantId: ch.id,
+        name:      ch.name,
+        goal:      String(ch.goals[0]?.value ?? 0),
+        unit:      ch.unit,
+        category:  parentExp.category,
+      },
+    } as any), 350);
+  };
+
+  // "Pick Your Battle" card selection — unchanged behavior, extracted so both the
+  // normal section rows and the combined Fitness/Home row can share it.
+  const openExperience = (exp: ChallengeExperience) => {
+    if (exp.id === "verse") { setShowVerseDifficulty(true); return; }
+    if (exp.id === "trivia") { setShowTriviaDifficulty(true); return; }
+    if (exp.id === "gym") {
+      // The Fitness card IS the workout challenge — skip the "Choose Your Challenge"
+      // category screen (Cardio / Personal Best / Workout Streak / Total Time) and go
+      // STRAIGHT to the Number of Workouts setup. Falls back to the battle picker only
+      // if the workoutCount def is somehow missing.
+      const def = fitnessChallenge("workoutCount");
+      if (def) { openFitnessChallengeSetup(def, exp); return; }
+    }
+    if (exp.id === "steps") {
+      // Step Showdown has its own setup + acceptance flow (Health-connected).
+      // Close the wizard, then open the dedicated route.
+      setShowWizard(false);
+      setTimeout(() => router.push("/step-showdown" as any), 350);
+      return;
+    }
+    if (exp.id === "chores") {
+      // Record the selection like every other battle, then close the wizard
+      // BEFORE opening ChoreRelaySetup — two <Modal>s open at once (this wizard +
+      // the setup sheet) made the card feel dead (RN can't reliably layer nested
+      // Modals). Trivia/Verse render their next step inline in this same modal.
+      setWizExperience(exp);
+      setWizName(exp.name);
+      setShowWizard(false);
+      setTimeout(() => setShowChoreRelaySetup(true), 350);
+      return;
+    }
+    if (exp.variants?.length) {
+      setBattlePickerCat(null);   // always start at the category picker
+      setBattlePickerExp(exp);
+      return;
+    }
+    // Custom uses its own simple flow — leave the wizard and open the
+    // CHALLENGE → RULES → CONSEQUENCE → REVIEW screen.
+    if (exp.isCustom) {
+      setShowWizard(false);
+      setTimeout(() => router.push("/custom-challenge" as any), 250);
+      return;
+    }
+    setWizExperience(exp);
+    setWizName(exp.name);
+    setTimeout(() => setWizStep(2), 100);
+  };
+
   const handleVariantSelect = async (parentExp: ChallengeExperience, variant: ChallengeVariant) => {
     try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
     setBattlePickerExp(null);
@@ -1126,12 +1480,13 @@ export default function ChallengesScreen() {
     recordActivity();
     setShowWizard(false);
     // Solo: challenge goes active immediately, show start animation.
-    // Paired: challenge is pending — switch to Pending tab so they can see it was sent.
+    // Paired: challenge is pending — switch to the Active tab, where the
+    // pending "Waiting for [partner]" card now shows at the top.
     if (newId && !isPaired) {
       setTimeout(() => setShowStartAnimation(true), 300);
     }
     if (newId && isPaired) {
-      setTimeout(() => setTab("pending"), 200);
+      setTimeout(() => setTab("active"), 200);
     }
     if (newId && isPaired && partner?.inviteCode) {
       const msgs = [`Think you can beat them? 💪`, `Do you accept the challenge? ⚔️`, `The gauntlet has been thrown! 🔥`];
@@ -1150,6 +1505,8 @@ export default function ChallengesScreen() {
   // defaults so the rest of the app (mystery banner, detail screen) stays
   // consistent, but the devotional/XP payoff — not those — is the real reward.
   const startVerseDuel = async (difficulty: TriviaDifficulty) => {
+    if (verseCreatingRef.current) return;   // prevent duplicate match docs on double-tap
+    verseCreatingRef.current = true;
     const verse = pickRandomVerse(difficulty);
     const title = "Verse Duel";
     const [reward, consequence] = await Promise.all([drawChallengeReward(), drawChallengeConsequence()]);
@@ -1166,11 +1523,18 @@ export default function ChallengesScreen() {
       gameType:        "verse" as const,
       verseId:         verse.id,
       verseDifficulty: difficulty,
+      // Verse Duel state machine: a PAIRED duel ALWAYS starts hidden ("pending" →
+      // awaiting accept → ready room). Only a true solo duel (no partner at all)
+      // reveals immediately. Keyed on `partner` — the exact same signal
+      // addChallenge uses to decide pending vs active — so status and verseStatus
+      // can never disagree (no way for the creator to land on the verse early).
+      verseStatus:     partner ? "pending" : "memorizing",
     });
+    verseCreatingRef.current = false;
     recordActivity();
     setShowWizard(false);
     if (newId && isPaired) {
-      setTimeout(() => setTab("pending"), 200);
+      setTimeout(() => setTab("active"), 200);
       if (partner?.inviteCode) {
         sendConnectionPush(
           partner.inviteCode,
@@ -1212,7 +1576,7 @@ export default function ChallengesScreen() {
     recordActivity();
     setShowWizard(false);
     if (newId && isPaired) {
-      setTimeout(() => setTab("pending"), 200);
+      setTimeout(() => setTab("active"), 200);
       if (partner?.inviteCode) {
         sendConnectionPush(
           partner.inviteCode,
@@ -1323,7 +1687,17 @@ export default function ChallengesScreen() {
 
   const handleLogSave = async () => {
     if (!logChallengeId) return;
-    await addProgress(logChallengeId, logPlayer, logAmount);
+    Keyboard.dismiss();
+    const c = activeChallenges.find(x => x.id === logChallengeId);
+    const isCustomTracked = !!c?.rules;
+    if (isCustomTracked) {
+      // Set the participant's exact total (not add). Guard against empty/invalid.
+      const val = parseFloat(logTotalInput);
+      if (!isFinite(val) || val < 0) return;
+      await setProgress(logChallengeId, logPlayer, val);
+    } else {
+      await addProgress(logChallengeId, logPlayer, logAmount);
+    }
     recordActivity();
     setLogChallengeId(null);
   };
@@ -1339,6 +1713,25 @@ export default function ChallengesScreen() {
     ]);
   };
 
+  // ── Centralized no-interruption rule ─────────────────────────────────────────
+  // A remote challenge update (winner recorded, partner accepted, progress logged,
+  // status change) may sync data/cards/badges/notifications, but must NEVER pull a
+  // participant away from whatever they're doing. Auto-navigation (opening the
+  // wheel / results / acceptance screen from a background Firestore change) is
+  // allowed ONLY when the user is ALREADY actively viewing THAT EXACT challenge.
+  // The user can only have one challenge screen/modal open at a time, so we derive
+  // the single challenge id currently on screen (or null). This one value drives
+  // every auto-open gate below, for every challenge type — no per-type logic.
+  const viewingChallengeId: string | null =
+      (showVerseGame   && verseChallengeId)      ? verseChallengeId
+    : (showTriviaGame  && triviaChallengeId)     ? triviaChallengeId
+    : (showChoreGame   && choreChallengeId)      ? choreChallengeId
+    : (showCelebration && celebrationChallengeId) ? celebrationChallengeId
+    : (showConfirmation && confirmChallengeId)   ? confirmChallengeId
+    : logChallengeId
+      ? logChallengeId
+      : null;
+
   // ── Compete celebration detection (local transition — the instant path) ────────
   // Opens the wheel on the device that WATCHED a challenge move active→completed.
   // Fast/immediate, but device-local — the shared-state effect below is what
@@ -1348,9 +1741,23 @@ export default function ChallengesScreen() {
     if (prevActiveIdsRef.current !== null) {
       for (const completed of completedChallenges) {
         if (prevActiveIdsRef.current.has(completed.id) && completed.mode !== "grow_together") {
+          // With the resolution-pending lifecycle, a WINNER challenge no longer
+          // hits completedChallenges at game-end (it stays in Active until the
+          // wheel resolves) — so the only challenges reaching here are ties/no-
+          // winner (open the celebration, as before) or wheels that JUST finished
+          // resolving (must NOT reopen). Skip anything already handled this
+          // session or already fully resolved.
+          if (wheelHandledRef.current.has(completed.id)) continue;
+          if (wheelRoleState(completed, myCode).wheelComplete) continue;
+          // NO-INTERRUPTION RULE (all challenge types): a completion must NEVER
+          // hijack a participant who isn't actively inside THIS exact challenge
+          // (e.g. they walked away to Home, or the partner finished it remotely).
+          // They get an updated card ("See Result") + a notification instead. Skip
+          // WITHOUT claiming it in wheelHandledRef so the shared-state effect can
+          // open it later, the moment they open this challenge.
+          if (viewingChallengeId !== completed.id) continue;
           wheelHandledRef.current.add(completed.id); // claim synchronously so the shared-state effect doesn't double-open
           // Close any open modals so their native layers don't block the celebration overlay
-          setShowDetail(false);
           setLogChallengeId(null);
           setCelebrationChallengeId(completed.id);
           // Small delay lets any dismissing modal native layers clear before we push a new one
@@ -1360,7 +1767,7 @@ export default function ChallengesScreen() {
       }
     }
     prevActiveIdsRef.current = currentIds;
-  }, [activeChallenges, completedChallenges]);
+  }, [activeChallenges, completedChallenges, viewingChallengeId]);
 
   // ── Shared-state wheel auto-open (ROOT-CAUSE FIX for the loser) ─────────────────
   // Reacts to the SHARED Firestore state, not a local transition: any completed
@@ -1376,18 +1783,24 @@ export default function ChallengesScreen() {
     // Pick the MOST-RECENTLY-completed pending wheel not yet handled this session,
     // so a freshly finished challenge wins over any older unresolved backlog.
     let target: Challenge | null = null;
-    for (const c of completedChallenges) {
+    // A wheel-pending challenge now lives in ACTIVE (resolution-pending lifecycle),
+    // so scan both lists — this is where a completed-but-unresolved wheel is found.
+    for (const c of [...activeChallenges, ...completedChallenges]) {
       if (wheelHandledRef.current.has(c.id)) continue;
+      // NO-INTERRUPTION RULE (all types): only auto-open the results/stakes flow
+      // for someone actively viewing THIS exact challenge — never interrupt a
+      // partner who's elsewhere in the app or who just relaunched. Opening the
+      // challenge (tap "See Result") flips viewingChallengeId and re-runs this.
+      if (viewingChallengeId !== c.id) continue;
       if (!wheelRoleState(c, myCode).wheelPending) continue;
       if (!target || (c.completedAt ?? "") > (target.completedAt ?? "")) target = c;
     }
     if (!target) return;
     wheelHandledRef.current.add(target.id);
-    setShowDetail(false);
     setLogChallengeId(null);
     setCelebrationChallengeId(target.id);
     setShowCelebration(true);
-  }, [completedChallenges, showCelebration, myCode]);
+  }, [activeChallenges, completedChallenges, showCelebration, myCode, viewingChallengeId]);
 
   // Delay unmounting CelebrationFlow until the native Modal slide-out animation
   // has fully completed. Clearing celebrationChallengeId synchronously after
@@ -1407,11 +1820,26 @@ export default function ChallengesScreen() {
     const currentPendingIds = new Set(pendingChallenges.map(c => c.id));
     if (prevPendingIdsRef.current !== null) {
       for (const active of activeChallenges) {
-        // Verse Duel handles its own waiting + countdown inside its own screen,
-        // so it must NOT also trigger the shared confirmation-countdown modal
-        // (that would stack a second countdown over the Verse Duel screen).
-        if (active.gameType === "verse") continue;
+        // Verse Duel AND Bible Trivia are ASYNCHRONOUS — each partner plays
+        // their own side whenever they want. The partner accepting must NOT
+        // trigger the shared "Challenge Accepted!" countdown: for trivia that
+        // countdown's onDismiss relaunches the game with autoStart, which
+        // interrupted and RESTARTED the creator mid-game (wiping their run).
+        // Both launch their own screens independently instead.
+        if (active.gameType === "verse" || active.gameType === "trivia") continue;
+        // Fitness Challenges have their own streamlined accept flow (brief inline
+        // "Challenge Accepted!" on the invitation screen, then straight to the
+        // tracking screen) — never the VS animation / Challenge Accepted screen /
+        // countdown. Skip for BOTH parties.
+        if (active.fitnessVariantId) continue;
         if (prevPendingIdsRef.current.has(active.id)) {
+          // NO-INTERRUPTION RULE: the pending→active transition is caused by the
+          // PARTNER accepting. The acceptor (non-creator) is in the accept flow and
+          // should see the "Challenge Accepted!" screen; the CREATOR is elsewhere —
+          // don't yank them into it unless they're already viewing this challenge.
+          // The creator's card simply flips to active + they get notified.
+          const iAmCreator = active.createdBy === user?.inviteCode;
+          if (iAmCreator && viewingChallengeId !== active.id) continue;
           setConfirmChallengeId(active.id);
           setShowConfirmation(true);
           break;
@@ -1419,7 +1847,7 @@ export default function ChallengesScreen() {
       }
     }
     prevPendingIdsRef.current = currentPendingIds;
-  }, [pendingChallenges, activeChallenges]);
+  }, [pendingChallenges, activeChallenges, viewingChallengeId]);
 
   // Backward compat: challenges that are still in "accepted_confirmation" from
   // before the flow change still need the confirmation screen on app recovery.
@@ -1471,8 +1899,9 @@ export default function ChallengesScreen() {
       verification: "self_confirmed",
     });
     recordActivity();
-    // When paired, rematch goes pending (needs partner acceptance again)
-    setTab(isPaired ? "pending" : "active");
+    // When paired, rematch goes pending (needs partner acceptance again) — it
+    // surfaces as a pending card at the top of the Active tab either way.
+    setTab("active");
   };
 
   // ── Centralized modal cleanup ─────────────────────────────────────────────────
@@ -1485,7 +1914,6 @@ export default function ChallengesScreen() {
     setConfirmChallengeId(null);
     setShowInvitation(false);
     setInvitationChallengeId(null);
-    setShowDetail(false);
     setLogChallengeId(null);
     setMenuChallengeId(null);
     setTab("active");
@@ -1512,7 +1940,6 @@ export default function ChallengesScreen() {
       return;
     }
     wheelHandledRef.current.add(id);
-    setShowDetail(false);
     setLogChallengeId(null);
     setCelebrationChallengeId(id);
     setShowCelebration(true);
@@ -1520,16 +1947,50 @@ export default function ChallengesScreen() {
 
   const handleAcceptInvitation = async (challengeId: string) => {
     const c = pendingChallenges.find(x => x.id === challengeId);
-    await acceptChallenge(challengeId);
-    setShowInvitation(false);
 
-    // Verse Duel runs its own synchronized countdown INSIDE its screen (not the
-    // shared confirmation modal), so drop the acceptor straight into it — the
-    // shared challengeStartsAt keeps their countdown in lockstep with the creator.
+    // ── Fitness Challenge: instant accept ──────────────────────────────────────
+    // The Challenges tab handles acceptance directly from the pending card — NO
+    // "Challenge Incoming!" screen, NO VS animation, NO "Challenge Accepted!"
+    // screen/countdown. Accept in Firestore, then go STRAIGHT to the active
+    // Fitness Challenge screen. Both devices update via the shared challenge
+    // listener. (The pending→active confirmation effect also skips fitnessVariantId.)
+    if (c?.fitnessVariantId) {
+      await acceptChallenge(challengeId);
+      try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+      if (c.createdBy !== user?.inviteCode) {
+        sendConnectionPush(
+          c.createdBy,
+          `✅ ${myName} accepted your challenge!`,
+          `"${c.title}" is officially on! 🔥`,
+          { type: "challenge_accepted", challengeId },
+        ).catch(() => {});
+      }
+      setTab("active");
+      router.push({ pathname: "/fitness-challenge", params: { challengeId } } as any);
+      return;
+    }
+
+    // Verse Duel joins the ONE shared match via a transaction (no reset/recreate,
+    // no immediate countdown) and lands both partners in the ready room. Every
+    // other challenge type keeps the generic accept path.
     if (c?.gameType === "verse") {
+      await acceptVerseDuel(challengeId);
+      setShowInvitation(false);
       setVerseAutoStart(false);
       setVerseChallengeId(challengeId);
       setTimeout(() => setShowVerseGame(true), 300);
+    } else {
+      await acceptChallenge(challengeId);
+      setShowInvitation(false);
+    }
+
+    // Bible Trivia is async — drop the acceptor straight into THEIR OWN side
+    // (intro → their own Question 1). The creator's separate progress/session
+    // is never touched, and no shared countdown fires.
+    if (c?.gameType === "trivia") {
+      setTriviaAutoStart(false);
+      setTriviaChallengeId(challengeId);
+      setTimeout(() => setShowTriviaGame(true), 300);
     }
 
     // Always switch to Active immediately — never leave user on an empty Pending screen
@@ -1557,14 +2018,46 @@ export default function ChallengesScreen() {
   const handleDeclineInvitation = async (challengeId: string) => {
     await declineChallenge(challengeId);
     setShowInvitation(false);
-    // Stay on Pending only if another challenge is still waiting
-    const remaining = pendingChallenges.filter(c => c.id !== challengeId);
-    if (remaining.length === 0) {
-      setTab(activeChallenges.length > 0 ? "active" : "history");
-    }
+    // Pending invitations live at the top of the Active tab now — stay there.
+    // The declined challenge drops out of the pending list via Firestore sync.
+    setTab("active");
   };
 
   const logChallenge = activeChallenges.find(c => c.id === logChallengeId);
+  // Custom challenges (created via the simple Custom flow — marked by free-text
+  // `rules`) track an arbitrary number the user sets exactly, instead of +N
+  // increments toward a numeric goal.
+  const logIsCustom       = !!logChallenge?.rules;
+  const logPreviousTotal  = logChallenge ? (logPlayer === "p1" ? logChallenge.p1Progress : logChallenge.p2Progress) : 0;
+  const logTotalNum       = parseFloat(logTotalInput);
+  const logTotalValid     = logTotalInput.trim() !== "" && isFinite(logTotalNum) && logTotalNum >= 0;
+
+  // Manual completion (Custom challenges only).
+  const menuChallenge  = activeChallenges.find(c => c.id === menuChallengeId);
+  const menuIsCustom   = !!menuChallenge?.rules;
+  const endChallengeObj = activeChallenges.find(c => c.id === endChallengeId);
+  // Winner from current totals (equal → tie), per the custom-challenge spec.
+  const totalsWinner = (c: Challenge | undefined): "p1" | "p2" | "tie" =>
+    !c ? "tie" : c.p1Progress > c.p2Progress ? "p1" : c.p2Progress > c.p1Progress ? "p2" : "tie";
+  const handleEndCustomChallenge = async () => {
+    if (!endChallengeId || !endChallengeObj) return;
+    await completeChallenge(endChallengeId, totalsWinner(endChallengeObj));
+    recordActivity();
+    setEndChallengeId(null);
+  };
+
+  // Custom challenges with an end date auto-complete at their deadline (totals
+  // decide the winner). Check when the active list changes AND on a light
+  // interval so a deadline passing while the screen is open still fires. The ref
+  // keeps the check bound to the freshest challenge data. Runs per-device but is
+  // deterministic (same totals → same winner), so both partners converge.
+  const expireCheckRef = useRef(completeExpiredCustomChallenges);
+  expireCheckRef.current = completeExpiredCustomChallenges;
+  useEffect(() => { expireCheckRef.current().catch(() => {}); }, [activeChallenges]);
+  useEffect(() => {
+    const t = setInterval(() => { expireCheckRef.current().catch(() => {}); }, 30000);
+    return () => clearInterval(t);
+  }, []);
 
   // ── Wizard computed values ────────────────────────────────────────────────────
   const totalWizSteps = 4;
@@ -1594,6 +2087,7 @@ export default function ChallengesScreen() {
         style={{ flex: 1, backgroundColor: colors.background }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: insets.bottom + NAV_CLEARANCE }}
+        onScrollBeginDrag={() => openSwipeRef.current?.close()}
       >
         <View style={[S.header, { paddingTop: insets.top + 16 }]}>
           <View style={{ flex: 1 }}>
@@ -1604,17 +2098,26 @@ export default function ChallengesScreen() {
                 : isPaired ? "Challenge your partner!" : "Set a goal and crush it"}
             </Text>
           </View>
-          <Pressable style={[S.addBtn, { backgroundColor: colors.primary + "18", borderColor: colors.primary + "40" }]} onPress={openWizard}>
+          {/* Top-right "+" — the primary "New Challenge" button. Opens the
+              existing Create Challenge flow (openWizard = all challenge types).
+              Configuring rewards/consequences lives on the bottom "Reward &
+              Consequence Wheel" button instead. */}
+          <Pressable
+            style={[S.addBtn, { backgroundColor: colors.primary + "18", borderColor: colors.primary + "40" }]}
+            onPress={openWizard}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="New challenge"
+          >
             <Ionicons name="add" size={22} color={colors.primary} />
           </Pressable>
         </View>
 
         <View style={[S.tabRow, { borderBottomColor: colors.border + "50" }]}>
           {([
-            { key: "pending", label: "Pending", count: isPaired ? pendingChallenges.length : 0 },
             { key: "active",  label: "Active",  count: activeChallenges.length },
             { key: "history", label: "History", count: 0 },
-          ] as { key: "pending" | "active" | "history"; label: string; count: number }[]).map(t => (
+          ] as { key: "active" | "history"; label: string; count: number }[]).map(t => (
             <Pressable key={t.key} onPress={() => setTab(t.key)} style={S.tabBtn}>
               <Text style={[S.tabBtnText, { color: tab === t.key ? colors.primary : colors.mutedForeground }]}>
                 {t.label}{t.count > 0 ? ` (${t.count})` : ""}
@@ -1626,104 +2129,92 @@ export default function ChallengesScreen() {
 
         <View style={S.content}>
 
-          {/* ── Pending Tab ──────────────────────────────────────────────────── */}
-          {tab === "pending" && (
+          {tab === "active" && (
             <View style={{ gap: 14 }}>
-              {!isPaired ? (
-                <View style={{ alignItems: "center", paddingVertical: 48, gap: 10 }}>
-                  <Text style={{ fontSize: 44 }}>⚔️</Text>
-                  <Text style={{ fontSize: 16, fontWeight: "700", color: colors.mutedForeground, textAlign: "center" }}>
-                    Pair with a partner to send challenges
-                  </Text>
-                </View>
-              ) : pendingChallenges.length === 0 ? (
-                <View style={{ alignItems: "center", paddingVertical: 48, gap: 10 }}>
-                  <Text style={{ fontSize: 44 }}>✅</Text>
-                  <Text style={{ fontSize: 16, fontWeight: "700", color: colors.mutedForeground, textAlign: "center" }}>
-                    No pending challenges
-                  </Text>
-                  <Text style={{ fontSize: 13, color: colors.mutedForeground, textAlign: "center", lineHeight: 19 }}>
-                    When you or {partnerName} sends a challenge,{"\n"}it will appear here waiting for acceptance.
-                  </Text>
-                </View>
-              ) : (
-                pendingChallenges.map(c => {
-                  const iSent     = c.createdBy === user?.inviteCode;
-                  const isGTCard  = c.mode === "grow_together";
-                  // Show expiration as 7 days from creation
-                  const expiresMs = new Date(c.createdAt).getTime() + 7 * 86400000;
-                  const expiresIn = Math.max(0, Math.ceil((expiresMs - Date.now()) / 86400000));
-                  const expiryText = expiresIn === 0 ? "Expires today" : `Expires in ${expiresIn} day${expiresIn !== 1 ? "s" : ""}`;
+              {/* ── Pending invitations — shown at the top of the Active tab ───── */}
+              {isPaired && pendingChallenges.length > 0 && (
+                <View style={{ gap: 12 }}>
+                  {pendingChallenges.map(c => {
+                    const iSent      = c.createdBy === user?.inviteCode;
+                    const isGTCard   = c.mode === "grow_together";
+                    // Show expiration as 7 days from creation
+                    const expiresMs  = new Date(c.createdAt).getTime() + 7 * 86400000;
+                    const expiresIn  = Math.max(0, Math.ceil((expiresMs - Date.now()) / 86400000));
+                    const expiryText = expiresIn === 0 ? "Expires today" : `Expires in ${expiresIn} day${expiresIn !== 1 ? "s" : ""}`;
 
-                  if (iSent) {
-                    // ── Sent: waiting for partner ──────────────────────────────
-                    return (
-                      <View key={c.id} style={[S.pendingCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
-                        <LinearGradient colors={colors.cardGradient} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                          <Text style={{ fontSize: 13 }}>⏳</Text>
+                    if (iSent) {
+                      // ── Sent: waiting for partner ──────────────────────────────
+                      return (
+                        <View key={c.id} style={[S.pendingCard, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
+                          <LinearGradient colors={colors.cardGradient} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
                           <Text style={{ fontSize: 12, fontWeight: "800", color: colors.mutedForeground, textTransform: "uppercase", letterSpacing: 0.6 }}>
                             Waiting for {partnerName}
                           </Text>
+                          <Text style={{ fontSize: 18, fontWeight: "800", color: colors.foreground, letterSpacing: -0.3 }} numberOfLines={2}>
+                            {c.title}
+                          </Text>
+                          <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                            {isGTCard ? "Journey invitation sent" : `First to ${c.total} wins · ${expiryText}`}
+                          </Text>
+                          <Pressable
+                            style={{ alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 9, borderRadius: 12, borderWidth: 1, borderColor: "#EF444430", backgroundColor: "#EF44440A" }}
+                            onPress={() => cancelChallenge(c.id)}
+                          >
+                            <Text style={{ fontSize: 13, fontWeight: "700", color: "#EF4444" }}>Cancel Challenge</Text>
+                          </Pressable>
                         </View>
-                        <Text style={{ fontSize: 18, fontWeight: "800", color: colors.foreground, letterSpacing: -0.3 }} numberOfLines={2}>
+                      );
+                    }
+
+                    // ── Received: accept or decline ────────────────────────────
+                    const fromName = isGTCard
+                      ? `${partnerName} invited you on a journey`
+                      : `${partnerName} challenged you`;
+                    return (
+                      <View key={c.id} style={[S.pendingCard, { backgroundColor: colors.card, borderColor: "#F0427A40" }]}>
+                        <LinearGradient colors={colors.cardGradient} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
+                        <Text style={{ fontSize: 13, fontWeight: "800", color: colors.primary }}>{fromName}</Text>
+                        <Text style={{ fontSize: 20, fontWeight: "900", color: colors.foreground, letterSpacing: -0.4 }} numberOfLines={2}>
                           {c.title}
                         </Text>
                         <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                          {isGTCard ? "Journey invitation sent" : `First to ${c.total} wins · ${expiryText}`}
+                          {isGTCard ? `Goal: ${c.total} together` : `Goal: first to ${c.total} wins`}
                         </Text>
-                        <Pressable
-                          style={{ alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 9, borderRadius: 12, borderWidth: 1, borderColor: "#EF444430", backgroundColor: "#EF44440A" }}
-                          onPress={() => cancelChallenge(c.id)}
-                        >
-                          <Text style={{ fontSize: 13, fontWeight: "700", color: "#EF4444" }}>Cancel Challenge</Text>
-                        </Pressable>
+                        <Text style={{ fontSize: 11, color: colors.mutedForeground }}>{expiryText}</Text>
+                        <View style={{ flexDirection: "row", gap: 10 }}>
+                          <Pressable
+                            style={{ flex: 1, borderRadius: 14, overflow: "hidden" }}
+                            onPress={() => {
+                              // Verse Duel: accept in ONE tap — run the transaction and
+                              // open the match directly (no second "Challenge Incoming!"
+                              // screen). The shared verseStatus then renders the Ready
+                              // Room. Other types keep the invitation confirmation modal.
+                              // Verse Duel AND Fitness Challenges accept in ONE tap
+                              // straight from the card — no "Challenge Incoming!"
+                              // modal. Every other type still opens it.
+                              if (c.gameType === "verse" || c.fitnessVariantId) handleAcceptInvitation(c.id);
+                              else { setInvitationChallengeId(c.id); setShowInvitation(true); }
+                            }}
+                          >
+                            <LinearGradient colors={["#F0427A", "#8B5CF6"]} style={{ paddingVertical: 14, alignItems: "center" }} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+                              <Text style={{ fontSize: 15, fontWeight: "800", color: "#fff" }}>Accept</Text>
+                            </LinearGradient>
+                          </Pressable>
+                          <Pressable
+                            style={{ paddingHorizontal: 18, paddingVertical: 14, borderRadius: 14, borderWidth: 1, borderColor: colors.border + "60", backgroundColor: colors.background, alignItems: "center", justifyContent: "center" }}
+                            onPress={() => handleDeclineInvitation(c.id)}
+                          >
+                            <Text style={{ fontSize: 14, fontWeight: "700", color: colors.mutedForeground }}>Decline</Text>
+                          </Pressable>
+                        </View>
                       </View>
                     );
-                  }
-
-                  // ── Received: accept or decline ────────────────────────────
-                  const fromName = isGTCard
-                    ? `${partnerName} invited you on a journey!`
-                    : `🔥 ${partnerName} challenged you!`;
-                  return (
-                    <View key={c.id} style={[S.pendingCard, { backgroundColor: colors.card, borderColor: "#F0427A40" }]}>
-                      <LinearGradient colors={colors.cardGradient} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
-                      <Text style={{ fontSize: 13, fontWeight: "800", color: colors.primary }}>{fromName}</Text>
-                      <Text style={{ fontSize: 20, fontWeight: "900", color: colors.foreground, letterSpacing: -0.4 }} numberOfLines={2}>
-                        {c.title}
-                      </Text>
-                      <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                        {isGTCard ? `Goal: ${c.total} together` : `Goal: first to ${c.total} wins`}
-                      </Text>
-                      <Text style={{ fontSize: 11, color: colors.mutedForeground }}>{expiryText}</Text>
-                      <View style={{ flexDirection: "row", gap: 10 }}>
-                        <Pressable
-                          style={{ flex: 1, borderRadius: 14, overflow: "hidden" }}
-                          onPress={() => { setInvitationChallengeId(c.id); setShowInvitation(true); }}
-                        >
-                          <LinearGradient colors={["#F0427A", "#8B5CF6"]} style={{ paddingVertical: 14, alignItems: "center" }} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-                            <Text style={{ fontSize: 15, fontWeight: "800", color: "#fff" }}>{isGTCard ? "❤️  Accept" : "⚔️  Accept Challenge"}</Text>
-                          </LinearGradient>
-                        </Pressable>
-                        <Pressable
-                          style={{ paddingHorizontal: 18, paddingVertical: 14, borderRadius: 14, borderWidth: 1, borderColor: colors.border + "60", backgroundColor: colors.background, alignItems: "center", justifyContent: "center" }}
-                          onPress={() => handleDeclineInvitation(c.id)}
-                        >
-                          <Text style={{ fontSize: 14, fontWeight: "700", color: colors.mutedForeground }}>Decline</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  );
-                })
+                  })}
+                </View>
               )}
-            </View>
-          )}
 
-          {tab === "active" && (
-            <View style={{ gap: 14 }}>
-              {/* ── Hero: no active challenges ────────────────────────────────── */}
-              {activeChallenges.length === 0 && (
+              {/* ── Hero: nothing pending or active ───────────────────────────── */}
+              {activeChallenges.length === 0 && pendingChallenges.length === 0 && (
                 <View style={[S.heroCard, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
                   <Ionicons name="flag-outline" size={44} color={colors.mutedForeground} />
                   <View style={{ gap: 6, alignItems: "center" }}>
@@ -1748,106 +2239,65 @@ export default function ChallengesScreen() {
                 </View>
               )}
 
-              {/* ── Active challenges ─────────────────────────────────────────── */}
+              {/* ── Active challenges — compact multiplayer-inbox rows ─────────── */}
               {activeChallenges.length > 0 && (
-                <View style={{ gap: 12 }}>
+                <View style={{ gap: 8 }}>
                   {activeChallenges.map(c => {
-                    const iAmP1    = c.createdBy === user?.inviteCode;
-                    const isNew    = c.id === highlightedId;
+                    const isNew     = c.id === highlightedId;
                     const glowColor = colors.primary;
-                    const cardContent = (
-                      <ArenaCard c={c} myName={myName} partnerName={partnerName}
-                        myPhoto={user?.profilePicture} partnerPhoto={partner?.profilePicture}
-                        isP1={iAmP1} myCode={myCode} colors={colors} S={S}
-                        onLog={() => {
+                    const iAmP1 = c.createdBy === user?.inviteCode;
+                    // Tap → go STRAIGHT to this challenge's next meaningful action
+                    // (no generic detail screen in between). Long-press → the ⋯
+                    // menu (edit / end / delete) for secondary info/actions.
+                    const rowContent = (
+                      <ChallengeRow
+                        c={c} myCode={myCode} myName={myName} partnerName={partnerName}
+                        partnerPhoto={partner?.profilePicture} colors={colors}
+                        onPress={() => {
+                          // Winner decided, wheel unresolved → the shared results/
+                          // reward-consequence wheel (resumes; never rerolls).
+                          if (wheelRoleState(c, myCode).wheelPending) { openWheelManually(c.id); return; }
+                          // Dedicated experiences open at their correct live stage.
                           if (c.gameType === "trivia") { setTriviaAutoStart(false); setTriviaChallengeId(c.id); setShowTriviaGame(true); }
                           else if (c.gameType === "verse") { setVerseAutoStart(false); setVerseChallengeId(c.id); setShowVerseGame(true); }
                           else if (c.gameType === "chore") { setChoreAutoStart(false); setChoreChallengeId(c.id); setShowChoreGame(true); }
+                          // Workout-count Fitness Challenge → its dedicated tracking screen.
+                          else if (c.fitnessVariantId) { router.push({ pathname: "/fitness-challenge", params: { challengeId: c.id } } as any); }
+                          // Manual-progress → compact Log sheet (enter a number).
                           else { setLogPlayer(iAmP1 ? "p1" : "p2"); setLogAmount(1); setLogChallengeId(c.id); }
                         }}
-                        onMenu={() => setMenuChallengeId(c.id)}
-                        onDeclareWinner={() => handleDeclareWinner(c)}
-                        onPress={() => { setDetailChallenge(c); setShowDetail(true); }}
+                        onLongPress={() => setMenuChallengeId(c.id)}
+                        onDelete={() => setDeleteChallengeId(c.id)}
+                        onSwipeOpen={handleRowSwipeOpen}
+                        onSwipeClose={handleRowSwipeClose}
                       />
                     );
                     return isNew ? (
                       <Animated.View key={c.id} style={{
-                        borderRadius: 20,
+                        borderRadius: 18,
                         shadowColor: glowColor,
                         shadowOpacity: highlightAnim as any,
-                        shadowRadius: highlightAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 24] }) as any,
+                        shadowRadius: highlightAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 20] }) as any,
                         shadowOffset: { width: 0, height: 0 },
                         elevation: 10,
                       }}>
-                        {cardContent}
+                        {rowContent}
                       </Animated.View>
                     ) : (
-                      <View key={c.id}>{cardContent}</View>
+                      <View key={c.id}>{rowContent}</View>
                     );
                   })}
-                  <Pressable style={[S.newChallengeRow, { backgroundColor: colors.card, borderColor: colors.border + "50" }]} onPress={openWizard}>
-                    <Text style={{ fontSize: 16 }}>{isPaired ? "⚔️" : "🎯"}</Text>
-                    <Text style={[S.newChallengeText, { color: colors.primary }]}>{isPaired ? `Challenge ${partnerName} Again` : "New Challenge"}</Text>
+                  {/* Repurposed from the old "Challenge [Partner] Again" button:
+                      creating challenges now lives on the top-right "+". This
+                      opens the existing Reward & Consequence Wheel config
+                      (Challenge Settings) — no duplicate wheel system. */}
+                  <Pressable style={[S.newChallengeRow, { backgroundColor: colors.card, borderColor: colors.border + "50" }]} onPress={() => router.push("/challenge-settings" as any)}>
+                    <Ionicons name="disc-outline" size={18} color={colors.primary} />
+                    <Text style={[S.newChallengeText, { color: colors.primary }]}>Reward &amp; Consequence Wheel</Text>
                   </Pressable>
                 </View>
               )}
-
-
-              {/* ── Recent Results ───────────────────────────────────────────── */}
-              {completedChallenges.length > 0 && (
-                <View style={{ gap: 10 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 2 }}>
-                    <Text style={{ fontSize: 11, fontWeight: "800", color: colors.mutedForeground, textTransform: "uppercase", letterSpacing: 0.8 }}>
-                      Recent Results
-                    </Text>
-                    <Pressable onPress={() => setTab("history")} hitSlop={10}>
-                      <Text style={{ fontSize: 13, fontWeight: "700", color: colors.primary }}>View History →</Text>
-                    </Pressable>
-                  </View>
-                  {completedChallenges.slice(0, 3).map(c => {
-                    const iAmCreatorRC = c.createdBy === user?.inviteCode;
-                    const rcWinner = !c.winner ? null
-                      : c.winner === "tie" ? "Both"
-                      : c.winnerId ? (c.winnerId === user?.inviteCode ? myName : partnerName)
-                      : c.winner === "p1" ? (iAmCreatorRC ? myName : partnerName)
-                      :                     (iAmCreatorRC ? partnerName : myName);
-                    const rcTie = c.winner === "tie";
-                    // Failsafe: while the shared wheel for this challenge hasn't been
-                    // finalized, offer a reliable manual way into it (primarily for the
-                    // loser, if their auto-open was missed; also lets the winner reopen).
-                    const wheel = wheelRoleState(c, myCode);
-                    return (
-                      <View key={c.id} style={{ gap: 8 }}>
-                        <View style={[S.recentResultRow, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
-                          <Text style={{ fontSize: 24, minWidth: 34, textAlign: "center" }}>{rcTie ? "❤️" : "🥇"}</Text>
-                          <View style={{ flex: 1 }}>
-                            <Text style={{ fontSize: 14, fontWeight: "700", color: colors.foreground }} numberOfLines={1}>{c.title}</Text>
-                            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                              {rcWinner ? `${rcWinner} ${rcTie ? "tied" : "won"}` : "Completed"}
-                            </Text>
-                          </View>
-                          {!rcTie && rcWinner && (
-                            <View style={[S.recentWinnerBadge, { backgroundColor: "#F59E0B14", borderColor: "#F59E0B30" }]}>
-                              <Text style={{ fontSize: 11, fontWeight: "800", color: "#F59E0B" }}>{rcWinner}</Text>
-                            </View>
-                          )}
-                        </View>
-                        {wheel.wheelPending && (wheel.isLoser || wheel.isWinner) && (
-                          <Pressable
-                            onPress={() => openWheelManually(c.id)}
-                            style={({ pressed }) => [S.viewWheelBtn, { borderColor: colors.primary, opacity: pressed ? 0.7 : 1 }]}
-                            accessibilityRole="button"
-                            accessibilityLabel={`View Wheel for ${c.title}`}
-                          >
-                            <Ionicons name="disc-outline" size={15} color={colors.primary} />
-                            <Text style={{ fontSize: 13, fontWeight: "800", color: colors.primary }}>View Wheel</Text>
-                          </Pressable>
-                        )}
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
+              {/* Recent Results removed — completed challenges live in the History tab. */}
             </View>
           )}
 
@@ -1943,6 +2393,9 @@ export default function ChallengesScreen() {
                       userId={user?.inviteCode ?? ""}
                       colors={colors}
                       onRematch={() => handleRematch(c)}
+                      onSeeResults={c.gameType === "verse"
+                        ? () => { setVerseAutoStart(false); setVerseChallengeId(c.id); setShowVerseGame(true); }
+                        : undefined}
                     />
                   ))}
                 </View>
@@ -2000,19 +2453,44 @@ export default function ChallengesScreen() {
                       <Text style={[S.wizStepTitle, { color: colors.foreground }]}>{battlePickerCat.detailTitle}</Text>
                       <Text style={[S.wizStepSub, { color: colors.mutedForeground }]}>{battlePickerCat.title}</Text>
                       <View style={{ gap: 10 }}>
-                        {battlePickerCat.challenges.map(ch => (
+                        {battlePickerCat.challenges.map(ch => {
+                          const def = ch as FitnessChallengeDef;
+                          return (
                           <Pressable
                             key={ch.id}
-                            onPress={() => handleVariantSelect(battlePickerExp, ch as ChallengeVariant)}
-                            style={[S.variantRow, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}
+                            onPress={() => {
+                              // Not-yet-available goals (e.g. Total Workout Time) — shown but inert.
+                              if (def.comingSoon) { Alert.alert("Coming soon", `${def.name} challenges are coming soon.`); return; }
+                              // Step Showdown is its own feature — open the existing
+                              // /step-showdown setup instead of the generic goal flow,
+                              // remembering this category so its back button returns here.
+                              if (def.stepShowdown) { openStepShowdownFromFitness(battlePickerCat.id); return; }
+                              // Goal-based challenges → dedicated setup screen (no rep
+                              // baseline modal). Checked AFTER stepShowdown (also entry "goal").
+                              if (def.entry === "goal") { openFitnessChallengeSetup(def, battlePickerExp); return; }
+                              handleVariantSelect(battlePickerExp, ch as ChallengeVariant);
+                            }}
+                            style={[S.variantRow, { backgroundColor: colors.card, borderColor: colors.border + "40", alignItems: def.description ? "flex-start" : "center", opacity: def.comingSoon ? 0.6 : 1 }]}
                           >
                             <View style={[S.variantIconTile, { backgroundColor: battlePickerExp.gradient[0] + "16" }]}>
                               <Ionicons name={ch.icon} size={18} color={battlePickerExp.gradient[0]} />
                             </View>
-                            <Text style={[S.variantName, { color: colors.foreground }]}>{ch.name}</Text>
-                            <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+                            <View style={{ flex: 1 }}>
+                              <Text style={[S.variantName, { color: colors.foreground }]}>{ch.name}</Text>
+                              {def.description ? (
+                                <Text style={[S.battleCatDesc, { color: colors.mutedForeground }]}>{def.description}</Text>
+                              ) : null}
+                            </View>
+                            {def.comingSoon ? (
+                              <View style={{ backgroundColor: colors.mutedForeground + "20", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, marginTop: 2 }}>
+                                <Text style={{ fontSize: 10, fontWeight: "800", color: colors.mutedForeground, letterSpacing: 0.3 }}>SOON</Text>
+                              </View>
+                            ) : (
+                              <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} style={{ marginTop: 2 }} />
+                            )}
                           </Pressable>
-                        ))}
+                          );
+                        })}
                       </View>
                       {!!battlePickerCat.footnote && (
                         <Text style={[S.battleFootnote, { color: colors.mutedForeground }]}>{battlePickerCat.footnote}</Text>
@@ -2029,7 +2507,7 @@ export default function ChallengesScreen() {
                         <Ionicons name="chevron-back" size={16} color={colors.mutedForeground} />
                         <Text style={{ fontSize: 13, fontWeight: "700", color: colors.mutedForeground }}>Back</Text>
                       </Pressable>
-                      <Text style={[S.wizStepTitle, { color: colors.foreground }]}>Choose Your Battle</Text>
+                      <Text style={[S.wizStepTitle, { color: colors.foreground }]}>Choose Your Challenge</Text>
                       <Text style={[S.wizStepSub, { color: colors.mutedForeground }]}>{battlePickerExp.name}</Text>
                       <View style={{ gap: 10 }}>
                         {FITNESS_CATEGORIES.map(cat => (
@@ -2114,63 +2592,59 @@ export default function ChallengesScreen() {
                     <Text style={[S.wizStepTitle, { color: colors.foreground }]}>Pick Your Battle</Text>
                     <Text style={[S.wizStepSub, { color: colors.mutedForeground, marginBottom: 4 }]}>Six experiences. Every one worth playing.</Text>
 
-                    {experienceSections.map((group, i) => (
-                      <View key={group.section}>
-                        <ExperienceSectionHeader label={group.section.toUpperCase()} colors={colors} first={i === 0} />
-                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-                          {group.items.map(exp => (
-                            <ExperienceCard
-                              key={exp.id}
-                              exp={exp}
-                              width={(SW - 32 - 10) / 2 - 16}
-                              colors={colors}
-                              S={S}
-                              onPress={() => {
-                                if (exp.id === "verse") {
-                                  setShowVerseDifficulty(true);
-                                  return;
-                                }
-                                if (exp.id === "trivia") {
-                                  setShowTriviaDifficulty(true);
-                                  return;
-                                }
-                                if (exp.id === "steps") {
-                                  // Step Showdown has its own setup + acceptance
-                                  // flow (Health-connected). Close the wizard,
-                                  // then open the dedicated route.
-                                  setShowWizard(false);
-                                  setTimeout(() => router.push("/step-showdown" as any), 350);
-                                  return;
-                                }
-                                if (exp.id === "chores") {
-                                  // Record the selection like every other battle, then close
-                                  // the wizard BEFORE opening ChoreRelaySetup — two <Modal>s
-                                  // open at once (this wizard + the setup sheet) is what made
-                                  // the card feel dead: React Native can't reliably layer
-                                  // nested Modals, so the setup sheet was opening invisibly
-                                  // behind the still-open wizard. Trivia/Verse never hit this
-                                  // because their next step renders inline inside this same
-                                  // modal instead of as a second one.
-                                  setWizExperience(exp);
-                                  setWizName(exp.name);
-                                  setShowWizard(false);
-                                  setTimeout(() => setShowChoreRelaySetup(true), 350);
-                                  return;
-                                }
-                                if (exp.variants?.length) {
-                                  setBattlePickerCat(null);   // always start at the category picker
-                                  setBattlePickerExp(exp);
-                                  return;
-                                }
-                                setWizExperience(exp);
-                                setWizName(exp.isCustom ? "" : exp.name);
-                                setTimeout(() => setWizStep(2), 100);
-                              }}
-                            />
-                          ))}
-                        </View>
-                      </View>
-                    ))}
+                    {(() => {
+                      // Same card width as before; Faith & Custom keep their own rows,
+                      // while FITNESS and HOME now share ONE 2-column row (labels above
+                      // each column) — removing the extra vertical gap Home used to add.
+                      const byId = (s: ExperienceSection) => experienceSections.find(g => g.section === s);
+                      const faith   = byId("Faith");
+                      const fitness = byId("Fitness");
+                      const home    = byId("Home");
+                      const custom  = byId("Custom");
+                      const cardW = (SW - 32 - 10) / 2 - 16;
+                      const card = (exp: ChallengeExperience) => (
+                        <ExperienceCard key={exp.id} exp={exp} width={cardW} colors={colors} S={S} onPress={() => openExperience(exp)} />
+                      );
+                      return (
+                        <>
+                          {/* FAITH — Bible Trivia | Verse Duel */}
+                          {faith && (
+                            <View>
+                              <ExperienceSectionHeader label={faith.section.toUpperCase()} colors={colors} first />
+                              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                                {faith.items.map(card)}
+                              </View>
+                            </View>
+                          )}
+
+                          {/* FITNESS — its own section (Fitness + Step Challenge), styled
+                              like FAITH above: one heading + a wrapping 2-col card row. */}
+                          {fitness && (
+                            <View>
+                              <ExperienceSectionHeader label={fitness.section.toUpperCase()} colors={colors} first={false} />
+                              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                                {fitness.items.map(card)}
+                              </View>
+                            </View>
+                          )}
+
+                          {/* HOME | CUSTOM — one 2-column row (Chore Blitz | Custom Duel),
+                              a label above each column, matching the FITNESS row width/gap. */}
+                          {(home || custom) && (
+                            <View style={{ marginTop: 28 }}>
+                              <View style={{ flexDirection: "row", gap: 10, marginBottom: 12 }}>
+                                <Text style={[S.colLabel, { width: cardW }]}>{(home ?? custom)!.section.toUpperCase()}</Text>
+                                {home && custom && <Text style={[S.colLabel, { width: cardW }]}>{custom.section.toUpperCase()}</Text>}
+                              </View>
+                              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                                {home?.items.map(card)}
+                                {custom?.items.map(card)}
+                              </View>
+                            </View>
+                          )}
+                        </>
+                      );
+                    })()}
                   </View>
                 )}
               </View>
@@ -2432,6 +2906,10 @@ export default function ChallengesScreen() {
       {/* ── Log Progress ── */}
       <Modal visible={!!logChallengeId} animationType="slide" transparent onRequestClose={() => setLogChallengeId(null)}>
         <Pressable style={S.sheetOverlay} onPress={() => setLogChallengeId(null)}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            style={{ width: "100%" }}
+          >
           <Pressable style={[S.sheet, { backgroundColor: colors.background }]} onPress={e => e.stopPropagation()}>
             <View style={[S.sheetHandle, { backgroundColor: colors.border }]} />
             <Text style={[S.sheetTitle, { color: colors.foreground }]}>Log Progress</Text>
@@ -2453,20 +2931,57 @@ export default function ChallengesScreen() {
                 </Pressable>
               ))}
             </View>
-            <Text style={[S.fieldLabel, { color: colors.mutedForeground, marginTop: 4 }]}>Amount</Text>
-            <View style={S.logAmountRow}>
-              {[1, 3, 5, 10].map(n => (
-                <Pressable key={n} style={[S.logAmountBtn, logAmount === n ? { backgroundColor: colors.primary + "18", borderColor: colors.primary } : { backgroundColor: colors.card, borderColor: colors.border + "60" }]} onPress={() => setLogAmount(n)}>
-                  <Text style={[S.logAmountText, { color: logAmount === n ? colors.primary : colors.mutedForeground }]}>+{n}</Text>
-                </Pressable>
-              ))}
-            </View>
-            <Pressable style={[S.fullBtn, { marginTop: 8 }]} onPress={handleLogSave}>
+
+            {logIsCustom ? (
+              // Custom challenge: enter the participant's EXACT current total.
+              <>
+                <Text style={[S.fieldLabel, { color: colors.mutedForeground, marginTop: 4 }]}>Current total</Text>
+                <TextInput
+                  style={[S.logTotalInput, { backgroundColor: colors.card, borderColor: colors.border + "60", color: colors.foreground }]}
+                  value={logTotalInput}
+                  onChangeText={(t) => {
+                    // Digits + a single decimal point only — no negatives / letters.
+                    let cleaned = t.replace(/[^0-9.]/g, "");
+                    const parts = cleaned.split(".");
+                    if (parts.length > 2) cleaned = parts[0] + "." + parts.slice(1).join("");
+                    setLogTotalInput(cleaned);
+                  }}
+                  placeholder="Enter a number"
+                  placeholderTextColor={colors.mutedForeground}
+                  keyboardType="decimal-pad"
+                  returnKeyType="done"
+                  autoFocus
+                  accessibilityLabel="Current total"
+                />
+                <Text style={[S.logPrevTotal, { color: colors.mutedForeground }]}>
+                  Previous total: {logPreviousTotal}
+                </Text>
+              </>
+            ) : (
+              // Preset challenge: unchanged +N increment buttons.
+              <>
+                <Text style={[S.fieldLabel, { color: colors.mutedForeground, marginTop: 4 }]}>Amount</Text>
+                <View style={S.logAmountRow}>
+                  {[1, 3, 5, 10].map(n => (
+                    <Pressable key={n} style={[S.logAmountBtn, logAmount === n ? { backgroundColor: colors.primary + "18", borderColor: colors.primary } : { backgroundColor: colors.card, borderColor: colors.border + "60" }]} onPress={() => setLogAmount(n)}>
+                      <Text style={[S.logAmountText, { color: logAmount === n ? colors.primary : colors.mutedForeground }]}>+{n}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            )}
+
+            <Pressable
+              style={[S.fullBtn, { marginTop: 12, opacity: (logIsCustom && !logTotalValid) ? 0.4 : 1 }]}
+              disabled={logIsCustom && !logTotalValid}
+              onPress={handleLogSave}
+            >
               <LinearGradient colors={[colors.primary, colors.accent]} style={S.fullBtnGrad}>
                 <Text style={S.fullBtnText}>Save</Text>
               </LinearGradient>
             </Pressable>
           </Pressable>
+          </KeyboardAvoidingView>
         </Pressable>
       </Modal>
 
@@ -2478,6 +2993,16 @@ export default function ChallengesScreen() {
               <Ionicons name="pencil-outline" size={18} color={colors.foreground} />
               <Text style={[S.menuBtnText, { color: colors.foreground }]}>Edit Challenge</Text>
             </Pressable>
+            {/* Custom challenges never auto-complete — they're ended here. */}
+            {menuIsCustom && (
+              <>
+                <View style={{ height: 1, backgroundColor: colors.border + "50" }} />
+                <Pressable style={S.menuBtn} onPress={() => { setEndChallengeId(menuChallengeId); setMenuChallengeId(null); }}>
+                  <Ionicons name="flag-outline" size={18} color={colors.foreground} />
+                  <Text style={[S.menuBtnText, { color: colors.foreground }]}>End Challenge</Text>
+                </Pressable>
+              </>
+            )}
             <View style={{ height: 1, backgroundColor: colors.border + "50" }} />
             <Pressable style={S.menuBtn} onPress={() => { setDeleteChallengeId(menuChallengeId); setMenuChallengeId(null); }}>
               <Ionicons name="trash-outline" size={18} color="#EF4444" />
@@ -2491,59 +3016,84 @@ export default function ChallengesScreen() {
       <Modal visible={!!deleteChallengeId} animationType="fade" transparent onRequestClose={() => setDeleteChallengeId(null)}>
         <View style={[S.sheetOverlay, { justifyContent: "center", paddingHorizontal: 28 }]}>
           <View style={[S.deleteCard, { backgroundColor: colors.card }]}>
-            <Text style={[S.deleteTitle, { color: colors.foreground }]}>Delete challenge?</Text>
-            <Text style={[S.deleteBody, { color: colors.mutedForeground }]}>This will permanently remove the challenge for both partners.</Text>
+            <Text style={[S.deleteTitle, { color: colors.foreground }]}>Delete Challenge?</Text>
+            <Text style={[S.deleteBody, { color: colors.mutedForeground }]}>This will remove the challenge for both you and your partner.</Text>
             <View style={S.deleteBtns}>
               <Pressable style={[S.cancelBtn, { backgroundColor: colors.background, borderColor: colors.border + "60" }]} onPress={() => setDeleteChallengeId(null)}>
                 <Text style={[S.cancelBtnText, { color: colors.foreground }]}>Cancel</Text>
               </Pressable>
-              <Pressable style={S.deleteConfirmBtn} onPress={() => { if (deleteChallengeId) deleteChallenge(deleteChallengeId); setDeleteChallengeId(null); }}>
-                <Text style={S.deleteConfirmBtnText}>Delete</Text>
+              <Pressable
+                style={S.deleteConfirmBtn}
+                onPress={() => {
+                  // Capture + clear synchronously so rapid repeat taps can't fire a
+                  // second delete (the modal closes immediately; deleteDoc is also
+                  // idempotent). Hard delete = the existing shared-challenge pattern;
+                  // both devices' onSnapshot drops it in real time (no History entry).
+                  const id = deleteChallengeId;
+                  setDeleteChallengeId(null);
+                  if (id) deleteChallenge(id);
+                }}
+              >
+                <Text style={S.deleteConfirmBtnText}>Delete Challenge</Text>
               </Pressable>
             </View>
           </View>
         </View>
       </Modal>
 
-      {/* ── Challenge Detail Modal ── */}
-      <ChallengeDetailModal
-        visible={showDetail}
-        challenge={detailChallenge}
-        myName={myName}
-        partnerName={partnerName}
-        colors={colors}
-        onClose={() => setShowDetail(false)}
-        onLog={() => {
-          setShowDetail(false);
-          if (detailChallenge) {
-            if (detailChallenge.gameType === "trivia") {
-              setTriviaAutoStart(false);
-              setTriviaChallengeId(detailChallenge.id);
-              setShowTriviaGame(true);
-            } else if (detailChallenge.gameType === "verse") {
-              setVerseAutoStart(false);
-              setVerseChallengeId(detailChallenge.id);
-              setShowVerseGame(true);
-            } else if (detailChallenge.gameType === "chore") {
-              setChoreAutoStart(false);
-              setChoreChallengeId(detailChallenge.id);
-              setShowChoreGame(true);
-            } else {
-              setLogPlayer(detailChallenge.createdBy === user?.inviteCode ? "p1" : "p2");
-              setLogAmount(1);
-              setLogChallengeId(detailChallenge.id);
-            }
-          }
-        }}
-        onDeclareWinner={() => {
-          setShowDetail(false);
-          if (detailChallenge) handleDeclareWinner(detailChallenge);
-        }}
-        onMenu={() => {
-          setShowDetail(false);
-          if (detailChallenge) setMenuChallengeId(detailChallenge.id);
-        }}
-      />
+      {/* ── End Custom Challenge (manual completion) ── */}
+      <Modal visible={!!endChallengeId} animationType="fade" transparent onRequestClose={() => setEndChallengeId(null)}>
+        <View style={[S.sheetOverlay, { justifyContent: "center", paddingHorizontal: 28 }]}>
+          <View style={[S.deleteCard, { backgroundColor: colors.card }]}>
+            <Text style={[S.deleteTitle, { color: colors.foreground }]}>End this challenge?</Text>
+            {endChallengeObj && (() => {
+              const iAmP1  = endChallengeObj.createdBy === user?.inviteCode;
+              const p1Name = iAmP1 ? myName : partnerName;
+              const p2Name = iAmP1 ? partnerName : myName;
+              const standings: ["p1" | "p2", string, number][] = [
+                ["p1", p1Name, endChallengeObj.p1Progress],
+                ["p2", p2Name, endChallengeObj.p2Progress],
+              ];
+              const w = totalsWinner(endChallengeObj);
+              const resultText = w === "tie" ? "It's a tie" : `${w === "p1" ? p1Name : p2Name} wins`;
+              return (
+                <>
+                  {/* Current standings */}
+                  <View style={{ gap: 8, marginTop: 6, marginBottom: 10 }}>
+                    {standings.map(([role, name, score]) => (
+                      <View key={role} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                        <Text style={{ fontSize: 15, fontWeight: "700", color: colors.foreground }} numberOfLines={1}>{name}</Text>
+                        <Text style={{ fontSize: 18, fontWeight: "900", color: colors.primary }}>{score}</Text>
+                      </View>
+                    ))}
+                  </View>
+                  {/* Winner is decided by the current totals. */}
+                  <Text style={{ fontSize: 15, fontWeight: "800", color: colors.foreground, textAlign: "center", marginBottom: 2 }}>
+                    {resultText}
+                  </Text>
+                  <Text style={{ fontSize: 12, color: colors.mutedForeground, textAlign: "center" }}>
+                    Based on the current totals
+                  </Text>
+                </>
+              );
+            })()}
+            <Pressable
+              style={[S.fullBtn, { marginTop: 14 }]}
+              onPress={handleEndCustomChallenge}
+            >
+              <LinearGradient colors={[colors.primary, colors.accent]} style={S.fullBtnGrad}>
+                <Text style={S.fullBtnText}>Complete Challenge</Text>
+              </LinearGradient>
+            </Pressable>
+            <Pressable style={{ marginTop: 10, alignItems: "center", paddingVertical: 10 }} onPress={() => setEndChallengeId(null)}>
+              <Text style={{ fontSize: 15, fontWeight: "700", color: colors.mutedForeground }}>Keep Challenge Active</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Generic Challenge Detail screen removed — rows route straight to each
+          challenge's real action; secondary actions live on the ⋯ menu. */}
 
       {/* ── Gym Gauntlet adaptive ability balancing — one-time baseline capture ── */}
       <FitnessBaselineModal
@@ -2578,6 +3128,8 @@ export default function ChallengesScreen() {
           currentUserId={user?.inviteCode ?? ""}
           colors={colors}
           coupleStreak={streak.couple}
+          rewardPool={rewardWheelPool.length ? rewardWheelPool : undefined}
+          consequencePool={consequenceWheelPool.length ? consequenceWheelPool : undefined}
           onUpdatePhase={async (phase, reward, consequence, extras) => {
             await updateCelebrationPhase(celebrationChallenge.id, phase, reward, consequence, extras);
           }}
@@ -2631,8 +3183,8 @@ export default function ChallengesScreen() {
             const justConfirmedId = confirmChallengeId;
             setShowConfirmation(false);
             setConfirmChallengeId(null);
-            const newTab = activeChallenges.length > 0 ? "active"
-              : pendingChallenges.length > 0 ? "pending"
+            const newTab = (activeChallenges.length > 0 || pendingChallenges.length > 0)
+              ? "active"
               : "history";
             setTab(newTab);
 
@@ -2654,8 +3206,9 @@ export default function ChallengesScreen() {
                 setChoreChallengeId(justConfirmed.id);
                 setTimeout(() => setShowChoreGame(true), 350);
               } else {
-                setDetailChallenge(justConfirmed);
-                setTimeout(() => setShowDetail(true), 350);
+                // Manual/preset challenge: no generic detail screen anymore —
+                // land on the Active dashboard and glow the newly-active row.
+                setTimeout(() => glowChallenge(justConfirmed.id), 250);
               }
             } else if (justConfirmedId && activeChallenges.length > 0) {
               setTimeout(() => glowChallenge(justConfirmedId), 250);
@@ -2874,6 +3427,9 @@ const makeStyles = (c: ThemeColors) => StyleSheet.create({
   wizStepTitle:     { fontSize: 26, fontWeight: "800", letterSpacing: -0.5, marginBottom: 6 },
   wizStepSub:       { fontSize: 15, marginBottom: 20 },
   wizSectionLabel:  { fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.6 },
+  // Column label above a shared 2-column experience row (HOME | CUSTOM). Matches
+  // ExperienceSectionHeader typography, sized to a column at the call site.
+  colLabel:         { fontSize: 11, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1, color: c.mutedForeground },
 
   wizNameInput: { borderRadius: 16, padding: 18, fontSize: 17, borderWidth: 1.5, fontWeight: "600" },
   wizInput:     { borderRadius: 14, padding: 15, fontSize: 15, borderWidth: 1.5 },
@@ -2988,6 +3544,8 @@ const makeStyles = (c: ThemeColors) => StyleSheet.create({
   logAmountRow: { flexDirection: "row", gap: 10 },
   logAmountBtn: { flex: 1, paddingVertical: 14, borderRadius: 13, borderWidth: 1.5, alignItems: "center" },
   logAmountText:{ fontSize: 18, fontWeight: "800" },
+  logTotalInput:{ borderRadius: 13, borderWidth: 1.5, paddingHorizontal: 16, paddingVertical: 14, fontSize: 24, fontWeight: "800" },
+  logPrevTotal: { fontSize: 13, fontWeight: "600", marginTop: 8 },
 
   cancelBtn:     { flex: 1, padding: 15, borderRadius: 14, alignItems: "center", borderWidth: 1 },
   cancelBtnText: { fontSize: 15, fontWeight: "700" },
