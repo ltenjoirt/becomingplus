@@ -3,6 +3,7 @@ import React, {
 } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Share } from "react-native";
+import { faithEnabled as faithContentEnabled } from "../constants/onboardingContent";
 import { useUser }          from "./UserContext";
 import { useNotifications } from "./NotificationsContext";
 import { InspirationItem, stripInspirationEmoji }  from "../constants/InspirationContent";
@@ -64,10 +65,7 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
   const { user, partner, accountId, mode } = useUser();
   const { addNotification }               = useNotifications();
 
-  const faithCouple =
-    user?.faithPreference === "christian" ||
-    user?.faithPreference === "catholic"  ||
-    user?.faithPreference === "lds";
+  const faithCouple = faithContentEnabled(user?.faithPreference);
 
   const [item,    setItem]    = useState<InspirationItem | null>(null);
   const [record,  setRecord]  = useState<InspirationRecord | null>(null);

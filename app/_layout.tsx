@@ -187,7 +187,7 @@ function SplashScreen({ ready, onDone }: { ready: boolean; onDone: () => void })
 function AppShell() {
   const {
     onboardingComplete, isLoaded,
-    onboardingProgress, user, accountId, sessionActive, everOnboarded,
+    user, accountId, sessionActive, everOnboarded,
     isDeletingAccount, resolvingAccount, firstJourneyComplete, firstJourneyStarted,
   } = useUser();
 
@@ -200,7 +200,7 @@ function AppShell() {
   // never renders (or flashes) before the launch check-in decision. Onboarding /
   // sign-in and users who disabled the check-in are unaffected. (The
   // CheckInProvider arms a timeout fallback, so this can never hang the splash.)
-  const willRouteHome = sessionActive && onboardingComplete;
+  const willRouteHome = sessionActive && onboardingComplete && user?.onboardingCompleted === true;
   const checkInGate = willRouteHome && user?.enableDailyCheckIn !== false;
   const splashReady = isLoaded && (!checkInGate || dailyStatusLoaded);
 
@@ -244,30 +244,19 @@ function AppShell() {
     );
   }
 
-  // ── Granular onboarding step gating ──────────────────────────────────────────
-  const {
-    hasSeenWelcome, themeComplete, faithComplete,
-    profileIntroComplete, nameComplete, profilePhotoComplete,
-    relationshipStatusComplete, growthAreasComplete,
-  } = onboardingProgress;
-
-  // NOTE: allOnboardingStepsDone (derived from the granular per-step flags) is kept
-  // only for diagnostic logging below. It must NOT gate routing: the last flag
-  // flips true one step before the wizard reaches the screen where the account id
-  // is generated and finishOnboarding() actually runs. Gating on it would swap
-  // AppShell away before the user (and their account id) existed in context.
-  const allOnboardingStepsDone =
-    hasSeenWelcome &&
-    themeComplete &&
-    faithComplete &&
-    profileIntroComplete &&
-    nameComplete &&
-    profilePhotoComplete &&
-    relationshipStatusComplete &&
-    growthAreasComplete;
+  // ── Onboarding gate ──────────────────────────────────────────────────────
+  // TWO conditions, both required:
+  //   • onboardingComplete — the local/session flag, as before.
+  //   • user.onboardingCompleted — set only by the Before+ onboarding (Phase 3).
+  // The second is what migrates users from the old build: someone who finished
+  // the Us+ wizard has the first flag but not the second, so they receive the
+  // new onboarding exactly once. After that both are true and it never shows
+  // again — including across a cold launch, because both are restored from
+  // AsyncStorage and (for a real account) accountProfiles/{uid}.
+  const beforePlusOnboardingDone = onboardingComplete && user?.onboardingCompleted === true;
 
   const destination = !sessionActive ? (everOnboarded ? "SignInOptions (returning)" : "Onboarding (new)")
-    : !onboardingComplete ? "Onboarding"
+    : !beforePlusOnboardingDone ? (onboardingComplete ? "Onboarding (migrating)" : "Onboarding")
     : "Home";
 
   console.log("[AppShell] Routing →", destination, {
@@ -275,12 +264,7 @@ function AppShell() {
     sessionActive,
     everOnboarded,
     onboardingComplete,
-    allOnboardingStepsDone,
-    completedSteps: {
-      hasSeenWelcome, themeComplete, faithComplete,
-      profileIntroComplete, nameComplete, profilePhotoComplete,
-      relationshipStatusComplete, growthAreasComplete,
-    },
+    beforePlusOnboardingDone,
   });
 
   // 1. Onboarding wizard not yet finished (finishOnboarding() not yet called) → wizard
@@ -308,7 +292,7 @@ function AppShell() {
     //   • otherwise      → onboarding carousel — a brand-new install, or a
     //     just-deleted account starting completely fresh.
     mainContent = everOnboarded ? <SignInOptions /> : <Onboarding />;
-  } else if (!onboardingComplete) {
+  } else if (!beforePlusOnboardingDone) {
     mainContent = <Onboarding />;
   } else {
     // First Journey: a brand-new user sees the one-time welcome exactly once,

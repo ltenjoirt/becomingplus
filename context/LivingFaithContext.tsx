@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { faithEnabled as faithContentEnabled, faithProminent } from "../constants/onboardingContent";
 import { useUser } from "./UserContext";
 import { useNotifications } from "./NotificationsContext";
 import { getAppNow, useDevClock } from "../lib/devClock";
@@ -26,9 +27,8 @@ import {
 
 // Faith users only (matches the Daily Devotional card) — the missions are
 // Scripture-based, so this is gated the same way.
-function isFaithUser(pref: string | undefined): boolean {
-  return pref === "christian" || pref === "catholic" || pref === "lds";
-}
+// Faith content shows for "yes" and "sometimes" — see constants/onboardingContent.
+const isFaithUser = faithContentEnabled;
 
 type LivingFaithValue = {
   available:    boolean;               // paired + faith + accountId → the card shows

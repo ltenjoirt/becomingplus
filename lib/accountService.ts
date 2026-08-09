@@ -215,6 +215,47 @@ export async function sendConnectionPush(
   if (__DEV__) console.warn("[Account] sendConnectionPush is a no-op in Before+ (solo) — call site is dead code");
 }
 
+/**
+ * Persist the Before+ onboarding answers onto the user's OWN document.
+ *
+ * accountProfiles/{uid} already mirrors the whole profile, but only for a REAL
+ * account — an anonymous session has no such document. Writing here too means
+ * the answers survive for every user, live under the authenticated account
+ * (users/{accountId}), and are queryable without unpacking a mirrored blob.
+ *
+ * Merge, never overwrite: this doc also holds the account identity written by
+ * registerUser. No couple document is created and no partner/couple identifier
+ * is written anywhere.
+ */
+export async function saveOnboardingAnswers(
+  accountId: string,
+  name: string,
+  answers: {
+    firstName?:             string;
+    relationshipStage?:     string;
+    beforePlusReasons?:     string[];
+    growthAreas?:           string[];
+    futureMarriageValues?:  string[];
+    selfRatedReadiness?:    number;
+    faithPreference?:       string;
+    onboardingCompleted:    boolean;
+    onboardingCompletedAt:  string;
+  },
+): Promise<void> {
+  // The document must EXIST before this merge. Onboarding is the first thing a
+  // brand-new user does, and registerUser (which stamps ownerUid + name) is
+  // normally triggered by the profile effect — which hasn't run yet, because the
+  // profile is being created by this very call. Without this the merge would hit
+  // the CREATE rule with a payload carrying no ownerUid and be denied.
+  // registerUser is idempotent, so calling it here is safe on every path.
+  await registerUser(accountId, name);
+
+  // Firestore rejects undefined; the JSON round-trip drops those keys without
+  // touching any real value.
+  const clean = JSON.parse(JSON.stringify(answers));
+  await setDoc(doc(db, "users", accountId), clean, { merge: true });
+}
+
 // Real-time listener — fires whenever the user's own Firestore doc changes
 // (e.g. a photo uploaded from another device signed into the same account).
 export function listenToAccount(accountId: string, onUpdate: (data: FirestoreUser) => void): Unsubscribe {

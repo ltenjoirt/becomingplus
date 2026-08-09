@@ -14,6 +14,7 @@ import { useRouter } from "expo-router";
 import { ThemeColors } from "../../constants/Themes";
 import { FullThemeColors } from "../../context/ThemeContext";
 import { HomeLayout } from "../../constants/homeLayout";
+import { faithEnabled as faithContentEnabled, faithProminent } from "../../constants/onboardingContent";
 import { HomeHero } from "../../components/HomeHero";
 import { CalendarPickerModal } from "../../components/CalendarPickerModal";
 import { selectHero, type HeroContext } from "../../lib/homeHero";
@@ -1166,7 +1167,7 @@ function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerNam
     if (dailyQuestion) { setLocalQ(dailyQuestion); return; }
 
     setLoadingQ(true);
-    const isFaith = user?.faithPreference === "christian" || user?.faithPreference === "catholic" || user?.faithPreference === "lds";
+    const isFaith = faithContentEnabled(user?.faithPreference);
     selectDailyQuestion(user?.priorities ?? [], isFaith)
       .then(q => {
         setLocalQ(q.text);
@@ -1779,14 +1780,14 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     }
 
     const fp = user?.faithPreference;
-    const faithEnabled = !!fp && fp !== "none" && fp !== "prefer-not-to-say";
+    const faithEnabled = faithContentEnabled(fp);
 
     // Daily-progress signals for the post-celebration hero. Devotional applies
     // only to faith users (it's a faith-gated card); gratitude only when the
     // couple has actually started that journey — missing activities are simply
     // "not pending" so the hero falls through to the next stage.
     const devotDone = mode === "paired" ? devotBothComplete : devotMyComplete;
-    const faithUser = fp === "christian" || fp === "catholic" || fp === "lds";
+    const faithUser = faithProminent(fp);
     const devotionalPending = faithUser && !devotDone;
     const gratJourney = activeJourneys.find(j => j.navigate.type === "gratitude-journey");
     const gratitudePending = !!gratJourney && gratJourney.state !== "completed_today" && gratJourney.state !== "completed";
@@ -1865,7 +1866,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     render:           (index: number) => React.ReactNode;
   };
 
-  const isFaithUser  = user?.faithPreference === "christian" || user?.faithPreference === "catholic" || user?.faithPreference === "lds";
+  const isFaithUser  = faithContentEnabled(user?.faithPreference);
   const bothCheckedIn = checkedInToday && partnerCheckedIn;
   const devotionalDone = mode === "paired" ? devotBothComplete : devotMyComplete;
 

@@ -1,9 +1,14 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AccountService } from "../lib/accountService";
+import type {
+  RelationshipStage, BeforePlusReason, MarriageValue, FaithPreference,
+} from "../constants/onboardingContent";
+import type { CoreAreaId } from "../constants/coreAreas";
 
 // Alias for readability inside this file
 const { registerUser, listenToAccount, fetchUserProfilePicture } = AccountService;
+import { saveOnboardingAnswers } from "../lib/accountService";
 import type { Unsubscribe } from "firebase/firestore";
 import { onIdTokenChanged, signOut as firebaseSignOut, deleteUser } from "firebase/auth";
 import { auth, authReady } from "../lib/firebase";
@@ -13,6 +18,10 @@ import { ensureFirstRunSeed } from "../lib/seedService";
 import { setDeletingAccount, armProvidersUnmountedSignal, setDeletionResetActive, ONBOARDED_FLAG_KEY, SIGNED_OUT_FLAG_KEY } from "../lib/deletionState";
 import { teardownAllListeners, activeListenerCount } from "../lib/trackedListeners";
 
+// Re-exported so the many existing `import { FaithPreference } from UserContext`
+// call sites keep working; the definition lives with the question that sets it.
+export type { FaithPreference } from "../constants/onboardingContent";
+
 export type FocusArea = "Faith" | "Fitness" | "Finances" | "Relationships" | "Family" | "Projects" | "Health";
 
 // Before+ is a SOLO product: there is exactly one user and no second account.
@@ -21,15 +30,7 @@ export type FocusArea = "Faith" | "Fitness" | "Finances" | "Relationships" | "Fa
 // preparing for / where they are today) — never a link to another account.
 export type RelationshipType = "solo" | "single" | "dating" | "engaged" | "other";
 
-export type FaithPreference =
-  // Christian traditions — enables devotionals, verse of the day, prayer suggestions
-  | "christian" | "catholic" | "lds"
-  // Other world faiths — enables respectful encouragement, reflection, gratitude prompts
-  | "jewish" | "muslim" | "hindu" | "buddhist" | "other"
-  // Spiritual without religion — enables mindfulness, gratitude, meditation content
-  | "spiritual"
-  // No faith content — replaces faith cards with wellness and growth content
-  | "prefer-not-to-say" | "none";
+
 
 export type UserProfile = {
   name:                   string;
@@ -48,7 +49,36 @@ export type UserProfile = {
   biggestChallenge?:      string;
   competitivenessScore?:  number;
   onboardingFirstGoal?:   string;
+  // ── Before+ onboarding answers (Phase 3) ────────────────────────────────
+  // The user's first name, asked once at the start of onboarding. `name` above
+  // is kept in sync with this so the ~30 existing `user?.name` call sites
+  // (greetings, headers, share text) pick it up without change; firstName is
+  // the canonical field going forward.
+  firstName?:             string;
+  // Personalization only. NOTHING here may branch into partner functionality:
+  // a user who answers "Engaged" gets different emphasis, never a second seat.
+  //
+  // Where the user is today. Shapes tone and content emphasis, nothing else.
+  relationshipStage?:     RelationshipStage;
+  // Why they came. Multi-select.
+  beforePlusReasons?:     BeforePlusReason[];
+  // Which of the nine core areas they want to grow in (constants/coreAreas).
+  // Same vocabulary the content taxonomy uses, so no mapping is needed later.
+  growthAreas?:           CoreAreaId[];
+  // What they most want in a future marriage. Up to 3. NOT a compatibility
+  // score and never compared against anyone.
+  futureMarriageValues?:  MarriageValue[];
+  // The user's OWN sense of readiness, 1-5, captured on day one. Never shown
+  // as a Before+ readiness score; kept so a future assessment has a baseline.
+  selfRatedReadiness?:    1 | 2 | 3 | 4 | 5;
+  // How prominently faith content should appear. Not a denomination.
   faithPreference?:       FaithPreference;
+  // True once the Before+ onboarding (not the legacy Us+ one) has been
+  // completed. The root navigator requires this, so a user migrating from an
+  // old build receives the new onboarding even though their legacy completion
+  // flag is set.
+  onboardingCompleted?:   boolean;
+  onboardingCompletedAt?: string;
   relationshipCheckIn?:   boolean;
   expoPushToken?:         string;
   enableDailyCheckIn?:    boolean;
@@ -81,6 +111,29 @@ export type PartnerProfile = {
   connectedSince:  string;
   profilePicture?: string;
 };
+
+/**
+ * The name to show the user. `firstName` is canonical; `name` is kept in sync
+ * with it, but a profile written before firstName existed can carry an empty
+ * `name` — and `name ?? "You"` does NOT catch an empty string, so those screens
+ * would render blank. Prefer this helper at any new call site.
+ */
+export function userDisplayName(u: UserProfile | null | undefined): string {
+  return u?.firstName?.trim() || u?.name?.trim() || "You";
+}
+
+/**
+ * Guarantees `name` mirrors `firstName` whenever one exists, so the ~18
+ * existing `user?.name ?? "You"` readers show the real name without each
+ * having to change. Applied wherever a profile enters state.
+ */
+function normalizeProfile(u: UserProfile | null): UserProfile | null {
+  if (!u) return u;
+  const first = u.firstName?.trim();
+  const name  = u.name?.trim();
+  if (first && name !== first) return { ...u, name: first };
+  return u;
+}
 
 type UserContextType = {
   user:               UserProfile | null;
@@ -187,39 +240,14 @@ type UserContextType = {
 const KEY = "beforeplus_user_v5";
 const LEGACY_KEYS = ["usplus_user_v4", "usplus_user_v3", "usplus_user_v2"];
 
-export type OnboardingProgress = {
-  hasSeenWelcome:                boolean;
-  themeComplete:                 boolean;
-  faithComplete:                 boolean;
-  profileIntroComplete:          boolean;
-  nameComplete:                  boolean;
-  profilePhotoComplete:          boolean;
-  relationshipStatusComplete:    boolean;
-  growthAreasComplete:           boolean;
-};
+// Retained ONLY so accountProfiles documents written by earlier builds still
+// parse, and so a partially-migrated profile round-trips without losing data.
+// The Before+ flow does not use it: answers live in component state for the
+// duration of onboarding and are written once at the end.
+// @deprecated Remove once no live accountProfiles doc carries it.
+export type OnboardingProgress = Record<string, boolean>;
 
-const PROGRESS_DEFAULT: OnboardingProgress = {
-  hasSeenWelcome:                false,
-  themeComplete:                 false,
-  faithComplete:                 false,
-  profileIntroComplete:          false,
-  nameComplete:                  false,
-  profilePhotoComplete:          false,
-  relationshipStatusComplete:    false,
-  growthAreasComplete:           false,
-};
-
-// Every step done — used when finishOnboarding is called
-const PROGRESS_ALL_COMPLETE: OnboardingProgress = {
-  hasSeenWelcome:                true,
-  themeComplete:                 true,
-  faithComplete:                 true,
-  profileIntroComplete:          true,
-  nameComplete:                  true,
-  profilePhotoComplete:          true,
-  relationshipStatusComplete:    true,
-  growthAreasComplete:           true,
-};
+const PROGRESS_DEFAULT: OnboardingProgress = {};
 
 const Ctx = createContext<UserContextType>({
   user: null, accountId: null,
@@ -327,7 +355,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       try {
         if (raw) {
           const saved = JSON.parse(raw);
-          if (saved.user)               { setUser(saved.user);       bootUser = saved.user; }
+          if (saved.user)               { const nu = normalizeProfile(saved.user); setUser(nu); bootUser = nu; }
           if (saved.onboardingComplete) { setOnboardingComplete(true); bootOnboardingComplete = true; }
           const fj = !!saved.firstJourneyComplete;
           setFirstJourneyComplete(fj);
@@ -444,7 +472,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   // `user` establishes accountId, which makes every user-scoped provider reload
   // score / streak / saved data on their own — no separate fetch here.
   const restoreFromDoc = (d: AccountProfileDoc) => {
-    const u  = d.user ?? null;
+    const u  = normalizeProfile(d.user ?? null);
     const oc = !!d.onboardingComplete;
     const fj = !!d.firstJourneyComplete;
     const prog: OnboardingProgress = { ...PROGRESS_DEFAULT, ...(d.onboardingProgress ?? {}) };
@@ -735,25 +763,28 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   // Photo uploads are handled by the profile screen via AccountService — NOT here.
   const updateUser = (patch: Partial<UserProfile>) => {
     setUser(prev => {
-      const next = prev ? { ...prev, ...patch } : null;
+      const next = normalizeProfile(prev ? { ...prev, ...patch } : null);
       save(next, onboardingComplete);
       return next;
     });
   };
 
+  // @deprecated The Before+ flow holds answers in component state and writes
+  // once at the end, so there are no per-step flags to record. Kept (as a
+  // no-op) only so the context shape is unchanged for any remaining caller.
   const updateOnboardingProgress = (patch: Partial<OnboardingProgress>) => {
     setOnboardingProgress(prev => {
-      const next = { ...prev, ...patch };
+      const next: OnboardingProgress = { ...prev };
+      for (const [k, v] of Object.entries(patch)) if (typeof v === "boolean") next[k] = v;
       progressRef.current = next;
       save(userRef.current, onboardingCompleteRef.current);
-      console.log("[OnboardingProgress] Updated:", patch, "→ Full:", next);
       return next;
     });
   };
 
-  const finishOnboarding = async (u: UserProfile): Promise<{ ok: boolean; error?: string }> => {
-    // Defensively mark all steps complete regardless of how the user got here
-    const fullProgress: OnboardingProgress = { ...PROGRESS_ALL_COMPLETE };
+  const finishOnboarding = async (raw: UserProfile): Promise<{ ok: boolean; error?: string }> => {
+    const u = normalizeProfile(raw)!;
+    const fullProgress: OnboardingProgress = {};
 
     // ── Persist onboardingComplete to Firestore FIRST (awaited) ─────────────────
     // The account doc (accountProfiles/{auth.currentUser.uid}) is the SOURCE OF
@@ -784,6 +815,30 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       resolvedUidRef.current = uid; // this uid is now known & complete → mirror may keep it in sync
     } else {
       console.log("[OnboardingPersist] finishing on anonymous session — no account doc to write (local completion only)");
+    }
+
+    // ── The user's own document ────────────────────────────────────────────────
+    // Written for EVERY user, including anonymous sessions (which have no
+    // accountProfiles doc). Best-effort: a failure here must not strand someone
+    // on the final screen when their answers are already safe locally and, for a
+    // real account, in accountProfiles.
+    if (u.accountId && u.onboardingCompleted) {
+      try {
+        await saveOnboardingAnswers(u.accountId, u.name, {
+          firstName:              u.firstName,
+          relationshipStage:      u.relationshipStage,
+          beforePlusReasons:      u.beforePlusReasons,
+          growthAreas:            u.growthAreas,
+          futureMarriageValues:   u.futureMarriageValues,
+          selfRatedReadiness:     u.selfRatedReadiness,
+          faithPreference:        u.faithPreference,
+          onboardingCompleted:    true,
+          onboardingCompletedAt:  u.onboardingCompletedAt ?? new Date().toISOString(),
+        });
+        if (__DEV__) console.log("[Onboarding] answers written to users/" + u.accountId);
+      } catch (e: any) {
+        console.warn("[Onboarding] users/{accountId} write failed (answers still saved locally):", e?.code ?? e?.message ?? e);
+      }
     }
 
     // ── Local completion (only AFTER the server write succeeded) ────────────────

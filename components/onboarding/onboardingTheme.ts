@@ -1,6 +1,6 @@
 // Us+ brand palette — used throughout onboarding regardless of saved theme.
 // Extracted from app/onboarding.tsx so every onboarding page component (including
-// the untouched OnboardingPageOne) shares the exact same values.
+// every onboarding surface) shares the exact same values.
 export const ONBOARDING_BRAND = {
   // Solid white — deliberately NOT the main app's warm cream. Onboarding
   // uses a plain white/black background pair regardless of the app's own

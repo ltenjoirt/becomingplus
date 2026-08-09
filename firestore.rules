@@ -107,11 +107,11 @@ service cloud.firestore {
     match /users/{accountId} {
       // Read is allowed when the doc does NOT exist (existence/availability check
       // only — a non-existent doc carries no data, so this leaks nothing) OR when
-      // you are the owner. This unblocks generateUniqueInviteCode() (probing free
-      // 4-digit codes) and registerUser()'s own first-launch existence check,
+      // you are the owner. This unblocks generateUniqueAccountId() (probing free
+      // ids) and registerUser()'s own first-launch existence check,
       // WITHOUT exposing any existing user's data: reading another owner's
       // EXISTING doc is still denied, so the C5 mass-harvest risk stays closed.
-      // (An attacker can at most learn which codes are registered — no PII.)
+      // (An attacker can at most learn which ids are registered — no PII.)
       allow read: if resource == null || isOwnerUid(resource.data.ownerUid);
       // Create: you may only create a doc you own, and you must stamp your uid.
       allow create: if signedIn()
