@@ -20,7 +20,7 @@ export const PRIORITY_ACCENT = {
   teal:   "#14B8A6", // Gratitude Journey
   coral:  "#FF6B5B", // Trust (Marriage Journey)
   orange: "#F97316", // Date Night
-  blue:   "#3B82F6", // Fitness / Workout Together
+  blue:   "#3B82F6", // Fitness / Workout
   gold:   "#F5B942", // Prayer (personal prayer/meditation goals)
   green:  "#22C55E", // Goals (generic/standard personal goals)
   indigo: "#6366F1", // Shared Tasks — reserved: not yet surfaced as a
@@ -217,7 +217,7 @@ export function challengeToActiveJourney(c: Challenge, ctx: ChallengeAdapterCtx)
 
   const growActivity = c.growActivity ?? "custom_gt";
   // Walking Challenge now lives entirely inside /fitness's Fitness Features
-  // list, alongside the "Workout Together" fitness adapter card below — it
+  // list, alongside the "Workout" fitness adapter card below — it
   // must not also produce a second, separate fitness card on Home.
   if (growActivity === "walk") return null;
   const total    = c.total > 0 ? c.total : 1;
@@ -319,7 +319,7 @@ export function challengeToActiveJourney(c: Challenge, ctx: ChallengeAdapterCtx)
   };
 }
 
-// ── Adapter 3 — Fitness (Workout Together) ────────────────────────────────────
+// ── Adapter 3 — Fitness (Workout) ────────────────────────────────────
 
 type FitnessAdapterInput = {
   profile:          FitnessProfile | null;
@@ -373,7 +373,7 @@ export function fitnessToActiveJourney(f: FitnessAdapterInput): ActiveJourney | 
 
   return {
     id: "fitness:workout", kind: "fitness", sourceId: "fitness",
-    title: "Workout Together", icon: "barbell-outline", color: PRIORITY_ACCENT.blue,
+    title: "Workout", icon: "barbell-outline", color: PRIORITY_ACCENT.blue,
     state, statusText, progress, startedAt,
     dueToday, waitingOnPartner, nearlyComplete: progress >= 80,
     paused: f.paused,

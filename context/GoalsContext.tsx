@@ -172,9 +172,9 @@ export function GoalsProvider({ children }: { children: React.ReactNode }) {
   const [goals,   setGoals]   = useState<Goal[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const userId    = user?.inviteCode    ?? "";
-  const partnerId = partner?.inviteCode ?? "";
-  const coupleId  = userId
+  const userId    = user?.accountId    ?? "";
+  const partnerId = partner?.accountId ?? "";
+  const accountId  = userId
     ? partnerId
       ? [userId, partnerId].sort().join("_")
       : userId
@@ -203,9 +203,9 @@ export function GoalsProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    if (!coupleId) { setGoals([]); setLoading(false); return; }
+    if (!accountId) { setGoals([]); setLoading(false); return; }
     setLoading(true);
-    const q = query(collection(db, "goals"), where("coupleId", "==", coupleId));
+    const q = query(collection(db, "goals"), where("accountId", "==", accountId));
     const unsub = onSnapshot(
       q,
       snap => {
@@ -219,13 +219,13 @@ export function GoalsProvider({ children }: { children: React.ReactNode }) {
       () => setLoading(false),
     );
     return () => unsub();
-  }, [coupleId]);
+  }, [accountId]);
 
   const addGoal = (g: Omit<Goal, "id" | "createdAt">): string => {
-    if (!coupleId) return "";
+    if (!accountId) return "";
     const id  = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const now = TODAY();
-    const payload: Record<string, unknown> = { ...g, createdAt: now, weekStart: getWeekStart(), coupleId, lastActivityDate: now };
+    const payload: Record<string, unknown> = { ...g, createdAt: now, weekStart: getWeekStart(), accountId, lastActivityDate: now };
     // Firestore rejects undefined values — strip them before writing
     for (const key of Object.keys(payload)) {
       if (payload[key] === undefined) delete payload[key];

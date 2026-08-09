@@ -95,8 +95,8 @@ export function OnboardingPageSeven({ insets, onNext }: Props) {
 
       <Animated.View style={{ marginTop: HEADER_MARGIN_TOP, opacity: textOp, transform: [{ translateY: textTy }] }}>
         <Text style={s.headline}>
-          Stronger together.{"\n"}
-          Through <Text style={{ color: colors.primary }}>every season.</Text>
+          Ready for what's next.{"\n"}
+          In <Text style={{ color: colors.primary }}>every season.</Text>
         </Text>
         <Text style={s.body}>
           Not perfect.{"\n"}

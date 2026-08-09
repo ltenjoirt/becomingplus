@@ -79,7 +79,7 @@ export default function FirstJourneyScreen() {
       >
         <Text style={[S.label, { color: colors.mutedForeground }]}>YOUR FIRST JOURNEY</Text>
 
-        <Text style={[S.title, { color: colors.foreground }]}>Welcome to Us+</Text>
+        <Text style={[S.title, { color: colors.foreground }]}>Welcome to Before+</Text>
 
         <Text style={[S.bodyText, { color: colors.mutedForeground }]}>
           Strong relationships are not built in one big moment. They are built through small moments every day.

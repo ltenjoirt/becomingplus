@@ -11,7 +11,7 @@
  */
 
 type Auth = { uid: string } | null;
-type Index = { uid: string; inviteCode: string };
+type Index = { uid: string; accountId: string };
 type DB = {
   userCodes: Record<string, Index>;          // uid -> reverse index doc
   couples: Record<string, { memberUids: string[] }>;
@@ -22,7 +22,7 @@ const signedIn = (a: Auth) => a != null;
 const isOwnerUid = (a: Auth, uid: string) => signedIn(a) && a!.uid === uid;
 const bounded = (s: any, max: number) => typeof s === "string" && s.length <= max;
 const existsUserCode = (a: Auth, db: DB) => !!a && db.userCodes[a.uid] !== undefined;
-const myCode = (a: Auth, db: DB) => (a ? db.userCodes[a.uid]?.inviteCode : undefined); // get(userCodes/{uid}).data.inviteCode
+const myCode = (a: Auth, db: DB) => (a ? db.userCodes[a.uid]?.accountId : undefined); // get(userCodes/{uid}).data.accountId
 const ownsCode = (a: Auth, db: DB, code: string) => signedIn(a) && existsUserCode(a, db) && myCode(a, db) === code;
 const coupleMembers = (db: DB, id: string) => db.couples[id]?.memberUids;
 const isCoupleMember = (a: Auth, db: DB, id: string | null) =>
@@ -31,29 +31,29 @@ const isCoupleMember = (a: Auth, db: DB, id: string | null) =>
 // ── userCodes/{uid} rule ──
 const userCodesRead = (a: Auth, uid: string) => isOwnerUid(a, uid);
 const userCodesWrite = (a: Auth, uid: string, data: any) =>
-  isOwnerUid(a, uid) && data.uid === uid && bounded(data.inviteCode, 10);
+  isOwnerUid(a, uid) && data.uid === uid && bounded(data.accountId, 10);
 const userCodesDelete = (a: Auth, uid: string) => isOwnerUid(a, uid);
 
 // ── stepChallenges/{id} rule ──
-const stepChallengeRead = (a: Auth, db: DB, res: any) => signedIn(a) && isCoupleMember(a, db, res.coupleId);
+const stepChallengeRead = (a: Auth, db: DB, res: any) => signedIn(a) && isCoupleMember(a, db, res.accountId);
 const stepChallengeCreate = (a: Auth, db: DB, data: any) =>
-  signedIn(a) && isCoupleMember(a, db, data.coupleId) && ownsCode(a, db, data.createdBy);
+  signedIn(a) && isCoupleMember(a, db, data.accountId) && ownsCode(a, db, data.createdBy);
 const stepChallengeDelete = (a: Auth, db: DB, res: any) => signedIn(a) && ownsCode(a, db, res.createdBy);
 
 // ── participants/{userId} rule ──
-const participantRead = (a: Auth, db: DB, res: any) => signedIn(a) && isCoupleMember(a, db, res.coupleId);
+const participantRead = (a: Auth, db: DB, res: any) => signedIn(a) && isCoupleMember(a, db, res.accountId);
 const participantCreate = (a: Auth, db: DB, userId: string, data: any) =>
-  signedIn(a) && ownsCode(a, db, userId) && userId === data.userId && isCoupleMember(a, db, data.coupleId) &&
+  signedIn(a) && ownsCode(a, db, userId) && userId === data.userId && isCoupleMember(a, db, data.accountId) &&
   typeof data.steps === "number" && data.steps >= 0;
 const participantUpdate = (a: Auth, db: DB, userId: string, res: any, data: any) =>
-  signedIn(a) && ownsCode(a, db, userId) && isCoupleMember(a, db, res.coupleId) &&
-  data.userId === res.userId && data.coupleId === res.coupleId &&
+  signedIn(a) && ownsCode(a, db, userId) && isCoupleMember(a, db, res.accountId) &&
+  data.userId === res.userId && data.accountId === res.accountId &&
   typeof data.steps === "number" && data.steps >= res.steps;
 
 const A = { uid: "uidA" }, B = { uid: "uidB" }, C = { uid: "uidC" };
 const CODE_A = "1111", CODE_B = "2222", COUPLE = "1111_2222";
 const db = (): DB => ({
-  userCodes: { uidA: { uid: "uidA", inviteCode: CODE_A }, uidB: { uid: "uidB", inviteCode: CODE_B } },
+  userCodes: { uidA: { uid: "uidA", accountId: CODE_A }, uidB: { uid: "uidB", accountId: CODE_B } },
   couples: { [COUPLE]: { memberUids: ["uidA", "uidB"] } },
 });
 
@@ -65,18 +65,18 @@ describe("userCodes/{uid} — invite-code index (the regressed write path)", () 
   });
 
   it("owner can create/update their OWN index entry", () => {
-    expect(userCodesWrite(A, "uidA", { uid: "uidA", inviteCode: CODE_A, updatedAt: "t" })).toBe(true);
+    expect(userCodesWrite(A, "uidA", { uid: "uidA", accountId: CODE_A, updatedAt: "t" })).toBe(true);
   });
 
   it("another user CANNOT overwrite someone else's entry", () => {
     // B tries to write A's index doc → denied (not the owner of that path).
-    expect(userCodesWrite(B, "uidA", { uid: "uidA", inviteCode: CODE_A })).toBe(false);
+    expect(userCodesWrite(B, "uidA", { uid: "uidA", accountId: CODE_A })).toBe(false);
     // B writes their own path but tries to pin a foreign uid → denied.
-    expect(userCodesWrite(B, "uidB", { uid: "uidA", inviteCode: CODE_A })).toBe(false);
+    expect(userCodesWrite(B, "uidB", { uid: "uidA", accountId: CODE_A })).toBe(false);
   });
 
   it("unauthenticated users cannot write or read the index", () => {
-    expect(userCodesWrite(null, "uidA", { uid: "uidA", inviteCode: CODE_A })).toBe(false);
+    expect(userCodesWrite(null, "uidA", { uid: "uidA", accountId: CODE_A })).toBe(false);
     expect(userCodesRead(null, "uidA")).toBe(false);
   });
 
@@ -88,11 +88,11 @@ describe("userCodes/{uid} — invite-code index (the regressed write path)", () 
   });
 
   it("rejects an over-long invite code", () => {
-    expect(userCodesWrite(A, "uidA", { uid: "uidA", inviteCode: "x".repeat(11) })).toBe(false);
+    expect(userCodesWrite(A, "uidA", { uid: "uidA", accountId: "x".repeat(11) })).toBe(false);
   });
 });
 
-describe("invite-code lookup resolves through userCodes/inviteCode", () => {
+describe("invite-code lookup resolves through userCodes/accountId", () => {
   it("ownsCode maps a signed-in uid to its invite code", () => {
     const d = db();
     expect(myCode(A, d)).toBe(CODE_A);
@@ -105,42 +105,42 @@ describe("invite-code lookup resolves through userCodes/inviteCode", () => {
 describe("Step Showdown permissions remain intact", () => {
   it("the couple creator (code owner + member) can create a challenge", () => {
     const d = db();
-    expect(stepChallengeCreate(A, d, { coupleId: COUPLE, createdBy: CODE_A })).toBe(true);
+    expect(stepChallengeCreate(A, d, { accountId: COUPLE, createdBy: CODE_A })).toBe(true);
   });
   it("a non-member cannot create or read a challenge", () => {
     const d = db();
-    expect(stepChallengeCreate(C, d, { coupleId: COUPLE, createdBy: CODE_A })).toBe(false);
-    expect(stepChallengeRead(C, d, { coupleId: COUPLE })).toBe(false);
+    expect(stepChallengeCreate(C, d, { accountId: COUPLE, createdBy: CODE_A })).toBe(false);
+    expect(stepChallengeRead(C, d, { accountId: COUPLE })).toBe(false);
   });
   it("cannot create a challenge attributed to a code you don't own", () => {
     const d = db();
-    expect(stepChallengeCreate(A, d, { coupleId: COUPLE, createdBy: CODE_B })).toBe(false);
+    expect(stepChallengeCreate(A, d, { accountId: COUPLE, createdBy: CODE_B })).toBe(false);
   });
   it("both partners can read the challenge; only the creator can delete", () => {
     const d = db();
-    expect(stepChallengeRead(A, d, { coupleId: COUPLE })).toBe(true);
-    expect(stepChallengeRead(B, d, { coupleId: COUPLE })).toBe(true);
+    expect(stepChallengeRead(A, d, { accountId: COUPLE })).toBe(true);
+    expect(stepChallengeRead(B, d, { accountId: COUPLE })).toBe(true);
     expect(stepChallengeDelete(A, d, { createdBy: CODE_A })).toBe(true);
     expect(stepChallengeDelete(B, d, { createdBy: CODE_A })).toBe(false);
   });
 
   it("participant: a user may write ONLY their own participant doc", () => {
     const d = db();
-    expect(participantCreate(A, d, CODE_A, { userId: CODE_A, coupleId: COUPLE, steps: 100 })).toBe(true);
+    expect(participantCreate(A, d, CODE_A, { userId: CODE_A, accountId: COUPLE, steps: 100 })).toBe(true);
     // B tries to write A's participant doc → denied.
-    expect(participantCreate(B, d, CODE_A, { userId: CODE_A, coupleId: COUPLE, steps: 100 })).toBe(false);
+    expect(participantCreate(B, d, CODE_A, { userId: CODE_A, accountId: COUPLE, steps: 100 })).toBe(false);
   });
   it("participant totals are monotonic (never decrease) and numeric", () => {
     const d = db();
-    const res = { userId: CODE_A, coupleId: COUPLE, steps: 5000 };
-    expect(participantUpdate(A, d, CODE_A, res, { userId: CODE_A, coupleId: COUPLE, steps: 6000 })).toBe(true);
-    expect(participantUpdate(A, d, CODE_A, res, { userId: CODE_A, coupleId: COUPLE, steps: 4000 })).toBe(false); // decrease
-    expect(participantUpdate(A, d, CODE_A, res, { userId: CODE_A, coupleId: COUPLE, steps: "9000" as any })).toBe(false);
+    const res = { userId: CODE_A, accountId: COUPLE, steps: 5000 };
+    expect(participantUpdate(A, d, CODE_A, res, { userId: CODE_A, accountId: COUPLE, steps: 6000 })).toBe(true);
+    expect(participantUpdate(A, d, CODE_A, res, { userId: CODE_A, accountId: COUPLE, steps: 4000 })).toBe(false); // decrease
+    expect(participantUpdate(A, d, CODE_A, res, { userId: CODE_A, accountId: COUPLE, steps: "9000" as any })).toBe(false);
   });
   it("both partners can read participant docs; a non-member cannot", () => {
     const d = db();
-    expect(participantRead(A, d, { coupleId: COUPLE })).toBe(true);
-    expect(participantRead(B, d, { coupleId: COUPLE })).toBe(true);
-    expect(participantRead(C, d, { coupleId: COUPLE })).toBe(false);
+    expect(participantRead(A, d, { accountId: COUPLE })).toBe(true);
+    expect(participantRead(B, d, { accountId: COUPLE })).toBe(true);
+    expect(participantRead(C, d, { accountId: COUPLE })).toBe(false);
   });
 });

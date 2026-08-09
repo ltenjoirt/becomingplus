@@ -2,11 +2,16 @@
 // Faith Journey service — pure logic + the INDEPENDENT progress model.
 //
 // Faith Journey progress is deliberately separate from Today's Devotional
-// (DevotionalContext). A couple's state is just: which track they're on and how
-// many days each partner has completed. The "current day" advances only when
-// BOTH partners finish it, so the journey stays a shared experience. All logic
-// here is pure and unit-tested; the store (a dedicated Firestore doc + context)
-// is layered on top separately and never entangles with the daily devotional.
+// (DevotionalContext). The state is just: which track the user is on and how
+// many days they have completed. All logic here is pure and unit-tested; the
+// store (a dedicated Firestore doc + context) is layered on top separately and
+// never entangles with the daily devotional.
+//
+// Before+ conversion: in Us+ this tracked TWO counters (p1Done/p2Done) and the
+// journey advanced only when BOTH partners finished a day — `min(p1, p2)`. With
+// one user that minimum could never rise above zero, which would have left the
+// Faith Journey permanently stuck on day 1. It is now a single `daysDone`
+// counter that advances the moment the user completes a day.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { RelationshipType } from "../context/UserContext";
@@ -15,13 +20,12 @@ import { FAITH_JOURNEYS, FaithJourney, FaithDay } from "./faithJourneyContent";
 
 export type FaithProgress = {
   track:        RelStatus;
-  p1Done:       number;   // days partner 1 has completed
-  p2Done:       number;   // days partner 2 has completed
+  daysDone:     number;   // days the user has completed
   startedAt?:   string;
   completedAt?: string;
 };
 
-// Which track a couple is on, derived from relationship status (never both).
+// Which track the user is on, derived from their relationship status.
 export function faithTrackFor(t?: RelationshipType | null): RelStatus {
   return effectiveRelStatus(t);
 }
@@ -38,16 +42,14 @@ export function totalDays(journey: FaithJourney): number {
   return journey.days.length;
 }
 
-// The journey only advances when BOTH partners have finished a day — the shared
-// day count is the minimum of the two partners' completed counts.
-export function sharedDaysDone(p: FaithProgress): number {
-  return Math.max(0, Math.min(p.p1Done, p.p2Done));
+export function daysDone(p: FaithProgress): number {
+  return Math.max(0, p.daysDone);
 }
 
-// Current day (1-indexed): the next day not yet finished by both, clamped to the
-// journey's length once complete.
+// Current day (1-indexed): the next unfinished day, clamped to the journey's
+// length once complete.
 export function currentDayNumber(p: FaithProgress, journey: FaithJourney): number {
-  return Math.min(sharedDaysDone(p) + 1, totalDays(journey));
+  return Math.min(daysDone(p) + 1, totalDays(journey));
 }
 
 export function currentDay(p: FaithProgress, journey: FaithJourney): FaithDay {
@@ -55,34 +57,21 @@ export function currentDay(p: FaithProgress, journey: FaithJourney): FaithDay {
 }
 
 export function isFaithJourneyComplete(p: FaithProgress, journey: FaithJourney): boolean {
-  return totalDays(journey) > 0 && sharedDaysDone(p) >= totalDays(journey);
+  return totalDays(journey) > 0 && daysDone(p) >= totalDays(journey);
 }
 
 export function faithProgressPercent(p: FaithProgress, journey: FaithJourney): number {
   const total = totalDays(journey);
   if (total === 0) return 0;
-  return Math.round((sharedDaysDone(p) / total) * 100);
-}
-
-// Has THIS partner already completed the current shared day (i.e. they're ahead,
-// waiting on the other)? Gates the "Mark Complete" button + the waiting state.
-export function myDayDone(p: FaithProgress, isP1: boolean): boolean {
-  const mine = isP1 ? p.p1Done : p.p2Done;
-  return mine > sharedDaysDone(p);
+  return Math.round((daysDone(p) / total) * 100);
 }
 
 export function emptyFaithProgress(track: RelStatus, startedAt?: string): FaithProgress {
-  return { track, p1Done: 0, p2Done: 0, startedAt };
+  return { track, daysDone: 0, startedAt };
 }
 
-// Advance one partner's completion by a day (pure — the store persists the
-// result). Never exceeds the journey length.
-export function withDayCompleted(p: FaithProgress, isP1: boolean, journey: FaithJourney): FaithProgress {
-  const cap = totalDays(journey);
-  const next: FaithProgress = {
-    ...p,
-    p1Done: isP1 ? Math.min(p.p1Done + 1, cap) : p.p1Done,
-    p2Done: isP1 ? p.p2Done : Math.min(p.p2Done + 1, cap),
-  };
-  return next;
+// Advance the user's completion by a day (pure — the store persists the result).
+// Never exceeds the journey length.
+export function withDayCompleted(p: FaithProgress, journey: FaithJourney): FaithProgress {
+  return { ...p, daysDone: Math.min(p.daysDone + 1, totalDays(journey)) };
 }

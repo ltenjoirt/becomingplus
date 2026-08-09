@@ -13,7 +13,6 @@ import { useTheme } from "../context/ThemeContext";
 import { ThemeColors } from "../constants/Themes";
 import { requestPermissions, scheduleGoalSpecificReminder } from "../lib/notificationService";
 import { REWARD_POOL, CONSEQUENCE_POOL } from "../constants/outcomePool";
-import { drawFromBag } from "../lib/outcomeRandomizer";
 
 const W = Dimensions.get("window").width;
 
@@ -219,8 +218,8 @@ type Props = {
 export function GoalWizard({ visible, onClose, initialCategoryId, initialTemplateId }: Props) {
   const { addGoal }         = useGoals();
   const { addChallenge }    = useChallenges();
-  const { user, mode, coupleId } = useUser();
-  const outcomeCoupleId = coupleId ?? user?.inviteCode ?? null;
+  const { user, mode, accountId } = useUser();
+  const outcomeAccountId = accountId ?? user?.accountId ?? null;
   const { colors }          = useTheme();
   const S = React.useMemo(() => makeStyles(colors), [colors]);
 
@@ -385,10 +384,10 @@ export function GoalWizard({ visible, onClose, initialCategoryId, initialTemplat
   const runSurpriseReward = async () => {
     if (surpriseRef.current) clearInterval(surpriseRef.current);
     const pickable = allRewardOpts.filter(o => !o.isCustom);
-    if (!pickable.length || !outcomeCoupleId) return;
+    if (!pickable.length || !outcomeAccountId) return;
     let target: WagerOption;
     try {
-      const drawnId = await drawFromBag(outcomeCoupleId, "goal_reward", REWARD_POOL.map(r => r.id));
+      const drawnId = REWARD_POOL[Math.floor(Math.random() * REWARD_POOL.length)].id;
       target = pickable.find(o => o.id === drawnId) ?? pickable[Math.floor(Math.random() * pickable.length)];
     } catch {
       target = pickable[Math.floor(Math.random() * pickable.length)];
@@ -410,10 +409,10 @@ export function GoalWizard({ visible, onClose, initialCategoryId, initialTemplat
   const runSurpriseConsequence = async () => {
     if (surpriseRef.current) clearInterval(surpriseRef.current);
     const pickable = allConsOpts.filter(o => !o.isCustom);
-    if (!pickable.length || !outcomeCoupleId) return;
+    if (!pickable.length || !outcomeAccountId) return;
     let target: WagerOption;
     try {
-      const drawnId = await drawFromBag(outcomeCoupleId, "goal_consequence", CONSEQUENCE_POOL.map(c => c.id));
+      const drawnId = CONSEQUENCE_POOL[Math.floor(Math.random() * CONSEQUENCE_POOL.length)].id;
       target = pickable.find(o => o.id === drawnId) ?? pickable[Math.floor(Math.random() * pickable.length)];
     } catch {
       target = pickable[Math.floor(Math.random() * pickable.length)];
@@ -691,7 +690,7 @@ export function GoalWizard({ visible, onClose, initialCategoryId, initialTemplat
             </View>
             <View style={{ flex: 1 }}>
               <Text style={S.challengeCardTitle}>Start a Challenge</Text>
-              <Text style={S.challengeCardSub}>Compete with your partner and raise the stakes</Text>
+              <Text style={S.challengeCardSub}>Set your own stakes and raise them</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.9)" />
           </View>
@@ -819,7 +818,7 @@ export function GoalWizard({ visible, onClose, initialCategoryId, initialTemplat
                   <Text style={[S.fieldLabel, { color: colors.purple }]}>Auto Tracking</Text>
                 </View>
                 <Text style={{ fontSize: 13, color: colors.foreground, lineHeight: 20 }}>
-                  Reading today's devotional inside Us+ will automatically update this goal.{"\n"}No manual check-off required.
+                  Reading today's devotional inside Before+ will automatically update this goal.{"\n"}No manual check-off required.
                 </Text>
               </View>
             </>
@@ -1103,7 +1102,7 @@ export function GoalWizard({ visible, onClose, initialCategoryId, initialTemplat
 
               {/* COUPLE PRESETS */}
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
-                <Text style={[S.wagerSectionLabel, { color: colors.foreground }]}>Couple Presets</Text>
+                <Text style={[S.wagerSectionLabel, { color: colors.foreground }]}>Presets</Text>
               </View>
               <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: -10, lineHeight: 18 }}>
                 Enable packs to add more options

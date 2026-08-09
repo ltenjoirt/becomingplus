@@ -46,40 +46,31 @@ service cloud.firestore {
       return s is string && s.size() <= max;
     }
 
-    // Reverse index: request.auth.uid -> this app's own identity, the 4-digit
-    // invite code. REQUIRED because this app's real primary key everywhere
-    // (users/{code}, coupleId = codeA_codeB, gameSessions.participantIds) is
-    // the code, not the Firebase uid — and rules can only look up documents
-    // by exact path, never "find the doc where field X equals Y". Without
-    // this, there is no way for a rule to answer "does the signed-in user own
-    // ANY of these codes" (needed for gameSessions, fitness_profiles,
-    // checkIns). See userCodes/{uid} rules + required code change #2.
-    function myCode() {
-      return get(/databases/$(database)/documents/userCodes/$(request.auth.uid)).data.inviteCode;
+    // Reverse index: request.auth.uid -> this app's own identity, the account
+    // id. REQUIRED because this app's real primary key everywhere
+    // (users/{accountId}, the accountId field on top-level docs) is the account
+    // id, not the Firebase uid — and rules can only look up documents by exact
+    // path, never "find the doc where field X equals Y".
+    //
+    // Before+ conversion: this used to also resolve couple membership from a
+    // couples/{coupleId} document. There are no couples any more — ownership is
+    // a single comparison against the caller's own account id.
+    function myAccountId() {
+      return get(/databases/$(database)/documents/userCodes/$(request.auth.uid)).data.accountId;
     }
-    function ownsCode(code) {
+    function ownsAccount(accountId) {
       return signedIn()
+        && accountId != null
         && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-        && myCode() == code;
+        && myAccountId() == accountId;
     }
-
-    // Couple membership is read from the authoritative couple document.
-    function coupleMembers(coupleId) {
-      return get(/databases/$(database)/documents/couples/$(coupleId)).data.memberUids;
-    }
-    function isCoupleMember(coupleId) {
-      return signedIn()
-        && coupleId != null
-        && exists(/databases/$(database)/documents/couples/$(coupleId))
-        && (request.auth.uid in coupleMembers(coupleId));
-    }
-    // The doc's declared couple, when creating.
-    function docCoupleId() {
-      return request.resource.data.coupleId;
+    // The doc's declared owner, when creating.
+    function docAccountId() {
+      return request.resource.data.accountId;
     }
 
     // ── userCodes/{uid} — reverse index (uid → invite code), owner-only ───────
-    // Written by lib/pairingService.ts upsertUserCodeIndex() at every app start
+    // Written by lib/accountService.ts upsertUserCodeIndex() at every app start
     // via setDoc(..., { merge: true }) with { uid, inviteCode, updatedAt }. That
     // is an upsert, so BOTH create and update must be permitted — but ONLY for
     // the doc whose {uid} path segment is the caller's own uid. isOwnerUid(uid)
@@ -90,7 +81,7 @@ service cloud.firestore {
       allow read:          if isOwnerUid(uid);
       allow create, update: if isOwnerUid(uid)
         && request.resource.data.uid == uid
-        && bounded(request.resource.data.inviteCode, 10);
+        && bounded(request.resource.data.accountId, 32);
       allow delete:        if isOwnerUid(uid); // account deletion clears its own index
     }
 
@@ -113,7 +104,7 @@ service cloud.firestore {
     // SECURITY_AUDIT.md finding C5 describes (only ~9000 possible 4-digit
     // codes; any signed-in-read rule makes them all readable to anyone with
     // an anonymous session, which is free to obtain).
-    match /users/{code} {
+    match /users/{accountId} {
       // Read is allowed when the doc does NOT exist (existence/availability check
       // only — a non-existent doc carries no data, so this leaks nothing) OR when
       // you are the owner. This unblocks generateUniqueInviteCode() (probing free
@@ -130,6 +121,22 @@ service cloud.firestore {
       allow update: if isOwnerUid(resource.data.ownerUid)
         && request.resource.data.ownerUid == resource.data.ownerUid;
       allow delete: if isOwnerUid(resource.data.ownerUid);
+
+      // ── users/{accountId}/** — ALL of this user's own data ────────────────
+      // Everything that used to live under couples/{coupleId}/… now hangs off
+      // the owner's own document: calendarEvents, dailyReflections, usScore,
+      // outcomeRandomizer, dailyInspiration, gameHistory, savedInspirations,
+      // cheatSheets, weeklyConnection, livingFaith, settings, meta, … One rule
+      // covers all of them, present and future, rather than one match block per
+      // name (which silently 403s the moment a new subcollection is added and
+      // forgotten here).
+      //
+      // Ownership is resolved through the uid→accountId reverse index rather
+      // than the parent doc, so a subcollection stays reachable even in the
+      // window before/after the parent document itself exists.
+      match /{document=**} {
+        allow read, write: if ownsAccount(accountId);
+      }
     }
 
     // ── accountProfiles/{uid} — a signed-in account's own saved profile ───────
@@ -144,223 +151,103 @@ service cloud.firestore {
       allow read, write: if isOwnerUid(uid);
     }
 
-    // ── couples/{coupleId} — created/destroyed only by a trusted server ───────
-    // Pairing writes two users' state atomically and must be validated
-    // server-side (SECURITY_AUDIT.md C6), so clients cannot create or delete
-    // couples at all — only a Cloud Function (Admin SDK, bypasses these
-    // rules) may. Members may read; a limited self-update is allowed for the
-    // many features that patch fields on this doc directly (date preferences,
-    // preferences.improvementAreas — see lib/pairingService.ts) provided
-    // membership itself never changes.
-    match /couples/{coupleId} {
-      allow read:           if isCoupleMember(coupleId);
-      allow create, delete: if false; // Cloud Function (Admin SDK) only — see change #4
-      allow update: if isCoupleMember(coupleId)
-        && request.resource.data.memberUids == resource.data.memberUids; // membership immutable client-side
-
-      // Shareable partner profiles (name + photo only — no tokens/PII).
-      match /partners/{partnerId} {
-        allow read:  if isCoupleMember(coupleId);
-        allow write: if isCoupleMember(coupleId)
-          && bounded(request.resource.data.displayName, 100);
-      }
-
-      // Every other couple-scoped subcollection this app writes today:
-      // calendarEvents, dailyReflections, intimacyCheckIns, usScore,
-      // outcomeRandomizer, dailyInspiration, gameHistory, loveLanguageResults,
-      // loveLanguageActs, meta/playTogetherStats, favoriteConversations,
-      // sharedReflections, savedInspirations — one rule covers all of them,
-      // present and future, rather than one match block per name (which
-      // silently 403s the moment a new subcollection is added and forgotten
-      // here).
-      match /{document=**} {
-        allow read, write: if isCoupleMember(coupleId);
-      }
-    }
-
-    // ── Couple-scoped top-level collections (carry a `coupleId` field) ────────
+    // ── Owner-scoped top-level collections (carry an `accountId` field) ───────
     // goals, challenges, workloadTasks, choreTemplates, connection_entries,
     // devotionals, coupleMemories, familyNightEvents, nudges, plannedDates,
-    // savedDates, savedMeals — each confirmed via its own where("coupleId",
-    // "==", ...) query in the codebase to always carry this field.
-    function coupleScopedAllowed() {
-      return (resource != null && isCoupleMember(resource.data.coupleId))   // read/update/delete existing
-          || (request.method == 'create' && isCoupleMember(docCoupleId())); // create new
+    // savedDates, savedMeals — each queried via its own
+    // where("accountId", "==", ...) in the codebase, so all carry this field.
+    // (These stayed top-level rather than moving under users/{accountId}; the
+    // ownership check simply became a single-owner comparison.)
+    function ownerScopedAllowed() {
+      return (resource != null && ownsAccount(resource.data.accountId))   // read/update/delete existing
+          || (request.method == 'create' && ownsAccount(docAccountId())); // create new
     }
 
-    match /goals/{id}              { allow read, write: if coupleScopedAllowed(); }
-    match /challenges/{id}          { allow read, write: if coupleScopedAllowed(); }
+    match /goals/{id}              { allow read, write: if ownerScopedAllowed(); }
+    match /challenges/{id}          { allow read, write: if ownerScopedAllowed(); }
     // Verse Duel recitation attempts (subcollection of a challenge). A member of
     // the parent challenge's couple may read all attempts; a user may only
     // create/modify their OWN attempt (userId == their uid-mapped code is
     // enforced more strictly in the Phase 9 rules pass). Basic gate for now:
     // participants of the parent challenge's couple only.
-    match /challenges/{id}/verseAttempts/{attemptId} {
-      allow read, write: if isCoupleMember(
-        get(/databases/$(database)/documents/challenges/$(id)).data.coupleId
-      );
-    }
-    // Fitness Challenge workout proof records (surroundings + selfie photo URLs).
-    match /challenges/{id}/workoutProofs/{proofId} {
-      allow read, write: if isCoupleMember(
-        get(/databases/$(database)/documents/challenges/$(id)).data.coupleId
-      );
-    }
-    match /workloadTasks/{id}        { allow read, write: if coupleScopedAllowed(); }
-    match /choreTemplates/{id}       { allow read, write: if coupleScopedAllowed(); }
-    match /connection_entries/{id}   { allow read, write: if coupleScopedAllowed(); }
-    match /devotionals/{id}          { allow read, write: if coupleScopedAllowed(); }
-    match /coupleMemories/{id}       { allow read, write: if coupleScopedAllowed(); }
-    match /familyNightEvents/{id}    { allow read, write: if coupleScopedAllowed(); }
-    match /nudges/{id}               { allow read, write: if coupleScopedAllowed(); }
-    match /plannedDates/{id}         { allow read, write: if coupleScopedAllowed(); }
-    match /savedDates/{id}           { allow read, write: if coupleScopedAllowed(); }
-    match /savedMeals/{id}           { allow read, write: if coupleScopedAllowed(); }
+    // Verse Duel recitation attempts + Fitness Challenge photo proof — both
+    // belonged to head-to-head challenges deleted in Phase 2.
+    match /challenges/{id}/verseAttempts/{attemptId} { allow read, write: if false; }
+    match /challenges/{id}/workoutProofs/{proofId} { allow read, write: if false; }
+    match /devotionals/{id}          { allow read, write: if ownerScopedAllowed(); }
+    match /nudges/{id}               { allow read, write: if ownerScopedAllowed(); }
 
-    // coupleNotes/{coupleId} and familyNightBoards/{coupleId} — the coupleId
-    // IS the document ID here, not a field, so membership is checked directly
-    // against the path segment rather than resource.data.coupleId.
-    match /coupleNotes/{coupleId}        { allow read, write: if isCoupleMember(coupleId); }
-    match /familyNightBoards/{coupleId}  { allow read, write: if isCoupleMember(coupleId); }
+    // ── Deleted in Phase 2 — no Before+ build reads or writes these ───────────
+    // Shared Workload + chore library (workloadTasks, choreTemplates), the
+    // shared question feed (connection_entries), Couple Memories, Family Night,
+    // Date Night (plannedDates, savedDates) and shared meal planning
+    // (savedMeals) all required two people. Denied outright rather than left on
+    // an ownership check nothing satisfies. Existing documents are untouched;
+    // only client access is closed.
+    match /workloadTasks/{id}        { allow read, write: if false; }
+    match /choreTemplates/{id}       { allow read, write: if false; }
+    match /connection_entries/{id}   { allow read, write: if false; }
+    match /coupleMemories/{id}       { allow read, write: if false; }
+    match /familyNightEvents/{id}    { allow read, write: if false; }
+    match /plannedDates/{id}         { allow read, write: if false; }
+    match /savedDates/{id}           { allow read, write: if false; }
+    match /savedMeals/{id}           { allow read, write: if false; }
 
-    // marriage_lessons/{coupleId}_{topic}_{day} — coupleId is a PREFIX of the
-    // document ID (see app/marriage-journey.tsx), not a separate field and
-    // not the whole ID, so it's parsed out of the ID for the membership check.
-    match /marriage_lessons/{id} {
-      allow read, write: if isCoupleMember(id.split('_')[0]);
-    }
+    // Partner Notes and the Family Night board were both two-person features,
+    // deleted in Phase 2.
+    match /coupleNotes/{accountId}        { allow read, write: if false; }
+    match /familyNightBoards/{accountId}  { allow read, write: if false; }
 
-    // ── gameSessions — participants are invite CODES, not a coupleId field ────
-    // Corrected from the prior draft, which assumed resource.data.coupleId
-    // (context/GameSessionContext.tsx:55,216 shows participantIds: string[]
-    // of codes instead). ownsCode(myCode()) would be circular/redundant, so
-    // this checks membership in the array directly via the reverse index.
+    // marriage_lessons — the Marriage Journey's AI-generated lesson cache. The
+    // journey only advanced once BOTH partners finished a lesson, so the screen
+    // and its service were deleted in Phase 2. The TOPIC list survives as pure
+    // content in constants/marriagePrepTopics.ts; Phase 3 rebuilds the lesson
+    // layer as a solo course and will re-open a rule for it then.
+    match /marriage_lessons/{id} { allow read, write: if false; }
+
+    // ── Multiplayer collections — DISABLED (all two-player) ──────────────────
+    // gameSessions (+ answers), gameSessionPointers, sketchGuessMatches
+    // (+ secret), partnerQuizMatches all exist to synchronise TWO accounts
+    // through a shared game. Before+ is solo: every one of those client routes
+    // is disabled (see _disabled/app/play-*, sketch-guess, partner-quiz) and no
+    // Before+ build reads or writes these collections.
+    //
+    // Denied outright rather than left on a participant check that can no longer
+    // be satisfied — this removes the attack surface entirely while the Phase 2
+    // decision (convert to solo, or delete) is still open. Existing documents are
+    // untouched; only client access is closed.
     match /gameSessions/{id} {
-      allow read: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-        && myCode() in resource.data.participantIds;
-      allow create: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-        && myCode() in request.resource.data.participantIds;
-      allow update: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-        && myCode() in resource.data.participantIds;
-      allow delete: if false; // sessions are never deleted by the app today
-
-      match /answers/{answerId} {
-        allow read, write: if signedIn()
-          && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-          && myCode() in get(/databases/$(database)/documents/gameSessions/$(id)).data.participantIds;
-      }
+      allow read, write: if false;
+      match /answers/{answerId} { allow read, write: if false; }
     }
-
-    // ── gameSessionPointers/{coupleId:gameType} — one active session per couple
-    // per game type (race-safe find-or-create). Membership is derived from the
-    // DOCUMENT ID (coupleId:gameType), not resource.data — the find-or-create
-    // transaction reads this doc BEFORE it exists (resource == null), and a rule
-    // that dereferenced resource.data.coupleId would error on that read and deny
-    // it, breaking the whole transaction. The id is always present, so id-based
-    // membership works for the not-yet-created case too. Create/update also pin
-    // the stored coupleId to the id so it can't be spoofed.
-    match /gameSessionPointers/{id} {
-      function pointerCoupleId() { return id.split(':')[0]; }
-      allow read: if signedIn()
-        && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-        && myCode() in pointerCoupleId().split('_');
-      allow create, update: if signedIn()
-        && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-        && myCode() in pointerCoupleId().split('_')
-        && request.resource.data.coupleId == pointerCoupleId();
-      allow delete: if false;
-    }
-
-    // ── sketchGuessMatches/{id} — Sketch & Guess (its OWN collection, separate
-    // from gameSessions). Same membership model: only a participant (by invite
-    // code, via the reverse index) may read/create/update; never deleted here.
+    match /gameSessionPointers/{id} { allow read, write: if false; }
     match /sketchGuessMatches/{id} {
-      allow read: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-        && myCode() in resource.data.participants;
-      allow create: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-        && myCode() in request.resource.data.participants;
-      allow update: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-        && myCode() in resource.data.participants;
-      allow delete: if false;
-
-      // The round's secret prompt + choices. Readable ONLY by the current
-      // Artist (so the Guesser's device can never fetch the answer); writable by
-      // any participant (the Artist prepares choices / records their pick).
-      match /secret/{doc} {
-        allow read: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-          && myCode() == get(/databases/$(database)/documents/sketchGuessMatches/$(id)).data.artistCode;
-        allow write: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-          && myCode() in get(/databases/$(database)/documents/sketchGuessMatches/$(id)).data.participants;
-      }
+      allow read, write: if false;
+      match /secret/{doc} { allow read, write: if false; }
     }
+    match /partnerQuizMatches/{id} { allow read, write: if false; }
 
-    // ── partnerQuizMatches/{id} — "How Well Do You Know Your Partner?" ─────────
-    // Participant-scoped, same shape as sketchGuessMatches: only the two paired
-    // members can read/create/update their match; matches are never deleted by
-    // the client (a rematch resets the same doc). No secret subcollection — each
-    // round's picks are compared only after both partners have submitted.
-    match /partnerQuizMatches/{id} {
-      allow read: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-        && myCode() in resource.data.participants;
-      allow create: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-        && myCode() in request.resource.data.participants;
-      allow update: if signedIn() && exists(/databases/$(database)/documents/userCodes/$(request.auth.uid))
-        && myCode() in resource.data.participants;
-      allow delete: if false;
-    }
-
-    // ── checkIns/{userId}_{date} — owner always; partner ONLY when the doc is
-    // couple-mode and actually carries coupleId (context/CheckInContext.tsx's
-    // CheckIn.coupleId is OPTIONAL — solo check-ins omit it entirely). The
-    // prior draft's coupleId-only check would have denied a solo user read
-    // access to their OWN check-in, since resource.data.coupleId is undefined
-    // for them. Fixed to check ownership first, couple membership second.
-    match /checkIns/{id} {
-      allow read: if signedIn() && (
-        ownsCode(resource.data.userId) ||
-        (resource.data.coupleId != null && isCoupleMember(resource.data.coupleId))
-      );
-      allow create: if signedIn() && ownsCode(request.resource.data.userId);
-      allow update: if signedIn() && ownsCode(resource.data.userId);
-      // Delete mirrors read: you may delete your OWN check-in, or a couple
-      // member may delete a couple-scoped one. Required by the "Reset Daily
-      // Check-In" flow (CheckInContext.resetTodayCheckIn), which clears the
-      // per-user docs; previously `if false` denied every client delete.
-      allow delete: if signedIn() && (
-        ownsCode(resource.data.userId) ||
-        (resource.data.coupleId != null && isCoupleMember(resource.data.coupleId))
-      );
-    }
-
-    // ── fitness_profiles/{userId} — owner read/write; partner READ only ───────
-    // (context/FitnessContext.tsx reads a partner's profile directly by code,
-    // no coupleId field exists on this doc). Partnership is derived from the
-    // profile owner's own users/{userId}.pairedWithCode, not a stored field
-    // here — no extra data needed beyond what registration already writes.
+    // ── fitness_profiles/{userId} — owner-only ────────────────────────────────
+    // Us+ additionally let a PARTNER read this profile (resolved through the
+    // owner's pairedWithCode). There is no partner in Before+ and no
+    // pairedWithCode field any more, so this is now strict single ownership.
     match /fitness_profiles/{userId} {
-      allow read: if signedIn() && (
-        ownsCode(userId) ||
-        (exists(/databases/$(database)/documents/users/$(userId))
-          && get(/databases/$(database)/documents/users/$(userId)).data.pairedWithCode != null
-          && ownsCode(get(/databases/$(database)/documents/users/$(userId)).data.pairedWithCode))
-      );
-      allow write: if signedIn() && ownsCode(userId);
+      allow read, write: if signedIn() && ownsAccount(userId);
     }
 
     // ── reflections/{userId}/entries/{entryId} — PRIVATE, owner-only ──────────
-    // lib/reflectionService.ts's own comment: "solo journaling... only ever
-    // becomes couple-visible if the user explicitly shares a specific entry"
-    // — shared copies land in couples/{coupleId}/sharedReflections, already
-    // covered by the couples wildcard above. No partner access belongs here.
+    // Solo journaling. In Us+ an entry could be explicitly shared into
+    // couples/{coupleId}/sharedReflections; Before+ has no one to share with, so
+    // these entries are private, full stop.
     match /reflections/{userId}/entries/{entryId} {
-      allow read, write: if ownsCode(userId);
+      allow read, write: if ownsAccount(userId);
     }
 
     // ── workout_sessions/{id} — owner-only, keyed by a `userId` field ─────────
     match /workout_sessions/{id} {
       allow read, write: if signedIn() && (
-        (resource != null && ownsCode(resource.data.userId)) ||
-        (request.method == 'create' && ownsCode(request.resource.data.userId))
+        (resource != null && ownsAccount(resource.data.userId)) ||
+        (request.method == 'create' && ownsAccount(request.resource.data.userId))
       );
     }
 
@@ -373,39 +260,15 @@ service cloud.firestore {
       allow read, update, delete: if false;
     }
 
-    // ── Step Showdown challenges (Phase 6) ───────────────────────────────────
-    // One shared doc per challenge, scoped to a couple. Both partners (couple
-    // members) can read; the creator creates; either participant can update
-    // (accept / decline / activate). Per-participant STEP TOTALS live in the
-    // participants subcollection and get their own stricter rules in Phase 7
-    // (each partner may only write their OWN participant doc, never the other's).
+    // ── Step Showdown challenges — DISABLED (two-player) ─────────────────────
+    // Step Showdown is a head-to-head step race between two accounts. Before+ is
+    // solo, the client route is disabled (_disabled/app/step-showdown.tsx), and
+    // no Before+ build writes here. Denied outright rather than left on a
+    // couple-membership check that can no longer be satisfied.
     match /stepChallenges/{challengeId} {
-      allow read:   if signedIn() && isCoupleMember(resource.data.coupleId);
-      allow create: if signedIn()
-                     && isCoupleMember(request.resource.data.coupleId)
-                     && ownsCode(request.resource.data.createdBy);
-      allow update: if signedIn() && isCoupleMember(resource.data.coupleId);
-      allow delete: if signedIn() && ownsCode(resource.data.createdBy);
-
-      // Per-user step progress. A user may write ONLY their own doc (path
-      // segment {userId} must be the writer's own invite code), and totals may
-      // never decrease. Both partners may READ both docs (couple membership).
+      allow read, write: if false;
       match /participants/{userId} {
-        allow read:   if signedIn() && isCoupleMember(resource.data.coupleId);
-        allow create: if signedIn()
-                       && ownsCode(userId)
-                       && userId == request.resource.data.userId
-                       && isCoupleMember(request.resource.data.coupleId)
-                       && request.resource.data.steps is number
-                       && request.resource.data.steps >= 0;
-        allow update: if signedIn()
-                       && ownsCode(userId)
-                       && isCoupleMember(resource.data.coupleId)
-                       && request.resource.data.userId == resource.data.userId
-                       && request.resource.data.coupleId == resource.data.coupleId
-                       && request.resource.data.steps is number
-                       && request.resource.data.steps >= resource.data.steps;   // monotonic
-        allow delete: if false;
+        allow read, write: if false;
       }
     }
 

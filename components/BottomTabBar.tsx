@@ -7,7 +7,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { useTheme } from "../context/ThemeContext";
 import { useChallenges } from "../context/ChallengesContext";
-import { useIntimacyCheckIn } from "../context/IntimacyCheckInContext";
 import { useCheckIn, todayStr } from "../context/CheckInContext";
 import { NotificationBadge } from "./ui";
 import { NAV_HEIGHT, NAV_BOTTOM_GAP, SCREEN_HORIZONTAL_MARGIN } from "../constants/navigation";
@@ -60,8 +59,6 @@ const TABS: TabMeta[] = [
   { route: "index",      label: "Home",       icon: "home",   iconSize: 21, iconDY: 0 },
   { route: "goals",      label: "Grow",       icon: "leaf",   iconSize: 22, iconDY: 0 },
   { route: "challenges", label: "Challenges", icon: "trophy", iconSize: 21, iconDY: 1 },
-  { route: "workload",   label: "Tasks",      icon: "list",   iconSize: 21, iconDY: 0 },
-  { route: "us",         label: "Us",         icon: "heart",  iconSize: 21, iconDY: 1 },
 ];
 const TAB_ROUTE_NAMES = new Set(TABS.map(t => t.route));
 
@@ -110,14 +107,13 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
   const { colors, darkMode } = useTheme();
 
   const { pendingChallenges, confirmingChallenges }     = useChallenges();
-  const { needsBadge: intimacyBadge }                   = useIntimacyCheckIn();
   const { myCheckIn, partnerCheckIn, reflectionViewed } = useCheckIn();
   const today  = todayStr();
-  const bothIn = myCheckIn?.date === today && partnerCheckIn?.date === today;
+  // Before+ is solo — the check-in badge reflects the user's own entry.
+  const bothIn = myCheckIn?.date === today;
   const badgeFor = (route: string): number =>
     route === "index"        ? (bothIn && !reflectionViewed ? 1 : 0)
     : route === "challenges" ? pendingChallenges.length + confirmingChallenges.length
-    : route === "us"         ? (intimacyBadge ? 1 : 0)
     : 0;
 
   const visibleRoutes = state.routes.filter(r => TAB_ROUTE_NAMES.has(r.name));

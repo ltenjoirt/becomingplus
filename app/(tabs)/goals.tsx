@@ -101,7 +101,7 @@ function FadeInView({ children, delay = 0, style }: { children: React.ReactNode;
 // activity." No new image assets — a large, low-opacity icon watermark of
 // the category's own icon stands in for illustration, matching the same
 // "lean on Ionicons + gradients, not new imagery" call made in the original
-// Grow Together redesign.
+// Grow redesign.
 
 type FeaturedSelection =
   | { kind: "goal"; goal: Goal; started: boolean }
@@ -249,9 +249,8 @@ function FeaturedJourneyCard({ selection, flagship, S, colors, onOpenChallenge, 
 // category screens until later phases rebuild them.
 const GROW_CATEGORIES: { title: string; icon: string; desc: string; colorKey: LifeCategory; category?: LifeCategory; route?: string }[] = [
   { title: "Relationships", icon: "heart-outline",   desc: "Strengthen your relationship intentionally.", colorKey: "Marriage", route: "/relationships-category" },
-  { title: "Faith",         icon: "book-outline",    desc: "Grow closer to God together.",                colorKey: "Faith",    route: "/faith-category" },
-  { title: "Home",          icon: "home-outline",    desc: "Build a life you're both proud of.",          colorKey: "Home",     route: "/home-category" },
-  { title: "Health",        icon: "barbell-outline", desc: "Build healthy habits together.",              colorKey: "Fitness",  route: "/health-category" },
+  { title: "Faith",         icon: "book-outline",    desc: "Grow closer to God.",                colorKey: "Faith",    route: "/faith-category" },
+  { title: "Health",        icon: "barbell-outline", desc: "Build healthy habits.",              colorKey: "Fitness",  route: "/health-category" },
 ];
 
 // ── Shared styles for the small "Log Together" amount-entry modal ────────────
@@ -280,7 +279,7 @@ export default function GoalsScreen() {
   const myName      = user?.name    ?? "You";
   const partnerName = partner?.name ?? "Partner";
 
-  // ── Grow Together: journeys from the Challenge/growActivity system ─────────
+  // ── Grow: journeys from the Challenge/growActivity system ─────────
   const growChallenges = useMemo(
     // Save Together was removed — never surface any legacy growActivity "save"
     // challenge (from old cached/Firestore data) as a journey, so the feature
@@ -323,9 +322,9 @@ export default function GoalsScreen() {
     setLogChallengeId(null);
   };
 
-  // ── Grow Together celebration — Firebase-driven so both phones see it ─────
+  // ── Grow celebration — Firebase-driven so both phones see it ─────
   // Shows whenever a completed GT challenge has NOT been acked by this user.
-  const myCode = user?.inviteCode ?? "";
+  const myCode = user?.accountId ?? "";
   const [growCelebId, setGrowCelebId] = useState<string | null>(null);
   const [showGrowCeleb, setShowGrowCeleb] = useState(false);
   const growCelebChallenge = growCelebId ? completedChallenges.find(c => c.id === growCelebId) ?? null : null;
@@ -359,12 +358,12 @@ export default function GoalsScreen() {
       >
         {/* Top bar */}
         <View style={[S.topBar, { paddingTop: insets.top + 12 }]}>
-          <Text style={[S.topBarLogo, { color: colors.primary }]}>Us+</Text>
+          <Text style={[S.topBarLogo, { color: colors.primary }]}>Before+</Text>
         </View>
 
         {/* Page title */}
         <View style={{ paddingHorizontal: 24, paddingBottom: 32 }}>
-          <Text style={S.title}>Grow Together</Text>
+          <Text style={S.title}>Grow</Text>
           <Text style={[S.subtitle, { color: colors.mutedForeground }]}>
             Build a stronger relationship, one step at a time.
           </Text>
@@ -388,14 +387,14 @@ export default function GoalsScreen() {
             </View>
           ))}
 
-          {/* Continue Growing Together — the single hero/featured card and the
+          {/* Keep Growing — the single hero/featured card and the
               page's focal point: the couple's ONE recommended journey. The
               section title is hidden in the empty state (the card itself becomes
               the "Start Your First Journey" invitation). */}
           <FadeInView>
             <View>
               {featuredSelection.kind !== "suggestion" && (
-                <Text style={[S.sectionTitle, { color: colors.foreground }]}>Continue Growing Together</Text>
+                <Text style={[S.sectionTitle, { color: colors.foreground }]}>Keep Growing</Text>
               )}
               <FeaturedJourneyCard
                 selection={featuredSelection}
@@ -504,7 +503,7 @@ export default function GoalsScreen() {
         </Pressable>
       </Modal>
 
-      {/* ── Grow Together Celebration ── */}
+      {/* ── Grow Celebration ── */}
       {showGrowCeleb && growCelebChallenge && (
         <GrowTogetherCelebration
           visible={showGrowCeleb}

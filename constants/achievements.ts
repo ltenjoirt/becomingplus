@@ -18,7 +18,7 @@ export const ACHIEVEMENTS: Badge[] = [
   { id: "streak_30",      emoji: "🌟", label: "Month Strong",   desc: "30 days of consistent activity" },
   { id: "goal_crusher",   emoji: "🎯", label: "Goal Crusher",   desc: "Completed 5 shared goals" },
   { id: "streak_100",     emoji: "🔗", label: "Unstoppable",    desc: "100-day streak together" },
-  { id: "streak_365",     emoji: "💍", label: "Us+ Vets",       desc: "365-day streak — legendary" },
+  { id: "streak_365",     emoji: "💍", label: "Before+ Legend",       desc: "365-day streak — legendary" },
   { id: "verse_master",   emoji: "📖", label: "Verse Master",   desc: "Completed 5 Verse Duels together" },
   { id: "bible_scholar",  emoji: "📚", label: "Bible Scholar",  desc: "Completed 5 Bible Trivia duels" },
   { id: "chore_champion", emoji: "🧹", label: "Chore Champion", desc: "Won 3 Chore Races" },

@@ -14,10 +14,9 @@ import { useRouter } from "expo-router";
 import { ThemeColors } from "../../constants/Themes";
 import { FullThemeColors } from "../../context/ThemeContext";
 import { HomeLayout } from "../../constants/homeLayout";
-import { PLAY_GAMES } from "../../constants/playGames";
 import { HomeHero } from "../../components/HomeHero";
+import { CalendarPickerModal } from "../../components/CalendarPickerModal";
 import { selectHero, type HeroContext } from "../../lib/homeHero";
-import { usePlayTogetherStats } from "../../lib/playTogetherStatsService";
 import { useDevOverrides, applyCelebrationOverride } from "../../lib/devOverrides";
 import { devNow, devNowMs, useDevClock } from "../../lib/devClock";
 import { useLocalDateKey } from "../../lib/dailyCycle";
@@ -35,12 +34,11 @@ if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 import { ProgressBar, SectionHeader, NotificationBadge, AnimatedPressable } from "../../components/ui";
-import { useUser, getConnectionLabel } from "../../context/UserContext";
+import { useUser } from "../../context/UserContext";
 import { selectDailyQuestion } from "../../lib/checkInQuestionSelector";
 import { shouldAutoOpenDailyCheckIn, consumeDailyCheckInPrompt } from "../../lib/dailyCheckInGate";
 import { shouldAutoOpenWeeklyCheckIn, consumeWeeklyCheckInPrompt } from "../../lib/weeklyCheckInGate";
 import { useTheme } from "../../context/ThemeContext";
-import { useCalendar } from "../../context/CalendarContext";
 import { useChallenges, Challenge } from "../../context/ChallengesContext";
 import { useGoals, Goal } from "../../context/GoalsContext";
 import { buildActiveJourneys, ActiveJourney, PRIORITY_ACCENT } from "../../lib/activeJourneys";
@@ -50,27 +48,13 @@ import {
   useCheckIn, todayStr,
   SoloMood, SoloFocus, CoupleMood, ConnectionLevel, IntimacyStatus, CheckIn,
 } from "../../context/CheckInContext";
-import { useSavedMeals, SavedMeal, MealCategory } from "../../context/SavedMealsContext";
-import { usePendingGameSessions } from "../../context/GameSessionContext";
-import { usePendingSketchMatches } from "../../lib/sketchGuess";
-import { usePartnerNotes, PartnerNote } from "../../context/PartnerNotesContext";
-import { parseRelationshipDate } from "../../components/TimeTogether";
-import { CalendarPickerModal } from "../../components/CalendarPickerModal";
-import { useRelationshipSnapshot } from "../../context/RelationshipSnapshotContext";
 import { useDevotional } from "../../context/DevotionalContext";
 import { useLivingFaith } from "../../context/LivingFaithContext";
-import { useWeeklyConnection } from "../../context/WeeklyConnectionContext";
 import { useNotifications } from "../../context/NotificationsContext";
 import { useFitness } from "../../context/FitnessContext";
-import { useUsScore, getTier } from "../../context/UsScoreContext";
-import { usePlannedDates } from "../../context/PlannedDatesContext";
-import { useDatePreferences } from "../../context/DatePreferencesContext";
-import { useSavedDates } from "../../context/SavedDatesContext";
-import { generateRecommendationList, todayEpochDay, currentSeason, DateRecommendation } from "../../lib/dateRecommendation";
 import Avatar from "../../components/Avatar";
 import { BlurView } from "expo-blur";
 import InspirationCard from "../../components/InspirationCard";
-import RelationshipStreakCard from "../../components/RelationshipStreakCard";
 import { AnimatedStreakFlame } from "../../components/AnimatedStreakFlame";
 import { AnimatedStreakTrophy } from "../../components/AnimatedStreakTrophy";
 
@@ -607,7 +591,7 @@ function MonthCalendar({ history, colors }: { history: string[]; colors: FullThe
 
 // ── Priority Card ──────────────────────────────────────────────────────────────
 // Apple Music album-row style card for "Today's Priorities" (Daily Check-In,
-// Daily Devotional, Workout Together, and any Goal/Fitness journey): large
+// Daily Devotional, Workout, and any Goal/Fitness journey): large
 // icon, bold title, one short subtitle — nothing else. Every card renders at
 // the exact same width/height (square, sized off screen width so ~2.3 are
 // visible per row) — only the icon and accent color differ card to card, so
@@ -1208,7 +1192,7 @@ function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerNam
     onSubmit(mood, false, currentQ);
   };
 
-  // "💙 Let My Partner Know" — this isn't messaging, just a gentle signal.
+  // "💙 Note to Self" — this isn't messaging, just a gentle signal.
   // Show the confirmation in place first; the actual submit (and modal
   // close) happens after the moment has had room to land, or immediately
   // if the user taps Done early.
@@ -1427,7 +1411,7 @@ function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerNam
                         disabled={submitting}
                       >
                         <LinearGradient colors={["#3B82F6", "#6366F1"]} style={S.confirmGrad}>
-                          <Text style={S.confirmBtnText}>💙 Let My Partner Know</Text>
+                          <Text style={S.confirmBtnText}>💙 Note to Self</Text>
                         </LinearGradient>
                       </Pressable>
                     </View>
@@ -1450,11 +1434,10 @@ function CoupleCheckInModal({ visible, onClose, onSubmit, submitting, partnerNam
 // on mount (see the `avatarEnter` wrapper at the call site) since these
 // photos are meant to read as the emotional focal point of the screen.
 // Tapping either avatar opens the shared relationship profile.
-function CheckInAvatarRow({ myName, partnerName, myPhoto, partnerPhoto, checkedInToday, partnerCheckedIn, hasUnread, colors, S, onPress }: {
+function CheckInAvatarRow({ myName, partnerName, myPhoto, partnerPhoto, checkedInToday, partnerCheckedIn, colors, S, onPress }: {
   myName: string; partnerName: string;
   myPhoto?: string | null; partnerPhoto?: string | null;
   checkedInToday: boolean; partnerCheckedIn: boolean;
-  hasUnread: boolean;
   colors: FullThemeColors;
   S: ReturnType<typeof makeStyles>;
   onPress: () => void;
@@ -1467,7 +1450,6 @@ function CheckInAvatarRow({ myName, partnerName, myPhoto, partnerPhoto, checkedI
             <Avatar uri={myPhoto ?? undefined} name={myName} textSize={26} textColor="#fff" />
           </View>
         </View>
-        {hasUnread && <View style={[S.avatarRowBadge, { borderColor: colors.background }]} />}
       </View>
       {/* Overlap increased slightly (-26 → -30) so the pair reads as more
           visually connected, scaled up along with the larger avatar size. */}
@@ -1484,9 +1466,6 @@ function CheckInAvatarRow({ myName, partnerName, myPhoto, partnerPhoto, checkedI
 export default function HomeScreen() {
   const [section, setSection] = useState<HomeSection>("home");
 
-  if (section === "meals") {
-    return <SavedMealsSection onBack={() => setSection("home")} />;
-  }
   return <HomeContent onGoToMeals={() => setSection("meals")} />;
 }
 
@@ -1519,45 +1498,26 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // covers the badge's default offsetTop (-6) + half its height (~9.5) with
   // room to spare, regardless of device size. See the ScrollView below.
   const PRIORITY_BADGE_HEADROOM = 14;
-  const { user, partner, coupleId, mode, photoListenerActive, partnerRecords, healPartnerPhoto } = useUser();
+  const { user, partner, accountId, mode } = useUser();
 
-  // ── Pending game badge (Play Together) ──────────────────────────────────────
-  // Count games WAITING ON ME (needs my next action), from the existing real-time
-  // session data — no new writes/mechanics. gameSessions: my turn (turnState) or
-  // I haven't answered yet ("Your Turn", the app's own definition). Sketch & Guess
-  // (separate collection): a match in the lobby I haven't readied into (partner
-  // started, I haven't joined). Excludes completed / abandoned / waiting-on-partner.
-  const myGameCode = user?.inviteCode ?? null;
-  const pendingGameSessions  = usePendingGameSessions(myGameCode);
-  const pendingSketchMatches = usePendingSketchMatches(myGameCode);
-  const sessionsWaitingOnMe = useMemo(() => pendingGameSessions.filter(s => {
-    if (!myGameCode) return false;
-    if (s.status === "completed" || (s as any).abandoned) return false;
-    if (s.turnState) return s.turnState.outcome?.status === "playing" && s.turnState.currentTurn === myGameCode;
-    if (s.status === "ready_to_compare") return false;      // I've responded → waiting on partner/results
-    return !s.completedBy.includes(myGameCode);             // "Your Turn" — I haven't responded
-  }), [pendingGameSessions, myGameCode]);
-  const sketchWaitingOnMe = useMemo(
-    () => pendingSketchMatches.filter(m => m.status === "lobby" && !(m.ready?.[myGameCode ?? ""])),
-    [pendingSketchMatches, myGameCode],
-  );
-  const pendingGameCount = sessionsWaitingOnMe.length + sketchWaitingOnMe.length;
-  useEffect(() => {
-    if (!__DEV__) return;
-    console.log("[PlayBadge] activeSessions:", pendingGameSessions.length, "sketchActive:", pendingSketchMatches.length,
-      "| waitingOnMe:", pendingGameCount,
-      "| ids:", [...sessionsWaitingOnMe.map(s => `${s.id}:${s.status}`), ...sketchWaitingOnMe.map(m => `${m.id}:${m.status}`)]);
-  }, [pendingGameSessions, pendingSketchMatches, sessionsWaitingOnMe, sketchWaitingOnMe, pendingGameCount]);
+  // The Play Together pending-game badge lived here. All multiplayer games were
+  // deleted in Phase 2, so there is nothing to count.
+  const pendingGameCount = 0;
 
   const [homeDebugTaps, setHomeDebugTaps] = useState(0);
   const [showHomeDebug, setShowHomeDebug] = useState(false);
   // Phase 2: local-only expand/collapse for Today's Focus (not persisted).
   const [prioritiesExpanded, setPrioritiesExpanded] = useState(false);
-  const isSolo = user?.relationshipType === "solo";
-  const label = getConnectionLabel(user?.relationshipType);
+  const isSolo = true;   // Before+ is always solo
+  // Us+ chose partner wording ("spouse"/"friend"/"teammate") from the
+  // relationship type. Before+ has no second person, so the few remaining
+  // readers of `label` get one fixed, self-directed set. Phase 2 removes them.
+  const label = {
+    partnerWord: "you", PartnerWord: "You",
+    statusCard: "Your Progress", statusTitle: "Your Progress", pairedEmoji: "🌱",
+  };
   const { colors, darkMode } = useTheme();
   const { goals, checkIn: checkInGoal, logWalk, deleteGoal, archiveGoal, pauseGoal, restartGoal, updateGoal, mySlot } = useGoals();
-  const { savedMeals } = useSavedMeals();
   const {
     activeChallenges: allActiveChallenges, completedChallenges: allCompletedChallenges,
     logGrowTogether, pauseChallenge, resumeChallenge, restartChallenge, archiveChallenge,
@@ -1567,13 +1527,9 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // the hero's daily-progress stats.
   const completedChallenges = useMemo(() => allCompletedChallenges.filter(c => c.mode !== "grow_together"), [allCompletedChallenges]);
   const { streak, recordActivity, freezeJustUsedToday, clearFreezeNotice } = useStreak();
-  const { events } = useCalendar();
   const { myCheckIn, partnerCheckIn, submitSoloCheckIn, submitCoupleCheckIn, submitting: checkInSubmitting, reflectionViewed } = useCheckIn();
-  const { notes: partnerNotes, hasUnread: notesUnread, sending: notesSending, sendNote, markRead: markNotesRead } = usePartnerNotes();
-  const { snapshot: relSnapshot } = useRelationshipSnapshot();
   const { devotional, myProgress: devotMyProg, partnerProgress: devotPartnerProg, bothComplete: devotBothComplete, myComplete: devotMyComplete } = useDevotional();
   const livingFaith = useLivingFaith();
-  const weeklyConnection = useWeeklyConnection();
   const {
     todayWorkout: fitnessTodayWorkout, completedDates: fitnessCompleted,
     bothDoneToday: fitnessBothDone, partnerTodayDone: fitnessPartnerDone,
@@ -1581,16 +1537,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     weeklyCompletion: fitnessWeeklyCompletion, paused: fitnessPaused, archived: fitnessArchived,
     pauseFitnessJourney, resumeFitnessJourney, restartFitnessProgress, archiveFitnessJourney,
   } = useFitness();
-  const { score: usScore, todayDelta: usScoreDelta, tier: usTier, addEvent: addScoreEvent } = useUsScore();
-  const { completedDates: plannedCompletedDates } = usePlannedDates();
-  const { datePreferences, markRecommendationDone } = useDatePreferences();
-  const { addSavedDate, isDateSaved } = useSavedDates();
-
-  // On every home-screen mount, do a one-shot Firestore sync of partner photos
-  // to recover from any updates missed while the app was backgrounded/offline.
-  React.useEffect(() => {
-    healPartnerPhoto();
-  }, []);
 
   // Real goal stats — source of truth is the goals context
   const activeGoalsCount = goals.length;
@@ -1599,22 +1545,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   const partnerCheckedIn  = partnerCheckIn?.date === todayStr();
   const orbState = checkedInToday && partnerCheckedIn ? "both" as const : (checkedInToday || partnerCheckedIn) ? "one" as const : "none" as const;
   // Calendar events for the next 7 days — derived from CalendarContext (real data only)
-  const upcomingEvents = useMemo(() => {
-    const results: { id: string; title: string; day: string; time: string; color: string }[] = [];
-    const now = new Date();
-    for (let i = 0; i <= 7; i++) {
-      const d = new Date(now);
-      d.setDate(now.getDate() + i);
-      const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-      const dayLabel = i === 0 ? "Today" : i === 1 ? "Tomorrow"
-        : d.toLocaleDateString("en-US", { weekday: "long" });
-      (events[key] ?? []).forEach((ev, idx) => {
-        results.push({ id: `${key}-${idx}`, title: ev.title, day: dayLabel, time: ev.time, color: ev.color });
-      });
-    }
-    return results.slice(0, 5);
-  }, [events]);
-
   const sortedGoals = useMemo(() => {
     const today = new Date().toISOString().split("T")[0];
     const later = new Date();
@@ -1637,7 +1567,8 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     });
   }, [goals]);
 
-  const appMode: "solo" | "couple" = user?.appMode ?? (mode === "paired" ? "couple" : "solo");
+  // Before+ has exactly one mode.
+  const appMode: "solo" | "couple" = "solo";
   const checkInEnabled = user?.enableDailyCheckIn !== false;
 
   // ── ONE shared Daily-vs-Weekly Check-In rule ────────────────────────────────
@@ -1647,9 +1578,12 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // or prompted together. The next calendar day the Daily Check-In returns
   // normally (unless a Weekly is due again). Both the Home priority cards AND the
   // app-opening prompt read these same values so they can't disagree.
-  const weeklyDueToday  = weeklyConnection.available;                       // it's the connection day
-  const weeklyCompleted = weeklyConnection.status === "completed";
-  const weeklyPending   = weeklyDueToday && !weeklyCompleted;              // due and not yet done
+  // The couple's Weekly Connection was deleted in Phase 2. A solo Weekly
+  // Check-In is a Before+ concept that Phase 3 will define; until then nothing
+  // is ever "due", so the Daily Check-In is never displaced.
+  const weeklyDueToday  = false;
+  const weeklyCompleted = false;
+  const weeklyPending   = false;
   // Daily participates only when the Weekly isn't taking over today.
   const dailyCheckInActive = mode === "paired" && checkInEnabled && !weeklyDueToday;
 
@@ -1724,13 +1658,9 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // Daily one — once per launch, and only after the weekly record has loaded so
   // `weeklyPending` is accurate (no spurious open before data arrives). If the
   // Weekly is already completed, nothing opens and the user lands on Home.
-  useEffect(() => {
-    if (weeklyConnection.loading) return;
-    if (!weeklyPending) return;
-    if (!shouldAutoOpenWeeklyCheckIn(todayStr())) return;
-    consumeWeeklyCheckInPrompt(todayStr());
-    router.push("/weekly-connection" as any);
-  }, [weeklyConnection.loading, weeklyPending]);
+  // Us+ auto-opened the couple's Weekly Connection here. That whole ritual is
+  // built on two people's answers and is disabled in Before+ (see _disabled/),
+  // so nothing auto-opens. Phase 2 decides what a solo weekly review looks like.
   const [coachCardDismissed, setCoachCardDismissed] = useState(false);
   const [deleteTarget,    setDeleteTarget]    = useState<Goal | null>(null);
   const [longPressTarget, setLongPressTarget] = useState<Goal | null>(null);
@@ -1745,7 +1675,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     goals,
     mySlot,
     challenges: allActiveChallenges.filter(c => c.mode === "grow_together"),
-    myInviteCode: user?.inviteCode ?? "",
+    myInviteCode: user?.accountId ?? "",
     partnerName: partner?.name ?? "your partner",
     hasPartner,
     colors,
@@ -1762,13 +1692,12 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       archived: fitnessArchived,
     } : null,
   }), [
-    goals, mySlot, allActiveChallenges, user?.inviteCode, partner?.name, hasPartner, colors,
+    goals, mySlot, allActiveChallenges, user?.accountId, partner?.name, hasPartner, colors,
     devotional, devotMyProg, devotBothComplete, devotMyComplete, fitnessProfile, fitnessTodayWorkout,
     fitnessCompleted, fitnessWeeklyCompletion, fitnessPartnerDone, fitnessBothDone,
     fitnessPaused, fitnessArchived,
   ]);
 
-  const { stats: playStats } = usePlayTogetherStats(coupleId);
 
   // Dev-only overrides (force/expire celebration; simulated clock). Inert in
   // production. `devClockOffset` re-renders when the simulated time is shifted.
@@ -1811,7 +1740,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     return () => { if (timer) clearTimeout(timer); sub.remove(); };
   }, [bothCheckedInAt, devClockOffset]);
 
-  const playedTogetherToday = (playStats.lastPlayedAt ?? "").slice(0, 10) === todayStr();
+  const playedTogetherToday = false;   // Play Together deleted in Phase 2
   const celebrationActiveEffective = applyCelebrationOverride(celebrationActive);
 
   // ── Dynamic Hero context — built ONLY from data already loaded above; never
@@ -1824,21 +1753,12 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     const timeOfDay = (h < 5 ? "night" : h < 12 ? "morning" : h < 17 ? "afternoon" : "evening") as HeroContext["timeOfDay"];
     const today = todayStr();
 
-    // Relationship length — from the stored start date only.
-    let daysTogether: number | null = null;
-    let marriedYears: number | null = null;
-    let isAnniversaryToday = false;
-    if (user?.relationshipStartDate) {
-      const start = new Date(user.relationshipStartDate);
-      if (!isNaN(start.getTime())) {
-        const d = Math.floor((now.getTime() - start.getTime()) / 86_400_000);
-        if (d >= 0) daysTogether = d;
-        const years = daysTogether != null ? Math.floor(daysTogether / 365.25) : 0;
-        if (user.relationshipType === "married" && years >= 1) marriedYears = years;
-        isAnniversaryToday = daysTogether != null && daysTogether >= 365
-          && now.getMonth() === start.getMonth() && now.getDate() === start.getDate();
-      }
-    }
+    // Us+ derived "days together" / "married N years" / "anniversary today"
+    // from a shared relationship start date. Before+ has no shared
+    // relationship, so these hero variants never fire.
+    const daysTogether: number | null = null;
+    const marriedYears: number | null = null;
+    const isAnniversaryToday = false;
 
     const streakCount = streak.couple ?? 0;
     const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 250, 300, 365];
@@ -1892,7 +1812,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       daysTogether,
       marriedYears,
       completedChallengesCount: completedChallenges.length,
-      dateNightsCount: plannedCompletedDates?.length ?? null,
+      dateNightsCount: null,   // date features deleted in Phase 2
       faithEnabled,
       // check-in celebration → daily progress
       checkInCelebrationActive: (checkedInToday && partnerCheckedIn) && celebrationActiveEffective,
@@ -1900,69 +1820,16 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       gratitudePending,
       playedTogetherToday,
     };
-  }, [mode, user?.name, partner?.name, user?.relationshipStartDate, user?.relationshipType, user?.faithPreference,
+  }, [mode, user?.name, partner?.name, user?.relationshipType, user?.faithPreference,
       streak.couple, streak.lastBothActiveDate, streak.lastActiveDate,
       checkedInToday, partnerCheckedIn, checkInEnabled, weeklyDueToday,
-      completedChallenges, activeJourneys, plannedCompletedDates,
+      completedChallenges, activeJourneys,
       celebrationActiveEffective, devOv.celebration, devClockOffset, devotBothComplete, devotMyComplete, playedTogetherToday]);
 
   const hero = useMemo(() => selectHero(heroCtx), [heroCtx]);
 
-  // ── Date Night Idea — the once-per-day personalized recommendation ──────────
-  // Deterministic per day (both partners match). `avoidIds` = ideas completed on
-  // PRIOR days, so today's pick stays stable even after the couple marks it done
-  // (which instead flips dateNightDoneToday → the card animates to the back).
-  const dateNightFaith = !!user?.faithPreference
-    && user.faithPreference !== "none" && user.faithPreference !== "prefer-not-to-say";
-  const dateRecList = useMemo(() => {
-    const today = todayStr();
-    const avoidIds = (datePreferences.completedRecs ?? []).filter(r => r.date !== today).map(r => r.id);
-    return generateRecommendationList({
-      prefs: datePreferences, epochDay: todayEpochDay(),
-      faith: dateNightFaith, season: currentSeason(), avoidIds,
-    });
-  }, [datePreferences, dateNightFaith]);
-  const dailyDateRec = dateRecList[0] ?? null;
-  const dateNightDoneToday = (datePreferences.completedRecs ?? []).some(r => r.date === todayStr());
-  // Only surface the Home card once the couple has set at least one preference
-  // (otherwise ideas are generic, not personalized — set up via Us → Date Preferences).
-  const hasDatePrefs =
-    (datePreferences.restaurants?.length ?? 0) > 0 || (datePreferences.activities?.length ?? 0) > 0 ||
-    !!datePreferences.budget || !!datePreferences.dateLength || !!datePreferences.time ||
-    !!datePreferences.energy || !!datePreferences.kids || !!datePreferences.style;
-
-  // Date Night can also be "dismissed" for the day (Not tonight) — this moves
-  // its card to the back like a completion, but WITHOUT the green done badge.
-  // Persisted locally per-day so it survives a same-day restart and clears on a
-  // new day (the date guard makes a stale value read as not-dismissed).
-  const [dateNightDismiss, setDateNightDismiss] = useState<{ date: string; dismissed: boolean }>({ date: todayStr(), dismissed: false });
-  useEffect(() => {
-    (async () => {
-      try {
-        const raw = await AsyncStorage.getItem(DATE_NIGHT_DISMISS_KEY);
-        if (raw) { const p = JSON.parse(raw); if (p?.date === todayStr() && p.dismissed) setDateNightDismiss({ date: p.date, dismissed: true }); }
-      } catch {}
-    })();
-  }, []);
-  const dateNightDismissedToday = dateNightDismiss.date === todayStr() && dateNightDismiss.dismissed;
-  const dismissDateNight = () => {
-    const next = { date: todayStr(), dismissed: true };
-    setDateNightDismiss(next);
-    AsyncStorage.setItem(DATE_NIGHT_DISMISS_KEY, JSON.stringify(next)).catch(() => {});
-  };
-
-  // Date Night detail modal state (Do This Date / Save for Later / Show Me Another)
-  const [dateRecModalOpen, setDateRecModalOpen] = useState(false);
-  const [dateRecIdx, setDateRecIdx] = useState(0);
-  const modalDateRec = dateRecList.length ? dateRecList[dateRecIdx % dateRecList.length] : null;
-  const openDateRecModal = () => { setDateRecIdx(0); setDateRecModalOpen(true); };
-  const saveDateRecForLater = async (rec: DateRecommendation) => {
-    await addSavedDate({
-      id: rec.id, title: rec.title, description: rec.description,
-      category: rec.setting === "home" ? "night-in" : "night-out",
-      estimatedCost: rec.cost, estimatedTime: rec.time, emoji: "❤️", whyItFits: rec.why,
-    });
-  };
+  // The once-per-day Date Night recommendation (and its save/skip flow) was
+  // deleted in Phase 2 along with every date feature.
 
   // ── Today's Priorities — the "vending machine" daily priority queue ─────────
   // ONE unified carousel of daily cards: permanent CORE cards (Daily Check-In,
@@ -2008,18 +1875,17 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     id: "checkin", type: "checkin", title: "Daily Check-In", defaultPriority: 100,
     // Hidden on Weekly-due days — the Weekly Check-In replaces it (see the shared
     // rule above). Returns automatically the next day when no Weekly is due.
-    isAvailable: dailyCheckInActive, isCompletedToday: bothCheckedIn, canMoveToBack: true,
+    // Before+ completes on the USER's own check-in — Us+ waited for both, which
+    // with one account would have left this card on "Waiting" forever. The
+    // reflection/answers screens it used to open are couple-only (both compare
+    // two people's answers) and are disabled, so a completed card is terminal.
+    isAvailable: dailyCheckInActive, isCompletedToday: checkedInToday, canMoveToBack: true,
     render: (i) => (
       <PriorityCard key="checkin" icon="heart-outline" color={PRIORITY_ACCENT.pink}
         title="Daily Check-In"
-        statusText={bothCheckedIn ? "Complete"
-          : checkedInToday ? "Waiting"
-          : "Ready"}
-        onPress={() => bothCheckedIn ? router.push("/check-in-reflection" as any)
-          : checkedInToday ? router.push("/check-in-answers" as any)
-          : (setCheckInAutoLaunched(false), setShowCheckInModal(true))}
-        badge={bothCheckedIn && !reflectionViewed ? "ready" : undefined}
-        completed={bothCheckedIn}
+        statusText={checkedInToday ? "Complete" : "Ready"}
+        onPress={() => { if (!checkedInToday) { setCheckInAutoLaunched(false); setShowCheckInModal(true); } }}
+        completed={checkedInToday}
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
     ),
   });
@@ -2107,41 +1973,8 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       ),
     });
   }
-  // 4 — Play Together (core; NEVER completes, NEVER moves for being played)
-  dailyCards.push({
-    id: "play", type: "play", title: "Play Together", defaultPriority: 600,
-    isAvailable: mode === "paired", isCompletedToday: false, canMoveToBack: false,
-    render: (i) => (
-      <PriorityCard key="play" icon="game-controller-outline" color="#EC4899"
-        title="Play Together" statusText={`${PLAY_GAMES.length} games`}
-        onPress={() => router.push("/play-together" as any)}
-        completed={false} badgeCount={pendingGameCount}
-        width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
-    ),
-  });
-  // 5 — Weekly Connection (replaces the Date Night card; the primary weekly
-  // relationship ritual). Only appears on the couple's chosen connection day
-  // (Phase 1: a fixed default; Phase 2 makes it a setting). Once completed it
-  // stays on the day showing its completed state + next connection day. The
-  // Date Night idea/wheel lives elsewhere in the app (reused in Phase 3).
-  dailyCards.push({
-    // On its connection day the Weekly Check-In takes the Daily Check-In's front
-    // slot (priority 100) — the Daily card is hidden that day, so there's no
-    // clash. Once completed it moves to the back like any finished card.
-    id: "weekly_connection", type: "weekly_connection", title: "Weekly Check-In", defaultPriority: 100,
-    isAvailable: weeklyConnection.available,
-    isCompletedToday: weeklyConnection.status === "completed", canMoveToBack: true,
-    render: (i) => (
-      // The couple's weekly date — the same Weekly Connection experience (date +
-      // finance/family/marriage/prayer/reflection), surfaced as "Weekly Check-In".
-      <PriorityCard key="weekly_connection" icon="heart-circle-outline" color={PRIORITY_ACCENT.coral}
-        title="Weekly Check-In"
-        statusText={weeklyConnection.status === "completed" ? "Complete" : "Today"}
-        onPress={() => router.push("/weekly-connection" as any)}
-        completed={weeklyConnection.status === "completed"}
-        width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
-    ),
-  });
+  // Play Together and Weekly Connection cards were removed in Phase 2 — both
+  // features are deleted.
 
   // 6 — Shared Calendar (Phase 1). A standing preview/entry card for the couple's
   // shared calendar. Never "completes" and never sinks to the back (like Play
@@ -2155,7 +1988,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
       <PriorityCard key="shared_calendar" icon="calendar-outline" color={PRIORITY_ACCENT.blue}
         title="Shared Calendar"
         statusText="See what's coming up"
-        onPress={() => router.push("/calendar" as any)}
+        onPress={() => {}}
         completed={false}
         width={PRIORITY_CARD_WIDTH} height={PRIORITY_CARD_HEIGHT} S={S} index={i} />
     ),
@@ -2170,7 +2003,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   // Completion-order log — couple-shared (paired) so BOTH partners see the same
   // back-tier ordering live, or local (solo). Only the ordering timestamps are
   // stored; completion STATE + the whole carousel order stay derived from state.
-  const completionLog = useSharedPriorityOrder(coupleId, completedCardIds);
+  const completionLog = useSharedPriorityOrder(accountId, completedCardIds);
 
   // Phase 4: a FULLY-completed monthly mission pins Live Your Faith to the very
   // end of the carousel for the rest of the month — behind even completed daily
@@ -2233,7 +2066,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   const [journeyActionTarget, setJourneyActionTarget] = useState<ActiveJourney | null>(null);
   const [journeyConfirm, setJourneyConfirm] = useState<{ journey: ActiveJourney; action: "restart" | "leave" } | null>(null);
 
-  // Grow Together dashboard + generic "Log Together" amount entry — ported
+  // Grow dashboard + generic "Log Together" amount entry — ported
   // from app/(tabs)/goals.tsx so tapping a Challenge-backed journey on Home
   // opens the exact same, already-working flow.
   const [growDashChallenge, setGrowDashChallenge] = useState<Challenge | null>(null);
@@ -2270,11 +2103,9 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
     } else if (nav.type === "devotional") {
       router.push("/devotional" as any);
     } else if (nav.type === "home-project") {
-      router.push({ pathname: "/home-project", params: { challengeId: nav.challengeId } } as any);
     } else if (nav.type === "gratitude-journey") {
       router.push({ pathname: "/gratitude-journey", params: { challengeId: nav.challengeId } } as any);
     } else {
-      router.push("/marriage-journey" as any);
     }
   };
 
@@ -2395,37 +2226,11 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
 
   const openNotesModal = () => {
     setShowNotesModal(true);
-    if (notesUnread) markNotesRead();
   };
 
-  const submitNoteReply = async () => {
-    if (!noteReplyText.trim() || notesSending) return;
-    const msg = noteReplyText.trim();
-    setNoteReplyText("");
-    await sendNote(msg);
-    addScoreEvent("partner_note");
-    setTimeout(() => notesScrollRef.current?.scrollToEnd({ animated: true }), 150);
-  };
-
-  // Show freeze protection notice once per session when streak was auto-saved
-  React.useEffect(() => {
-    if (!freezeJustUsedToday) return;
-    const { Alert } = require("react-native");
-    Alert.alert("Streak Protected 🔥", "You missed a day, but your streak freeze kept it alive!", [
-      { text: "Nice!", onPress: clearFreezeNotice },
-    ]);
-  }, [freezeJustUsedToday]);
-
-  const daysTogther = (() => {
-    const dateStr = relSnapshot?.startDate ?? user?.relationshipStartDate;
-    if (!dateStr) return null;
-    try {
-      const parsed = parseRelationshipDate(dateStr);
-      if (!parsed) return null;
-      const days = Math.floor((Date.now() - parsed.getTime()) / 86400000);
-      return days >= 0 ? days : null;
-    } catch { return null; }
-  })();
+  // "Days together" came from the couple's relationship start date, which no
+  // longer exists. Kept as null so downstream readers stay unchanged.
+  const daysTogther: number | null = null;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -2468,12 +2273,11 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
               partnerPhoto={partner?.profilePicture}
               checkedInToday={checkedInToday}
               partnerCheckedIn={partnerCheckedIn}
-              hasUnread={notesUnread}
               colors={colors}
               S={S}
               onPress={() => {
                 setHomeDebugTaps(t => { const n = t + 1; if (n >= 5) { setShowHomeDebug(v => !v); return 0; } return n; });
-                router.push("/us" as any);
+                router.push("/settings" as any);
               }}
             />
           </Animated.View>
@@ -2485,60 +2289,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
         <HomeHero hero={hero} colors={colors} />
 
         <View style={S.content}>
-          {/* ── Debug Panel (tap avatar 5× to toggle) ── */}
-          {showHomeDebug && (() => {
-            const dbgCoupleId    = coupleId ?? "—";
-            const myRec         = partnerRecords.find(r => r.userId === user?.inviteCode);
-            const partnerRec    = partnerRecords.find(r => r.userId === partner?.inviteCode);
-            const isValidUrl    = (u?: string | null) => !!u && u.startsWith("http") && u.includes("alt=media");
-            return (
-              <View style={{ backgroundColor: "#0a0a0a", borderRadius: 16, padding: 16, gap: 8, borderWidth: 1, borderColor: "#333", marginBottom: 4 }}>
-                <Text style={{ fontSize: 11, fontWeight: "800", color: "#00E5FF", letterSpacing: 0.5 }}>DEBUG — PHOTO SYNC (tap avatar 5× to close)</Text>
-                {([
-                  ["My User ID",         user?.inviteCode ?? "—"],
-                  ["Partner User ID",    partner?.inviteCode ?? "—"],
-                  ["Couple ID",          dbgCoupleId],
-                  ["Subcoll path",       dbgCoupleId !== "—" ? `couples/${dbgCoupleId}/partners` : "not paired"],
-                  ["Listener Active",    photoListenerActive ? "✅ YES" : "❌ NO"],
-                  ["Records loaded",     partnerRecords.length > 0 ? partnerRecords.map(r => r.userId).join(", ") : "none"],
-                  ["──────────────────", "──────────────────"],
-                  ["My URL (UI)",        user?.profilePicture?.slice(0, 70) ?? "—"],
-                  ["My URL valid",       isValidUrl(user?.profilePicture) ? "✅ Firebase URL" : "❌ not a Firebase URL"],
-                  ["My subcoll URL",     myRec?.profileImageUrl?.slice(0, 70) ?? "—"],
-                  ["My updatedAt",       myRec?.profileImageUpdatedAt ? String(myRec.profileImageUpdatedAt) : "—"],
-                  ["──────────────────", "──────────────────"],
-                  ["Partner URL (UI)",   partner?.profilePicture?.slice(0, 70) ?? "—"],
-                  ["Partner URL valid",  isValidUrl(partner?.profilePicture) ? "✅ Firebase URL" : "❌ not a Firebase URL"],
-                  ["Partner subcoll URL",partnerRec?.profileImageUrl?.slice(0, 70) ?? "—"],
-                  ["Partner updatedAt",  partnerRec?.profileImageUpdatedAt ? String(partnerRec.profileImageUpdatedAt) : "—"],
-                ] as [string, string][]).map(([lbl, val]) => (
-                  <View key={lbl} style={{ gap: 1 }}>
-                    <Text style={{ fontSize: 8, fontWeight: "700", color: lbl.startsWith("──") ? "#222" : "#666", textTransform: "uppercase", letterSpacing: 0.4 }}>{lbl}</Text>
-                    {!lbl.startsWith("──") && <Text style={{ fontSize: 10, color: "#bbb", fontFamily: "monospace" }} selectable>{val}</Text>}
-                  </View>
-                ))}
-              </View>
-            );
-          })()}
 
-          {/* ── Connect Partner Banner ── */}
-          {mode !== "paired" && !user?.hasEverBeenPaired && (
-            <Pressable
-              style={[S.connectBanner, { backgroundColor: colors.card, borderColor: colors.primary + "40" }]}
-              onPress={() => router.push("/pairing-screen" as any)}
-            >
-              <LinearGradient colors={colors.cardGradient} style={S.connectBannerGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-                <Text style={{ fontSize: 28 }}>❤️</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={[S.connectBannerTitle, { color: colors.foreground }]}>Connect with your partner</Text>
-                  <Text style={[S.connectBannerSub, { color: colors.mutedForeground }]}>
-                    Unlock shared goals, challenges, calendar, and date nights.
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={colors.primary} />
-              </LinearGradient>
-            </Pressable>
-          )}
 
           {/* ── Today's Priorities ── */}
           {/* Daily Check-In is a pulse-check, not a "journey" (no progress/
@@ -2599,47 +2350,8 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
           <InspirationCard />
           </Animated.View>
 
-          {/* ── Relationship Streak ── */}
-          {mode === "paired" && (
-            // marginBottom gives the now-floating nav bar real breathing
-            // room beneath this (typically last) section, instead of the
-            // content feeling compressed right up against it.
-            <Animated.View style={[slideIn(3), { marginBottom: 22 }]}>
-              <RelationshipStreakCard onPress={() => setShowStreakModal(true)} />
-            </Animated.View>
-          )}
-
-          <Animated.View style={slideIn(4)}>
-
-          {/* ── Upcoming Date / Calendar Event ── */}
-          {upcomingEvents.length > 0 && (() => {
-            const ev = upcomingEvents[0];
-            return (
-              <Pressable
-                onPress={() => router.push("/calendar" as any)}
-                style={{
-                  backgroundColor: colors.card, borderRadius: 20, marginBottom: 12,
-                  borderWidth: 1, borderColor: colors.border + "50",
-                  shadowColor: "#000", shadowOffset: { width: 0, height: 3 },
-                  shadowOpacity: 0.04, shadowRadius: 10, elevation: 2,
-                  flexDirection: "row", alignItems: "center", padding: 16, gap: 12,
-                }}
-              >
-                <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: (ev.color || colors.primary) + "20", alignItems: "center", justifyContent: "center" }}>
-                  <Ionicons name="calendar-outline" size={20} color={ev.color || colors.primary} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 10, fontWeight: "800", color: (ev.color || colors.primary) + "BB", letterSpacing: 1, textTransform: "uppercase", marginBottom: 2 }}>
-                    UPCOMING — {ev.day.toUpperCase()}
-                  </Text>
-                  <Text style={{ fontSize: 15, fontWeight: "700", color: colors.foreground }} numberOfLines={1}>{ev.title}</Text>
-                  {ev.time ? <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 1 }}>{ev.time}</Text> : null}
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground + "60"} />
-              </Pressable>
-            );
-          })()}
-          </Animated.View>
+          {/* The Relationship Streak card tracked a couple's shared streak and was
+              removed in Phase 2. A personal streak still lives in StreakContext. */}
 
         </View>
       </ScrollView>
@@ -2650,7 +2362,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
           visible={showCheckInModal}
           onClose={() => setShowCheckInModal(false)}
           autoLaunched={checkInAutoLaunched}
-          onSubmit={(mood, focus) => { Vibration.vibrate([0, 30, 60, 30]); submitSoloCheckIn(mood, focus); addScoreEvent("check_in"); setShowCheckInModal(false); }}
+          onSubmit={(mood, focus) => { Vibration.vibrate([0, 30, 60, 30]); submitSoloCheckIn(mood, focus); setShowCheckInModal(false); }}
           submitting={checkInSubmitting}
           colors={colors}
           S={S}
@@ -2666,7 +2378,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
               mood === "great" || mood === "good" ? "connected" :
               mood === "okay" ? "neutral" : "distant";
             submitCoupleCheckIn(mood, connection, "neutral", dailyQ, wantsSupport);
-            addScoreEvent("check_in");
+           
             setShowCheckInModal(false);
           }}
           submitting={checkInSubmitting}
@@ -2730,7 +2442,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
         }
         message={
           journeyConfirm?.action === "restart" ? "This wipes all progress and history back to a clean slate. This can't be undone."
-          : "This removes it from Today's Priorities. You can start a new one anytime from Grow Together."
+          : "This removes it from Today's Priorities. You can start a new one anytime from Grow."
         }
         confirmLabel={journeyConfirm?.action === "restart" ? "Restart" : "Leave"}
         onCancel={() => setJourneyConfirm(null)}
@@ -2744,7 +2456,7 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
         S={S}
       />
 
-      {/* ── Grow Together dashboard — same flow as app/(tabs)/goals.tsx ── */}
+      {/* ── Grow dashboard — same flow as app/(tabs)/goals.tsx ── */}
       <GrowTogetherDashboard
         visible={showGrowDash}
         challenge={growDashChallenge}
@@ -2800,152 +2512,6 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
             </Pressable>
           </Pressable>
         </Pressable>
-      </Modal>
-
-      {/* ── Date Night Idea Modal — the daily personalized recommendation, with
-             Do This Date / Save for Later / Show Me Another. ── */}
-      <Modal visible={dateRecModalOpen} animationType="slide" transparent onRequestClose={() => setDateRecModalOpen(false)}>
-        <View style={S.modalOverlay}>
-          <View style={[S.modalSheet, { maxHeight: "82%" }]}>
-            <View style={S.modalHandle} />
-            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 14, gap: 10 }}>
-              <View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: PRIORITY_ACCENT.coral + "1F" }}>
-                <Ionicons name="heart" size={18} color={PRIORITY_ACCENT.coral} />
-              </View>
-              <Text style={[S.modalTitle, { marginBottom: 0, flex: 1 }]}>Date Night Idea</Text>
-              <Pressable onPress={() => setDateRecModalOpen(false)} style={S.goalBackBtn}>
-                <Ionicons name="close" size={18} color={colors.foreground} />
-              </Pressable>
-            </View>
-
-            {modalDateRec && (
-              <ScrollView showsVerticalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 4 }}>
-                <Text style={{ fontSize: 20, fontWeight: "800", color: colors.foreground, marginBottom: 10 }}>{modalDateRec.title}</Text>
-
-                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-                  {[
-                    { icon: "cash-outline", text: modalDateRec.cost },
-                    { icon: "time-outline", text: modalDateRec.time },
-                    { icon: modalDateRec.setting === "home" ? "home-outline" : "walk-outline", text: modalDateRec.setting === "home" ? "At Home" : "Going Out" },
-                  ].map(m => (
-                    <View key={m.text} style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.surface, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 9 }}>
-                      <Ionicons name={m.icon as any} size={13} color={colors.mutedForeground} />
-                      <Text style={{ fontSize: 12, fontWeight: "700", color: colors.mutedForeground }}>{m.text}</Text>
-                    </View>
-                  ))}
-                </View>
-
-                <Text style={{ fontSize: 15, lineHeight: 22, color: colors.foreground, marginBottom: 14 }}>{modalDateRec.description}</Text>
-
-                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 7, backgroundColor: PRIORITY_ACCENT.coral + "10", borderRadius: 12, padding: 12, marginBottom: 20 }}>
-                  <Ionicons name="sparkles" size={14} color={PRIORITY_ACCENT.coral} style={{ marginTop: 1 }} />
-                  <Text style={{ flex: 1, fontSize: 13, fontStyle: "italic", color: colors.foreground, lineHeight: 19 }}>{modalDateRec.why}</Text>
-                </View>
-
-                <Pressable
-                  onPress={async () => { await markRecommendationDone(modalDateRec.id); setDateRecModalOpen(false); }}
-                  style={{ borderRadius: 15, overflow: "hidden", marginBottom: 10 }}
-                >
-                  <LinearGradient colors={[colors.primary, colors.accent]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ paddingVertical: 15, alignItems: "center" }}>
-                    <Text style={{ fontSize: 15, fontWeight: "800", color: "#fff" }}>Do This Date</Text>
-                  </LinearGradient>
-                </Pressable>
-
-                <View style={{ flexDirection: "row", gap: 10 }}>
-                  <Pressable
-                    onPress={() => { if (!isDateSaved(modalDateRec.id)) saveDateRecForLater(modalDateRec); }}
-                    style={{ flex: 1, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", paddingVertical: 13, borderRadius: 14, borderWidth: 1.5, borderColor: colors.border + "80" }}
-                  >
-                    <Ionicons name={isDateSaved(modalDateRec.id) ? "bookmark" : "bookmark-outline"} size={15} color={colors.foreground} />
-                    <Text style={{ fontSize: 13.5, fontWeight: "700", color: colors.foreground }}>{isDateSaved(modalDateRec.id) ? "Saved" : "Save for Later"}</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setDateRecIdx(i => i + 1)}
-                    style={{ flex: 1, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", paddingVertical: 13, borderRadius: 14, borderWidth: 1.5, borderColor: colors.border + "80" }}
-                  >
-                    <Ionicons name="shuffle-outline" size={15} color={colors.foreground} />
-                    <Text style={{ fontSize: 13.5, fontWeight: "700", color: colors.foreground }}>Show Me Another</Text>
-                  </Pressable>
-                </View>
-
-                <Pressable onPress={() => { dismissDateNight(); setDateRecModalOpen(false); }} hitSlop={8} style={{ alignSelf: "center", paddingVertical: 12, paddingHorizontal: 16, marginTop: 4 }}>
-                  <Text style={{ fontSize: 13.5, fontWeight: "600", color: colors.mutedForeground }}>Not tonight</Text>
-                </Pressable>
-              </ScrollView>
-            )}
-          </View>
-        </View>
-      </Modal>
-
-      {/* ── Partner Notes Modal ── */}
-      <Modal visible={showNotesModal} animationType="slide" transparent onRequestClose={() => setShowNotesModal(false)}>
-        <KeyboardAvoidingView style={S.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-          <View style={[S.modalSheet, { gap: 0, maxHeight: "88%" }]}>
-            <View style={S.modalHandle} />
-            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 16, gap: 10 }}>
-              <Text style={{ fontSize: 22 }}>💌</Text>
-              <Text style={[S.modalTitle, { marginBottom: 0, flex: 1 }]}>Notes Between Us</Text>
-              <Pressable onPress={() => setShowNotesModal(false)} style={S.goalBackBtn}>
-                <Ionicons name="close" size={18} color={colors.foreground} />
-              </Pressable>
-            </View>
-            {partnerNotes.length === 0 ? (
-              <View style={{ alignItems: "center", paddingVertical: 32, gap: 8 }}>
-                <Text style={{ fontSize: 40 }}>💌</Text>
-                <Text style={{ fontSize: 15, color: colors.foreground, fontWeight: "700" }}>No notes yet</Text>
-                <Text style={{ fontSize: 13, color: colors.mutedForeground, textAlign: "center", lineHeight: 20 }}>
-                  Send your partner a private note — encouraging words, gratitude, or just a little reminder you're thinking of them.
-                </Text>
-              </View>
-            ) : (
-              <ScrollView
-                ref={notesScrollRef}
-                showsVerticalScrollIndicator={false}
-                style={{ flexGrow: 0 }}
-                contentContainerStyle={{ gap: 10, paddingBottom: 4 }}
-                onContentSizeChange={() => notesScrollRef.current?.scrollToEnd({ animated: false })}
-              >
-                {partnerNotes.map(note => {
-                  const isMe = note.senderCode === user?.inviteCode;
-                  return (
-                    <View key={note.id} style={[S.noteMsgRow, isMe ? S.noteMsgRowMe : S.noteMsgRowThem]}>
-                      <View style={[S.noteMsgBubble, isMe ? S.noteMsgBubbleMe : { backgroundColor: colors.card, borderColor: colors.border + "60" }]}>
-                        {!isMe && (
-                          <Text style={[S.noteMsgSender, { color: colors.primary }]}>{note.senderName}</Text>
-                        )}
-                        <Text style={[S.noteMsgText, { color: isMe ? "#fff" : colors.foreground }]}>{note.message}</Text>
-                        <Text style={[S.noteMsgTime, { color: isMe ? "rgba(255,255,255,0.65)" : colors.mutedForeground }]}>
-                          {formatNoteTime(note.timestamp)}
-                        </Text>
-                      </View>
-                    </View>
-                  );
-                })}
-              </ScrollView>
-            )}
-            <View style={[S.noteInputRow, { borderTopColor: colors.border + "40" }]}>
-              <TextInput
-                style={[S.noteInput, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border + "50" }]}
-                placeholder="Write a note…"
-                placeholderTextColor={colors.mutedForeground}
-                value={noteReplyText}
-                onChangeText={setNoteReplyText}
-                multiline
-                maxLength={500}
-                returnKeyType="default"
-              />
-              <Pressable
-                style={[S.noteSendBtn, (!noteReplyText.trim() || notesSending) && { opacity: 0.4 }]}
-                onPress={submitNoteReply}
-                disabled={!noteReplyText.trim() || notesSending}
-              >
-                <LinearGradient colors={[colors.primary, colors.purple]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={S.noteSendBtnGrad}>
-                  <Ionicons name="send" size={16} color="#fff" />
-                </LinearGradient>
-              </Pressable>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
       </Modal>
 
       {/* ── Streak Modal — the Relationship Streak card's full detail page.
@@ -3016,277 +2582,8 @@ function HomeContent({ onGoToMeals }: { onGoToMeals: () => void }) {
   );
 }
 
-// ── Saved Meal Card ────────────────────────────────────────────────────────────
-function SavedMealCard({
-  meal, expanded, onToggle, onUnsave, onGroceryList, colors, S,
-}: {
-  meal:          SavedMeal;
-  expanded:      boolean;
-  onToggle:      () => void;
-  onUnsave:      () => void;
-  onGroceryList: () => void;
-  colors:        ThemeColors;
-  S:             ReturnType<typeof makeStyles>;
-}) {
-  return (
-    <View style={S.smCard}>
-      <Pressable style={S.smCardHeader} onPress={onToggle}>
-        <View style={S.smCardLeft}>
-          <Text style={{ fontSize: 34 }}>{meal.emoji ?? "🍽️"}</Text>
-          <View style={{ flex: 1 }}>
-            <Text style={S.smCardName}>{meal.name}</Text>
-            <View style={S.smCardMeta}>
-              {!!meal.prepTime && (
-                <View style={S.smMetaBadge}>
-                  <Ionicons name="time-outline" size={11} color={colors.mutedForeground} />
-                  <Text style={S.smMetaText}>{meal.prepTime}</Text>
-                </View>
-              )}
-              {meal.calories != null && (
-                <View style={S.smMetaBadge}>
-                  <Text style={S.smMetaText}>{meal.calories} cal</Text>
-                </View>
-              )}
-              {meal.protein != null && (
-                <View style={S.smMetaBadge}>
-                  <Ionicons name="barbell-outline" size={11} color="#22C55E" />
-                  <Text style={[S.smMetaText, { color: "#22C55E" }]}>{meal.protein}g protein</Text>
-                </View>
-              )}
-            </View>
-          </View>
-        </View>
-        <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={18} color={colors.mutedForeground} />
-      </Pressable>
-
-      {meal.categories.length > 0 && (
-        <View style={S.smCatRow}>
-          {meal.categories.map(cat => (
-            <View key={cat} style={S.smCatPill}>
-              <Text style={S.smCatText}>{cat.replace("-", " ")}</Text>
-            </View>
-          ))}
-        </View>
-      )}
-
-      {!!meal.description && <Text style={S.smDesc}>{meal.description}</Text>}
-
-      {expanded && (
-        <View style={{ gap: 20 }}>
-          {meal.ingredients.length > 0 && (
-            <View>
-              <Text style={S.smSectionLabel}>INGREDIENTS</Text>
-              {meal.ingredients.map((ing, i) => (
-                <View key={i} style={S.smIngRow}>
-                  <View style={S.smIngDot} />
-                  <Text style={S.smIngText}>{ing}</Text>
-                </View>
-              ))}
-            </View>
-          )}
-          {meal.instructions.length > 0 && (
-            <View>
-              <Text style={S.smSectionLabel}>INSTRUCTIONS</Text>
-              {meal.instructions.map((step, i) => (
-                <View key={i} style={S.smStepRow}>
-                  <View style={S.smStepNum}>
-                    <Text style={S.smStepNumText}>{i + 1}</Text>
-                  </View>
-                  <Text style={S.smStepText}>{step}</Text>
-                </View>
-              ))}
-            </View>
-          )}
-        </View>
-      )}
-
-      <View style={S.smCardActions}>
-        {expanded && meal.ingredients.length > 0 && (
-          <Pressable style={S.smActionBtn} onPress={onGroceryList}>
-            <Ionicons name="list-outline" size={14} color={colors.primary} />
-            <Text style={[S.smActionText, { color: colors.primary }]}>Grocery List</Text>
-          </Pressable>
-        )}
-        <View style={{ flex: 1 }} />
-        <Pressable style={S.smUnsaveBtn} onPress={onUnsave}>
-          <Ionicons name="bookmark" size={14} color="#EF4444" />
-          <Text style={S.smUnsaveText}>Remove</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
-// ── Saved Meals Section ────────────────────────────────────────────────────────
-function SavedMealsSection({ onBack }: { onBack: () => void }) {
-  const insets = useSafeAreaInsets();
-  const router = useRouter();
-  const { colors } = useTheme();
-  const { savedMeals, unsaveMeal } = useSavedMeals();
-  const S = useMemo(() => makeStyles(colors), [colors]);
-
-  type Cat = "all" | MealCategory;
-  const CATEGORIES: { id: Cat; label: string; emoji: string }[] = [
-    { id: "all",          label: "All",          emoji: "✨" },
-    { id: "breakfast",    label: "Breakfast",    emoji: "🌅" },
-    { id: "lunch",        label: "Lunch",        emoji: "☀️" },
-    { id: "dinner",       label: "Dinner",       emoji: "🌙" },
-    { id: "snack",        label: "Snacks",       emoji: "🍎" },
-    { id: "high-protein", label: "High Protein", emoji: "💪" },
-    { id: "family",       label: "Family",       emoji: "👨‍👩‍👧" },
-    { id: "budget",       label: "Budget",       emoji: "💰" },
-  ];
-
-  const [activeCategory,      setActiveCategory]      = useState<Cat>("all");
-  const [expandedId,          setExpandedId]          = useState<string | null>(null);
-  const [groceryMealId,       setGroceryMealId]       = useState<string | null>(null);
-  const [checkedIngredients,  setCheckedIngredients]  = useState<Set<string>>(new Set());
-
-  const filteredMeals = activeCategory === "all"
-    ? savedMeals
-    : savedMeals.filter(m => m.categories.includes(activeCategory));
-
-  const groceryMeal = savedMeals.find(m => m.id === groceryMealId);
-
-  const toggleIngredient = (ing: string) => {
-    setCheckedIngredients(prev => {
-      const next = new Set(prev);
-      next.has(ing) ? next.delete(ing) : next.add(ing);
-      return next;
-    });
-  };
-
-  const goToCoach = () => {
-    onBack();
-    (router as any).push("/fitness");
-  };
-
-  return (
-    <>
-      <ScrollView
-        style={{ flex: 1, backgroundColor: colors.background }}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + NAV_CLEARANCE }}
-      >
-        <View style={[S.msHeader, { paddingTop: insets.top + 16 }]}>
-          <Pressable onPress={onBack} style={S.msBackBtn}>
-            <Ionicons name="arrow-back" size={20} color={colors.foreground} />
-          </Pressable>
-          <View style={{ flex: 1 }}>
-            <Text style={S.msTitle}>Saved Meals</Text>
-            <Text style={S.msSub}>Recipes and meal ideas from your Us+ Coach</Text>
-          </View>
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 16, gap: 8 }}
-          style={{ marginBottom: 4 }}
-        >
-          {CATEGORIES.map(cat => {
-            const active = activeCategory === cat.id;
-            return (
-              <Pressable
-                key={cat.id}
-                style={[S.smCatTab, active && S.smCatTabActive]}
-                onPress={() => setActiveCategory(cat.id)}
-              >
-                <Text style={[S.smCatTabText, active && S.smCatTabTextAct]}>
-                  {cat.emoji} {cat.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        <View style={S.msContent}>
-          {filteredMeals.length === 0 ? (
-            <View style={S.emptyState}>
-              <LinearGradient colors={[colors.primary + "20", colors.accent + "20"]} style={S.emptyIcon}>
-                <Ionicons name="bookmark-outline" size={32} color={colors.primary} />
-              </LinearGradient>
-              <Text style={S.emptyTitle}>No saved meals yet</Text>
-              <Text style={S.emptySub}>
-                {activeCategory === "all"
-                  ? "Ask your coach for meal ideas and save your favorites here."
-                  : `No ${CATEGORIES.find(c => c.id === activeCategory)?.label.toLowerCase()} meals saved yet.`}
-              </Text>
-              <Pressable style={S.emptyBtn} onPress={goToCoach}>
-                <LinearGradient colors={[colors.primary, colors.accent]} style={S.emptyBtnGrad}>
-                  <Ionicons name="sparkles-outline" size={16} color="#fff" />
-                  <Text style={S.emptyBtnText}>Ask Coach For Recipes</Text>
-                </LinearGradient>
-              </Pressable>
-            </View>
-          ) : (
-            <View style={{ gap: 16 }}>
-              {filteredMeals.map(meal => (
-                <SavedMealCard
-                  key={meal.id}
-                  meal={meal}
-                  expanded={expandedId === meal.id}
-                  onToggle={() => setExpandedId(prev => prev === meal.id ? null : meal.id)}
-                  onUnsave={() => {
-                    unsaveMeal(meal.id);
-                    if (expandedId === meal.id) setExpandedId(null);
-                  }}
-                  onGroceryList={() => {
-                    setCheckedIngredients(new Set());
-                    setGroceryMealId(meal.id);
-                  }}
-                  colors={colors}
-                  S={S}
-                />
-              ))}
-              <Pressable style={[S.emptyBtn, { marginTop: 8 }]} onPress={goToCoach}>
-                <LinearGradient colors={[colors.primary, colors.accent]} style={S.emptyBtnGrad}>
-                  <Ionicons name="sparkles-outline" size={16} color="#fff" />
-                  <Text style={S.emptyBtnText}>Ask Coach For More Recipes</Text>
-                </LinearGradient>
-              </Pressable>
-            </View>
-          )}
-        </View>
-      </ScrollView>
-
-      {/* Grocery List Modal */}
-      <Modal
-        visible={!!groceryMealId}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setGroceryMealId(null)}
-      >
-        <Pressable style={S.modalOverlay} onPress={() => setGroceryMealId(null)}>
-          <Pressable style={[S.modalSheet, { gap: 0 }]} onPress={e => e.stopPropagation()}>
-            <View style={S.modalHandle} />
-            <Text style={[S.modalTitle, { marginBottom: 4 }]}>
-              {groceryMeal?.emoji ?? "🛒"} Grocery List
-            </Text>
-            <Text style={[S.msSub, { marginBottom: 16 }]}>{groceryMeal?.name}</Text>
-            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 360 }}>
-              {(groceryMeal?.ingredients ?? []).map((ing, i) => (
-                <Pressable key={i} style={S.glRow} onPress={() => toggleIngredient(ing)}>
-                  <View style={[S.glCheckbox, checkedIngredients.has(ing) && S.glCheckboxChecked]}>
-                    {checkedIngredients.has(ing) && (
-                      <Ionicons name="checkmark" size={12} color="#fff" />
-                    )}
-                  </View>
-                  <Text style={[S.glText, checkedIngredients.has(ing) && S.glTextDone]}>
-                    {ing}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-            <Pressable style={[S.cancelBtn, { marginTop: 16 }]} onPress={() => setGroceryMealId(null)}>
-              <Text style={S.cancelBtnText}>Done</Text>
-            </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
-    </>
-  );
-}
+// Saved Meals (SavedMealCard / SavedMealsSection) belonged to the couple's
+// shared meal planning and was deleted in Phase 2.
 
 const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   // ── Home ──

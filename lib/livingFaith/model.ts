@@ -22,7 +22,7 @@ export type LivingFaithRecord = {
   startedAt:     string | null;
   completedAt:   string | null;
   lastUpdatedAt: string;
-  updatedBy:     string | null; // inviteCode of the partner who last wrote
+  updatedBy:     string | null; // accountId of the partner who last wrote
   // ── Phase 2+ (documentation) ──
   reflection?:   string | null;
   location?:     string | null;
@@ -123,8 +123,8 @@ export function completePatch(d: MissionDraft, badgeId: string, updatedBy: strin
 // shows in the one Memories scrapbook (no separate section), labelled Living Your
 // Faith and carrying the full self-contained content (so a past month renders on
 // its own without the mission record).
-export function memoryIdFor(coupleId: string, monthKey: string): string {
-  return `lyf_${coupleId}_${monthKey}`;
+export function memoryIdFor(accountId: string, monthKey: string): string {
+  return `lyf_${accountId}_${monthKey}`;
 }
 
 // "YYYY-MM-DD" → "August 10, 2026" (locale-independent, pure).
@@ -139,13 +139,13 @@ export type MemoryNames = { p1Name: string; p2Name: string };
 // Build the coupleMemories doc for a completed mission. Self-contained: carries
 // every field the Memories screen needs plus the Living Your Faith specifics.
 export function buildMemoryDoc(
-  coupleId: string, monthKey: string, mission: Mission, d: MissionDraft, names: MemoryNames,
+  accountId: string, monthKey: string, mission: Mission, d: MissionDraft, names: MemoryNames,
   createdBy: string | null, nowIso: string,
 ): Record<string, any> {
   const { year, month } = parseMonthKey(monthKey);
   return {
-    id:        memoryIdFor(coupleId, monthKey),
-    coupleId,
+    id:        memoryIdFor(accountId, monthKey),
+    accountId,
     source:    LIVING_FAITH_MEMORY_CATEGORY,
     category:  LIVING_FAITH_MEMORY_CATEGORY,
     emoji:     "",                              // LYF renders an icon, never an emoji

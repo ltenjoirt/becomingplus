@@ -126,7 +126,7 @@ export default function AppearanceScreen() {
             <ModeOption dark={true}  selected={darkMode}  onPress={() => select(true)}  colors={colors} S={S} />
           </View>
           <Text style={[S.hint, { color: colors.mutedForeground }]}>
-            Choose how Us+ looks. Your Us+ brand colors stay the same in both Light and Dark.
+            Choose how Before+ looks. Your Before+ brand colors stay the same in both Light and Dark.
           </Text>
         </View>
       </ScrollView>

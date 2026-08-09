@@ -55,10 +55,10 @@ export default function DeepConversationsSessionScreen() {
   const theme = getConversationCategoryTheme(category);
   const S = useMemo(() => makeStyles(DARK), []);
 
-  const coupleId = user?.inviteCode
-    ? (partner?.inviteCode ? [user.inviteCode, partner.inviteCode].sort().join("_") : user.inviteCode)
+  const accountId = user?.accountId
+    ? (partner?.accountId ? [user.accountId, partner.accountId].sort().join("_") : user.accountId)
     : null;
-  const { favorites } = useFavoriteConversationQuestions(coupleId);
+  const { favorites } = useFavoriteConversationQuestions(accountId);
 
   const bankSize = getQuestionBank(category).length;
   const questions = useMemo<ConversationQuestion[]>(
@@ -102,10 +102,10 @@ export default function DeepConversationsSessionScreen() {
   // of this screen would silently defeat that memoization.
   const isFavorited = useCallback((q: ConversationQuestion) => !!favorites[q.id], [favorites]);
   const toggleFavorite = useCallback((q: ConversationQuestion) => {
-    if (!coupleId) return;
+    if (!accountId) return;
     haptic("light");
-    setFavoriteQuestion(coupleId, q, !favorites[q.id]).catch(() => {});
-  }, [coupleId, favorites]);
+    setFavoriteQuestion(accountId, q, !favorites[q.id]).catch(() => {});
+  }, [accountId, favorites]);
 
   const backToCategories = () => router.replace("/deep-conversations" as any);
 

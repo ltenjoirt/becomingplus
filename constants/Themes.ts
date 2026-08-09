@@ -2,7 +2,7 @@
 // US+ DESIGN TOKEN SYSTEM
 // Version: 4.0 — Single Official Theme
 //
-// Us+ has exactly ONE official color theme — "Us+ Classic" — with a Light and a
+// Before+ has exactly ONE official color theme — "Before+ Classic" — with a Light and a
 // Dark variant. There are no alternate color themes anymore (Midnight, Ocean
 // Blue, Modern Neutral, etc. were removed). The brand colors below are PERMANENT.
 // Do not generate colors dynamically. Only background / surface / border /
@@ -55,7 +55,7 @@ export type Theme = {
 // ═══════════════════════════════════════════════════════════════════════════════
 const usplus: Theme = {
   id:      "usplus",
-  name:    "Us+ Classic",
+  name:    "Before+ Classic",
   tagline: "The original brand",
   emoji:   "❤️",
   icon:    "heart-outline",

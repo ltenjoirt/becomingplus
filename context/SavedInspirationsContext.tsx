@@ -31,17 +31,17 @@ const Ctx = createContext<Ctx>(defaultCtx);
 export const useSavedInspirations = () => useContext(Ctx);
 
 export function SavedInspirationsProvider({ children }: { children: React.ReactNode }) {
-  const { user, coupleId, mode } = useUser();
+  const { user, accountId, mode } = useUser();
   const [items,   setItems]   = useState<SavedInspirationDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const unsubRef = useRef<(() => void) | null>(null);
 
-  const userId = user?.inviteCode ?? null;
+  const userId = user?.accountId ?? null;
 
   useEffect(() => {
-    if (mode === "paired" && coupleId) {
+    if (mode === "paired" && accountId) {
       unsubRef.current?.();
-      unsubRef.current = listenToSavedInspirations(coupleId, docs => {
+      unsubRef.current = listenToSavedInspirations(accountId, docs => {
         setItems(docs);
         setLoading(false);
       });
@@ -53,7 +53,7 @@ export function SavedInspirationsProvider({ children }: { children: React.ReactN
         setLoading(false);
       });
     }
-  }, [mode, coupleId]);
+  }, [mode, accountId]);
 
   const persistSolo = (updated: SavedInspirationDoc[]) => {
     setItems(updated);
@@ -63,8 +63,8 @@ export function SavedInspirationsProvider({ children }: { children: React.ReactN
   const saveItem = async (item: InspirationItem): Promise<SaveResult> => {
     if (!userId) return "saved";
 
-    if (mode === "paired" && coupleId) {
-      return saveToLibrary(coupleId, userId, item);
+    if (mode === "paired" && accountId) {
+      return saveToLibrary(accountId, userId, item);
     }
 
     // Solo
@@ -94,8 +94,8 @@ export function SavedInspirationsProvider({ children }: { children: React.ReactN
 
   const removeItem = async (docId: string): Promise<void> => {
     if (!userId) return;
-    if (mode === "paired" && coupleId) {
-      await removeFromLibrary(coupleId, docId, userId);
+    if (mode === "paired" && accountId) {
+      await removeFromLibrary(accountId, docId, userId);
       return;
     }
     const existing = items.find(i => i.id === docId);
@@ -110,8 +110,8 @@ export function SavedInspirationsProvider({ children }: { children: React.ReactN
 
   const toggleFavorite = async (docId: string): Promise<void> => {
     if (!userId) return;
-    if (mode === "paired" && coupleId) {
-      await toggleFavoriteInLibrary(coupleId, docId, userId);
+    if (mode === "paired" && accountId) {
+      await toggleFavoriteInLibrary(accountId, docId, userId);
       return;
     }
     persistSolo(items.map(i => {

@@ -33,7 +33,7 @@ export type DevotionalContent = {
 
 export type DailyDevotional = {
   date:        string;
-  coupleId:    string;
+  accountId:    string;
   content:     DevotionalContent;
   p1Progress:  DevotionalProgress;
   p2Progress:  DevotionalProgress;
@@ -140,12 +140,12 @@ export function DevotionalProvider({ children }: { children: React.ReactNode }) 
   const [translationChosen, setTranslationChosen] = useState(false);
   const unsubRef = useRef<Unsubscribe | null>(null);
 
-  const coupleId = user && partner
-    ? getCoupleId(user.inviteCode, partner.inviteCode)
-    : user?.inviteCode ?? null;
+  const accountId = user && partner
+    ? getCoupleId(user.accountId, partner.accountId)
+    : user?.accountId ?? null;
 
   const myPlayer: "p1" | "p2" = user && partner
-    ? (user.inviteCode <= partner.inviteCode ? "p1" : "p2")
+    ? (user.accountId <= partner.accountId ? "p1" : "p2")
     : "p1";
 
   // Load length + translation preferences
@@ -191,7 +191,7 @@ export function DevotionalProvider({ children }: { children: React.ReactNode }) 
 
       const daily: DailyDevotional = {
         date:        today,
-        coupleId:    cId,
+        accountId:    cId,
         content,
         p1Progress:  { ...EMPTY_PROGRESS },
         p2Progress:  { ...EMPTY_PROGRESS },
@@ -213,14 +213,14 @@ export function DevotionalProvider({ children }: { children: React.ReactNode }) 
   // Load today's devotional or generate if missing, then subscribe
   useEffect(() => {
     unsubRef.current?.();
-    if (!coupleId) { setLoading(false); return; }
+    if (!accountId) { setLoading(false); return; }
 
     const today  = todayStr();
-    const docRef = doc(db, "devotionals", `${coupleId}_${today}`);
+    const docRef = doc(db, "devotionals", `${accountId}_${today}`);
 
     setLoading(true);
 
-    // `cancelled` guards the async window: if coupleId changes or the provider
+    // `cancelled` guards the async window: if accountId changes or the provider
     // unmounts during an await, we must NOT assign a live listener afterwards
     // (it would leak past the cleanup, which already ran with a null ref) or
     // setState on an unmounted tree.
@@ -229,7 +229,7 @@ export function DevotionalProvider({ children }: { children: React.ReactNode }) 
       const snap = await getDoc(docRef).catch(() => null);
       if (cancelled) return;
       if (!snap?.exists()) {
-        const generated = await generate(coupleId, length, translation);
+        const generated = await generate(accountId, length, translation);
         if (cancelled) return;
         if (generated) setDevotional(generated);
         setLoading(false);
@@ -253,33 +253,33 @@ export function DevotionalProvider({ children }: { children: React.ReactNode }) 
     })();
 
     return () => { cancelled = true; unsubRef.current?.(); };
-  }, [coupleId]);
+  }, [accountId]);
 
   const markSection = useCallback(async (section: SectionKey) => {
-    if (!coupleId || !devotional) return;
+    if (!accountId || !devotional) return;
     const today  = todayStr();
-    const docRef = doc(db, "devotionals", `${coupleId}_${today}`);
+    const docRef = doc(db, "devotionals", `${accountId}_${today}`);
     const key    = `${myPlayer}Progress.${section}`;
     await updateDoc(docRef, { [key]: true }).catch(() => {});
-  }, [coupleId, devotional, myPlayer]);
+  }, [accountId, devotional, myPlayer]);
 
   const submitResponse = useCallback(async (text: string) => {
-    if (!coupleId || !devotional) return;
+    if (!accountId || !devotional) return;
     const today  = todayStr();
-    const docRef = doc(db, "devotionals", `${coupleId}_${today}`);
+    const docRef = doc(db, "devotionals", `${accountId}_${today}`);
     const key    = `${myPlayer}Response`;
     await updateDoc(docRef, { [key]: text, [`${myPlayer}Progress.conversation`]: true }).catch(() => {});
-  }, [coupleId, devotional, myPlayer]);
+  }, [accountId, devotional, myPlayer]);
 
   const regenerate = useCallback(async () => {
-    if (!coupleId) return;
+    if (!accountId) return;
     // Only regenerate if no doc exists today (same-day regeneration protection)
     const today  = todayStr();
-    const docRef = doc(db, "devotionals", `${coupleId}_${today}`);
+    const docRef = doc(db, "devotionals", `${accountId}_${today}`);
     const snap   = await getDoc(docRef).catch(() => null);
     if (snap?.exists()) return;
-    await generate(coupleId, length, translation);
-  }, [coupleId, length, translation, generate]);
+    await generate(accountId, length, translation);
+  }, [accountId, length, translation, generate]);
 
   const myProgress      = devotional ? devotional[`${myPlayer}Progress`]      : { ...EMPTY_PROGRESS };
   const partnerPlayer   = myPlayer === "p1" ? "p2" : "p1";

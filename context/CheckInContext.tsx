@@ -7,7 +7,6 @@ import { db } from "../lib/firebase";
 import { useUser } from "./UserContext";
 import { useNotifications } from "./NotificationsContext";
 import { useStreak } from "./StreakContext";
-import { writePartnerNote } from "./PartnerNotesContext";
 import { useLocalDateKey } from "../lib/dailyCycle";
 import { askClaude } from "../lib/anthropicClient";
 import { devTodayStr } from "../lib/devClock";
@@ -50,7 +49,7 @@ export type CheckIn = {
   connectionLevel?: ConnectionLevel;
   intimacyStatus?:  IntimacyStatus;
   optionalNote?:    string;
-  coupleId?:        string;
+  accountId?:        string;
   // Daily question system
   dailyQuestion?:   string;
   wantsSupport?:    boolean;
@@ -210,9 +209,9 @@ const Ctx = createContext<CtxType>({
 const LOCAL_KEY = "usplus_checkin_v3";
 
 export function CheckInProvider({ children }: { children: React.ReactNode }) {
-  // coupleId from UserContext is the authoritative shared couple ID derived from
+  // accountId from UserContext is the authoritative shared couple ID derived from
   // both partners' invite codes. Always use this — never recompute locally.
-  const { user, partner, coupleId: sharedCoupleId } = useUser();
+  const { user, partner, mode, accountId: sharedAccountId } = useUser();
   const { addNotification } = useNotifications();
   const { recordActivity }  = useStreak();
 
@@ -245,35 +244,36 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
     setDailyStatusLoaded(false);
     const t = setTimeout(() => setDailyStatusLoaded(true), 3500);
     return () => clearTimeout(t);
-  }, [dateKey, sharedCoupleId, user?.inviteCode]);
+  }, [dateKey, sharedAccountId, user?.accountId]);
 
   const hasCheckedInToday = myCheckIn?.date === todayStr();
 
-  // ── Load from local storage (solo fast path only) ─────────────────────────
-  // For paired users, the Firestore subcollection is the single source of truth.
-  // Never use AsyncStorage to determine paired check-in status.
+  // ── Load from local storage (fast path) ───────────────────────────────────
+  // Before+ is solo, so this always runs. (In Us+ it was skipped while paired,
+  // where a shared Firestore subcollection was the source of truth instead.)
   useEffect(() => {
-    if (!user?.inviteCode || sharedCoupleId) return; // skip when paired
+    if (!user?.accountId) return;
     AsyncStorage.getItem(LOCAL_KEY).then(raw => {
       if (!raw) return;
       try {
         const stored: CheckIn = JSON.parse(raw);
-        if (stored.date === todayStr() && stored.userId === user.inviteCode) {
+        if (stored.date === todayStr() && stored.userId === user.accountId) {
           setMyCheckIn(stored);
         } else {
           AsyncStorage.removeItem(LOCAL_KEY);
         }
       } catch {}
     });
-  }, [user?.inviteCode, sharedCoupleId]);
+  }, [user?.accountId]);
 
-  // ── Firebase listener: own per-user check-in doc (solo users only) ─────────
-  // Paired users use the subcollection listener below as their ONLY source of truth.
+  // ── Firebase listener: own per-user check-in doc ──────────────────────────
+  // The single source of truth for today's check-in. submitSoloCheckIn writes
+  // exactly here, so this listener must never be gated off.
   useEffect(() => {
-    if (!user?.inviteCode || sharedCoupleId) return; // skip when paired
+    if (!user?.accountId) return;
     let unsub: Unsubscribe | undefined;
     try {
-      unsub = onSnapshot(doc(db, "checkIns", `${user.inviteCode}_${todayStr()}`), snap => {
+      unsub = onSnapshot(doc(db, "checkIns", `${user.accountId}_${todayStr()}`), snap => {
         setDailyStatusLoaded(true);
         if (snap.exists()) {
           const data = snap.data() as CheckIn;
@@ -282,26 +282,28 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
       });
     } catch {}
     return () => { unsub?.(); };
-  }, [user?.inviteCode, sharedCoupleId, dateKey]);
+  }, [user?.accountId, dateKey]);
 
-  // ── Firebase listener: couples/{coupleId}/dailyReflections/{date} ─────────
-  // Primary real-time source for BOTH partners' responses when paired.
-  // Uses a dedicated subcollection doc keyed by date so each partner's entry
-  // is stored separately under responses[userId] and merged independently.
+  // ── Firebase listener: users/{accountId}/dailyReflections/{date} ──────────
+  // PAIRED-ONLY path, retained but unreachable: `mode` is permanently "solo" in
+  // Before+ (see the solo shims in UserContext), so this never attaches. It must
+  // stay gated on the pairing signal rather than on the scope id — the scope id
+  // is now always set, and letting this run would clear the solo check-in that
+  // the per-user listener above just loaded. Removed with the shims in Phase 2.
   useEffect(() => {
-    const myId      = user?.inviteCode;
-    const partnerId = partner?.inviteCode;
-    if (!myId || !sharedCoupleId) return;
+    const myId      = user?.accountId;
+    const partnerId = partner?.accountId;
+    if (!myId || !sharedAccountId || mode !== "paired") return;
 
     const today   = todayStr();
-    const docPath = `couples/${sharedCoupleId}/dailyReflections/${today}`;
+    const docPath = `users/${sharedAccountId}/dailyReflections/${today}`;
 
     devLog("[DailyReflection] currentUserId:", myId);
-    devLog("[DailyReflection] coupleId:", sharedCoupleId);
+    devLog("[DailyReflection] accountId:", sharedAccountId);
     devLog("[DailyReflection] partnerUserId:", partnerId ?? "none");
     devLog("[DailyReflection] Attaching listener →", docPath);
 
-    // Clear BOTH check-ins when coupleId or date changes — never carry stale state
+    // Clear BOTH check-ins when accountId or date changes — never carry stale state
     setMyCheckIn(null);
     setPartnerCheckIn(null);
     setPulseMessage(null);
@@ -312,7 +314,7 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
     let unsub: Unsubscribe | undefined;
     try {
       unsub = onSnapshot(
-        doc(db, "couples", sharedCoupleId, "dailyReflections", today),
+        doc(db, "users", sharedAccountId, "dailyReflections", today),
         (snap) => {
           setDailyStatusLoaded(true);
           if (!snap.exists()) {
@@ -347,7 +349,7 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
               connectionLevel: myResp.connectionLevel,
               intimacyStatus:  myResp.intimacyStatus,
               optionalNote:    myResp.optionalNote ?? undefined,
-              coupleId:        sharedCoupleId,
+              accountId:        sharedAccountId,
             });
           } else {
             // Doc exists but my entry is missing or from a different day
@@ -369,7 +371,7 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
                 connectionLevel: pResp.connectionLevel,
                 intimacyStatus:  pResp.intimacyStatus,
                 optionalNote:    pResp.optionalNote ?? undefined,
-                coupleId:        sharedCoupleId,
+                accountId:        sharedAccountId,
               };
               // Fire in-app notification once per session when partner first appears
               if (!prevPartnerRef.current) {
@@ -401,7 +403,7 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
       devLog("[DailyReflection] Detaching listener →", docPath);
       unsub?.();
     };
-  }, [sharedCoupleId, user?.inviteCode, partner?.inviteCode, dateKey]);
+  }, [sharedAccountId, user?.accountId, partner?.accountId, dateKey]);
 
   // ── Pulse + AI insight when both submitted ────────────────────────────────
   useEffect(() => {
@@ -435,11 +437,11 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
   };
 
   const submitSoloCheckIn = async (mood: SoloMood, focus: SoloFocus) => {
-    if (!user?.inviteCode || myCheckIn?.date === todayStr()) return;
+    if (!user?.accountId || myCheckIn?.date === todayStr()) return;
     if (user?.enableDailyCheckIn === false) return;
     setSubmitting(true);
     await persist({
-      userId:    user.inviteCode,
+      userId:    user.accountId,
       date:      todayStr(),
       timestamp: new Date().toISOString(),
       mode:      "solo",
@@ -454,13 +456,13 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
     intimacy: IntimacyStatus, dailyQuestionText?: string,
     wantsSupport?: boolean, note?: string,
   ) => {
-    if (!user?.inviteCode || myCheckIn?.date === todayStr()) return;
+    if (!user?.accountId || myCheckIn?.date === todayStr()) return;
     if (user?.enableDailyCheckIn === false) return;
     setSubmitting(true);
 
     const now    = new Date().toISOString();
     const today  = todayStr();
-    const userId = user.inviteCode;
+    const userId = user.accountId;
 
     // 1. Write to per-user check-in doc (history, streak, solo display)
     await persist({
@@ -472,19 +474,19 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
       connectionLevel: connection,
       intimacyStatus:  intimacy,
       optionalNote:    note?.trim() || undefined,
-      coupleId:        sharedCoupleId ?? undefined,
+      accountId:        sharedAccountId ?? undefined,
       dailyQuestion:   dailyQuestionText,
       wantsSupport:    wantsSupport,
     });
 
     // 2. Write to shared couple dailyReflections subcollection
-    //    Path: couples/{coupleId}/dailyReflections/{date}
+    //    Path: couples/{accountId}/dailyReflections/{date}
     //    Each partner's response is stored under responses[userId] and merged
     //    independently — never overwrites the partner's entry.
-    if (sharedCoupleId) {
-      const reflPath = `couples/${sharedCoupleId}/dailyReflections/${today}`;
+    if (sharedAccountId) {
+      const reflPath = `users/${sharedAccountId}/dailyReflections/${today}`;
       devLog("[DailyReflection] Writing to:", reflPath);
-      devLog("[DailyReflection] userId:", userId, "coupleId:", sharedCoupleId);
+      devLog("[DailyReflection] userId:", userId, "accountId:", sharedAccountId);
 
       const myResponse = {
         userId,
@@ -508,16 +510,16 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
         };
         // Write shared daily question to the doc if provided (first submitter wins)
         if (dailyQuestionText) updatePayload.dailyQuestion = dailyQuestionText;
-        await updateDoc(doc(db, "couples", sharedCoupleId, "dailyReflections", today), updatePayload as any);
+        await updateDoc(doc(db, "users", sharedAccountId, "dailyReflections", today), updatePayload as any);
         devLog("[DailyReflection] updateDoc succeeded");
       } catch (err: any) {
         // Doc doesn't exist yet — create it with this user's entry
         devLog("[DailyReflection] Doc not found, creating:", err?.code);
         try {
           await setDoc(
-            doc(db, "couples", sharedCoupleId, "dailyReflections", today),
+            doc(db, "users", sharedAccountId, "dailyReflections", today),
             {
-              coupleId:      sharedCoupleId,
+              accountId:      sharedAccountId,
               date:          today,
               dailyQuestion: dailyQuestionText ?? null,
               responses:     { [userId]: myResponse },
@@ -532,47 +534,46 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
     }
 
     // 3. Push notification to partner
-    if (partner?.inviteCode && user?.enablePushNotifications !== false) {
+    if (partner?.accountId && user?.enablePushNotifications !== false) {
       if (wantsSupport) {
-        sendSupportNotification(partner.inviteCode, user.name);
+        sendSupportNotification(partner.accountId, user.name);
       } else {
-        sendPushToPartner(partner.inviteCode, user.name);
+        sendPushToPartner(partner.accountId, user.name);
       }
     }
 
     // 4. Surface optional note in shared Notes card
-    if (note?.trim() && partner?.inviteCode && sharedCoupleId) {
-      writePartnerNote(sharedCoupleId, userId, user.name, partner.inviteCode, note.trim()).catch(() => {});
+    if (note?.trim() && partner?.accountId && sharedAccountId) {
     }
 
     setSubmitting(false);
   };
 
   const markReflectionViewed = async () => {
-    const myId = user?.inviteCode;
-    if (!myId || !sharedCoupleId || reflectionViewed) return;
+    const myId = user?.accountId;
+    if (!myId || !sharedAccountId || reflectionViewed) return;
     setReflectionViewed(true); // optimistic — avoids a flash of the badge while the write is in flight
     try {
-      await updateDoc(doc(db, "couples", sharedCoupleId, "dailyReflections", todayStr()), {
+      await updateDoc(doc(db, "users", sharedAccountId, "dailyReflections", todayStr()), {
         [`viewedBy.${myId}`]: true,
       });
     } catch {}
   };
 
   const setCoupleDailyQuestion = async (question: string) => {
-    if (!sharedCoupleId || dailyQuestion) return; // already set — first writer wins
+    if (!sharedAccountId || dailyQuestion) return; // already set — first writer wins
     const today = todayStr();
     setDailyQuestion(question);
     try {
-      await updateDoc(doc(db, "couples", sharedCoupleId, "dailyReflections", today), {
+      await updateDoc(doc(db, "users", sharedAccountId, "dailyReflections", today), {
         dailyQuestion: question,
       });
     } catch {
       // Doc doesn't exist yet — create the shell; submit will fill responses
       try {
         await setDoc(
-          doc(db, "couples", sharedCoupleId, "dailyReflections", today),
-          { coupleId: sharedCoupleId, date: today, dailyQuestion: question, responses: {} },
+          doc(db, "users", sharedAccountId, "dailyReflections", today),
+          { accountId: sharedAccountId, date: today, dailyQuestion: question, responses: {} },
         );
       } catch {}
     }
@@ -586,18 +587,18 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
   // Verifies from Firestore that the authoritative state is incomplete before
   // reporting success. Returns {ok:false} (never a false "cleared") on failure.
   const resetTodayCheckIn = async (): Promise<{ ok: boolean; error?: string }> => {
-    const myId = user?.inviteCode;
+    const myId = user?.accountId;
     if (!myId) return { ok: false, error: "No signed-in user" };
     const today = todayStr();
-    const partnerId = partner?.inviteCode ?? null;
+    const partnerId = partner?.accountId ?? null;
 
     // Every doc this reset touches, logged up front so the full flow is visible.
-    const reflectionPath = sharedCoupleId ? `couples/${sharedCoupleId}/dailyReflections/${today}` : null;
+    const reflectionPath = sharedAccountId ? `users/${sharedAccountId}/dailyReflections/${today}` : null;
     const myCheckInPath = `checkIns/${myId}_${today}`;
     const partnerCheckInPath = partnerId ? `checkIns/${partnerId}_${today}` : null;
     if (__DEV__) {
       console.log("[ResetCheckIn] resetTodayCheckIn() called");
-      console.log("[ResetCheckIn] currentUser:", myId, "| partner:", partnerId ?? "(none)", "| coupleId:", sharedCoupleId ?? "(solo)");
+      console.log("[ResetCheckIn] currentUser:", myId, "| partner:", partnerId ?? "(none)", "| accountId:", sharedAccountId ?? "(solo)");
       console.log("[ResetCheckIn] paths:", JSON.stringify({ reflectionPath, myCheckInPath, partnerCheckInPath }));
       console.log("[ResetCheckIn] BEFORE:", JSON.stringify({
         myCheckedIn: myCheckIn?.date === today, partnerCheckedIn: partnerCheckIn?.date === today,
@@ -620,8 +621,8 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
 
     try {
       // 1. Shared couple reflection doc — the source of truth for paired status.
-      if (sharedCoupleId && reflectionPath) {
-        await del(reflectionPath, doc(db, "couples", sharedCoupleId, "dailyReflections", today));
+      if (sharedAccountId && reflectionPath) {
+        await del(reflectionPath, doc(db, "users", sharedAccountId, "dailyReflections", today));
       }
       // 2. Per-user history docs for BOTH partners (drives solo status + history).
       await del(myCheckInPath, doc(db, "checkIns", `${myId}_${today}`));
@@ -638,8 +639,8 @@ export function CheckInProvider({ children }: { children: React.ReactNode }) {
 
       // 5. Confirm the authoritative state is now incomplete before success.
       let incomplete = true;
-      if (sharedCoupleId) {
-        const snap = await getDoc(doc(db, "couples", sharedCoupleId, "dailyReflections", today));
+      if (sharedAccountId) {
+        const snap = await getDoc(doc(db, "users", sharedAccountId, "dailyReflections", today));
         const responses = snap.exists() ? ((snap.data() as any).responses ?? {}) : {};
         incomplete = !(responses[myId]?.date === today) && !(partnerId && responses[partnerId]?.date === today);
       } else {

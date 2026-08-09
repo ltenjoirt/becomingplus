@@ -28,7 +28,7 @@ import { isExpectedTeardownError } from "./deletionState";
 type Reg = { label: string; unsub: () => void };
 const active = new Set<Reg>();
 
-// Root collection name only — NEVER the full path (which embeds coupleId /
+// Root collection name only — NEVER the full path (which embeds accountId /
 // invite codes). Low-cardinality, privacy-safe diagnostic label.
 function safeLabel(reference: any): string {
   try {

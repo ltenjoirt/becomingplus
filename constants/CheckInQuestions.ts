@@ -12,7 +12,7 @@ export type CheckInQuestion = {
 // Maps onboarding priority labels → question categories (70% weight)
 export const PRIORITY_TO_CATEGORIES: Record<string, QuestionCategory[]> = {
   "Communication": ["communication"],
-  "Date Nights":   ["date_night", "fun"],
+  "Dates":   ["date_night", "fun"],
   "Fitness":       ["goals", "growth"],
   "Faith":         ["faith"],
   "Goals":         ["goals"],

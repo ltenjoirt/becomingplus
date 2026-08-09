@@ -17,10 +17,10 @@
       "usesAppleSignIn": true,
       "buildNumber": "2",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Us+ uses your location to suggest real date spots nearby.",
-        "NSCameraUsageDescription": "Us+ uses your camera to capture live workout-proof photos for fitness challenges.",
-        "NSMicrophoneUsageDescription": "Us+ uses your microphone so you can recite a verse aloud in Verse Duel.",
-        "NSSpeechRecognitionUsageDescription": "Us+ uses speech recognition to check your spoken verse recitation in Verse Duel.",
+        "NSLocationWhenInUseUsageDescription": "Before+ uses your location to suggest places nearby.",
+        "NSCameraUsageDescription": "Before+ uses your camera to capture live workout-proof photos for fitness challenges.",
+        "NSMicrophoneUsageDescription": "Before+ uses your microphone so you can recite a verse aloud.",
+        "NSSpeechRecognitionUsageDescription": "Before+ uses speech recognition to check your spoken verse recitation.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -47,7 +47,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Us+ uses your camera to capture live workout-proof photos for fitness challenges.",
+          "cameraPermission": "Before+ uses your camera to capture live workout-proof photos for fitness challenges.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -55,8 +55,8 @@
       [
         "@kingstinct/react-native-healthkit",
         {
-          "NSHealthShareUsageDescription": "Us+ reads your step count from Apple Health to track activity and power step challenges.",
-          "NSHealthUpdateUsageDescription": "Us+ updates your Health data only when you choose to participate in fitness challenges or related features.",
+          "NSHealthShareUsageDescription": "Before+ reads your step count from Apple Health to track your activity.",
+          "NSHealthUpdateUsageDescription": "Before+ updates your Health data only when you choose to participate in fitness features.",
           "background": false
         }
       ],
@@ -70,7 +70,7 @@
         }
       ]
     ],
-    "scheme": "usplus",
+    "scheme": "beforeplus",
     "experiments": {
       "typedRoutes": true
     },

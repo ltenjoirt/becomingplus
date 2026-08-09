@@ -86,7 +86,7 @@ export default function DeepConversationsScreen() {
             <View style={[S.gateIconWrap, { backgroundColor: getConversationCategoryTheme("intimacy").iconTileTint }]}>
               <Ionicons name="alert-circle-outline" size={26} color={getConversationCategoryTheme("intimacy").accentColor} />
             </View>
-            <Text style={S.gateTitle}>For Couples 18+</Text>
+            <Text style={S.gateTitle}>18+</Text>
             <Text style={S.gateBody}>
               This category contains mature relationship content meant for couples 18 and older.
             </Text>

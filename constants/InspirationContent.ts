@@ -1027,7 +1027,7 @@ const POOLS: Record<InspirationItemType, InspirationItem[]> = {
 // no parenting-tip category yet) are simply ignored.
 const PRIORITY_BONUS: Record<string, InspirationItemType[]> = {
   "Communication":      ["communication"],
-  "Date Nights":        ["date_night"],
+  "Dates":        ["date_night"],
   "Faith":              ["prayer"],
   "Finances":           [],
   "Household Balance":  [],

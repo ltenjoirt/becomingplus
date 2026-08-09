@@ -19,7 +19,7 @@ export default function CheatSheetClothingScreen() {
       empty={{
         emoji: "👕",
         title: "Make gifting effortless",
-        sub: "Add your sizes, favorite brands, and go-to stores so your partner can shop for you with ease.",
+        sub: "Keep your sizes, favorite brands, and go-to stores in one place.",
         cta: "Add a Detail",
       }}
     />

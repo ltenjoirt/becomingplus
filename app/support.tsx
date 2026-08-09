@@ -12,7 +12,7 @@ import { LEGAL_URLS } from "../constants/legal";
 const FAQ_ITEMS = [
   { q: "How do I connect with my partner?", a: "Go to your Profile tab and share your 4-digit invite code. Your partner enters it to pair." },
   { q: "How does the streak work?", a: "Complete any goal, challenge, or check-in each day to extend your streak. Missing a day resets it unless you have a freeze." },
-  { q: "Can I use Us+ solo?", a: "Yes! Solo mode gives you personal goals, habits, and daily check-ins. Partner features unlock when paired." },
+  { q: "Do I need a partner to use Before+?", a: "No. Before+ is built for one person. Every goal, habit, reflection, and check-in works entirely on your own — there is nothing to unlock and no one to invite." },
   { q: "How do I disconnect from my partner?", a: "Go to Profile → your connection card → Disconnect. This cannot be undone without re-pairing." },
   { q: "Are my goals private?", a: "Goals and challenges are shared with your partner. Check-in moods are only visible to you." },
   { q: "How do challenge points work?", a: "Log progress in the Challenges tab. The first person to reach the target wins!" },
@@ -90,7 +90,7 @@ export default function SupportScreen() {
       </View>
 
       {/* Version */}
-      <Text style={[styles.version, { color: colors.mutedForeground }]}>Us+ v2.0 · Made with ❤️</Text>
+      <Text style={[styles.version, { color: colors.mutedForeground }]}>Before+ v1.0 · Made with ❤️</Text>
     </ScrollView>
   );
 }

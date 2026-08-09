@@ -141,7 +141,7 @@ export function StreakProvider({ children }: { children: React.ReactNode }) {
   const unsubRef   = useRef<Unsubscribe | null>(null);
 
   // Keep refs in sync
-  useEffect(() => { codeRef.current    = user?.inviteCode ?? null; }, [user?.inviteCode]);
+  useEffect(() => { codeRef.current    = user?.accountId ?? null; }, [user?.accountId]);
   useEffect(() => { partnerRef.current = partner; },                 [partner]);
 
   // Commit a new state to both ref and React state
@@ -181,8 +181,8 @@ export function StreakProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!user?.inviteCode) return;
-    getDoc(doc(db, "users", user.inviteCode)).then(snap => {
+    if (!user?.accountId) return;
+    getDoc(doc(db, "users", user.accountId)).then(snap => {
       if (!snap.exists()) return;
       const fs = snap.data().streakData as Partial<StreakData> | undefined;
       if (!fs?.lastActiveDate) return;
@@ -198,14 +198,14 @@ export function StreakProvider({ children }: { children: React.ReactNode }) {
         if (froze) { setFreezeJustUsedToday(true); persist(checked); }
       }
     }).catch(() => {});
-  }, [user?.inviteCode]);
+  }, [user?.accountId]);
 
   // ── Real-time partner listener — drives couple streak ────────────────────
   useEffect(() => {
     unsubRef.current?.();
-    if (!partner?.inviteCode) return;
+    if (!partner?.accountId) return;
     try {
-      unsubRef.current = onSnapshot(doc(db, "users", partner.inviteCode), snap => {
+      unsubRef.current = onSnapshot(doc(db, "users", partner.accountId), snap => {
         if (!snap.exists()) return;
         const partnerDate = (snap.data().streakData?.lastActiveDate as string | undefined) ?? null;
         const current = ref.current;
@@ -229,7 +229,7 @@ export function StreakProvider({ children }: { children: React.ReactNode }) {
       });
     } catch {}
     return () => { unsubRef.current?.(); };
-  }, [partner?.inviteCode]);
+  }, [partner?.accountId]);
 
   // ── recordActivity — call this on any streak-eligible user action ─────────
   const recordActivity = useCallback(async (): Promise<{ streakChanged: boolean; freezeJustUsed: boolean }> => {

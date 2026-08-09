@@ -29,15 +29,16 @@ export default function HealthCategoryScreen() {
   const available: { title: string; blurb: string; icon: string; onPress: () => void }[] = [
     { title: "Fitness Journey", blurb: "Your workout plan, streak & Apple Health steps.", icon: "barbell-outline",
       onPress: () => router.push("/fitness" as any) },
-    { title: "Step Challenge",  blurb: "Compete on daily steps together.",                icon: "footsteps-outline",
-      onPress: () => router.push("/step-showdown" as any) },
   ];
 
   const comingSoon: { title: string; blurb: string; icon: string }[] = [
-    { title: "Nutrition", blurb: "Eat well together, one meal at a time.", icon: "nutrition-outline" },
-    { title: "Water",     blurb: "Stay hydrated and cheer each other on.", icon: "water-outline" },
+    // Step Challenge moved here: it is a head-to-head step race and needs a
+    // second person. Disabled in Before+ (see _disabled/app/step-showdown.tsx).
+    { title: "Step Challenge", blurb: "A daily step goal to push yourself.", icon: "footsteps-outline" },
+    { title: "Nutrition", blurb: "Eat well, one meal at a time.", icon: "nutrition-outline" },
+    { title: "Water",     blurb: "Stay hydrated and build the habit.", icon: "water-outline" },
     { title: "Sleep",     blurb: "Build restful nighttime rhythms.",        icon: "moon-outline" },
-    { title: "Wellness",  blurb: "Care for mind and body, together.",       icon: "leaf-outline" },
+    { title: "Wellness",  blurb: "Care for your mind and body.",       icon: "leaf-outline" },
   ];
 
   return (
@@ -57,7 +58,7 @@ export default function HealthCategoryScreen() {
 
       <ScrollView contentContainerStyle={{ padding: 24, paddingTop: 8 }} showsVerticalScrollIndicator={false}>
         <FadeInView style={{ gap: 12 }}>
-        <Text style={[S.sub, { color: colors.mutedForeground }]}>Build healthy habits together.</Text>
+        <Text style={[S.sub, { color: colors.mutedForeground }]}>Build healthy habits.</Text>
 
         {available.map(item => (
           <Pressable

@@ -1,14 +1,9 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { PairingService } from "../lib/pairingService";
-import type { PartnerRecord } from "../lib/pairingService";
+import { AccountService } from "../lib/accountService";
 
 // Alias for readability inside this file
-const {
-  registerUser, pairUsers, unpairUsers, listenToUser,
-  makeCoupleId, listenToPartners, fetchPartnerRecord, writePartnerRecord,
-  saveCoupleImprovementAreas, repairStalePairingState, fetchUserProfilePicture,
-} = PairingService;
+const { registerUser, listenToAccount, fetchUserProfilePicture } = AccountService;
 import type { Unsubscribe } from "firebase/firestore";
 import { onIdTokenChanged, signOut as firebaseSignOut, deleteUser } from "firebase/auth";
 import { auth, authReady } from "../lib/firebase";
@@ -19,7 +14,13 @@ import { setDeletingAccount, armProvidersUnmountedSignal, setDeletionResetActive
 import { teardownAllListeners, activeListenerCount } from "../lib/trackedListeners";
 
 export type FocusArea = "Faith" | "Fitness" | "Finances" | "Relationships" | "Family" | "Projects" | "Health";
-export type RelationshipType = "solo" | "couple" | "friends" | "family" | "dating" | "engaged" | "married" | "other";
+
+// Before+ is a SOLO product: there is exactly one user and no second account.
+// `relationshipType` is retained because a lot of content selection reads it,
+// but it now describes the user's own relationship SITUATION (what they are
+// preparing for / where they are today) — never a link to another account.
+export type RelationshipType = "solo" | "single" | "dating" | "engaged" | "other";
+
 export type FaithPreference =
   // Christian traditions — enables devotionals, verse of the day, prayer suggestions
   | "christian" | "catholic" | "lds"
@@ -27,16 +28,20 @@ export type FaithPreference =
   | "jewish" | "muslim" | "hindu" | "buddhist" | "other"
   // Spiritual without religion — enables mindfulness, gratitude, meditation content
   | "spiritual"
-  // No faith content — replaces faith cards with wellness and relationship content
+  // No faith content — replaces faith cards with wellness and growth content
   | "prefer-not-to-say" | "none";
 
 export type UserProfile = {
   name:                   string;
-  inviteCode:             string;
+  // Stable per-account identifier. Doubles as the Firestore document id for
+  // this user's own document AND the root of every piece of their data
+  // (users/{accountId}/…). Formerly `inviteCode`, when it was a shareable
+  // 4-digit pairing code — it is no longer generated for sharing, never
+  // displayed, and never entered by anyone else.
+  accountId:              string;
   focusAreas:             FocusArea[];
   relationshipType:       RelationshipType;
   profilePicture?:        string;
-  relationshipStartDate?: string;
   priorities?:            string[];
   primaryFocus?:          string;
   challenges?:            string[];
@@ -44,116 +49,75 @@ export type UserProfile = {
   competitivenessScore?:  number;
   onboardingFirstGoal?:   string;
   faithPreference?:       FaithPreference;
-  appMode?:               "solo" | "couple";
-  hasEverBeenPaired?:     boolean;
   relationshipCheckIn?:   boolean;
   expoPushToken?:         string;
   enableDailyCheckIn?:    boolean;
   enablePushNotifications?: boolean;
   enablePulseInsights?:   boolean;
-  enableIntimacyCheckIn?: boolean;
   appearanceTheme?:       string;
   appearanceMode?:        "light" | "dark";
-  joinMethod?:            "createdCode" | "enteredCode" | "solo";
   // Set during onboarding's daily-commitment screen (3/5/10/15 minutes) —
   // powers how much content/how many reminders the daily-recommendation
   // engine surfaces after onboarding.
   dailyTimeCommitmentMinutes?: number;
-  // This user's OWN date interests (activity ids from constants/dateActivities.ts),
-  // chosen independently during onboarding — never merged with the partner's.
-  // Mirrored into couples/{id}.datePreferences.interestsByUser so the couple's
-  // combined profile (shared vs partner-only) can be built for date recs.
+  // The user's own interests (activity ids from constants/dateActivities.ts),
+  // chosen during onboarding. Used to personalise their own recommendations.
   interests?:             string[];
   // Legacy alias for `interests` (older accounts) — still read as a fallback.
   favoriteActivities?:    string[];
-  // Self-reported "comfortable single-set" numbers per Gym Gauntlet exercise
-  // (keyed by variant id, e.g. "gym_pushups") — powers adaptive ability
-  // balancing so duels scale to each partner's own fitness level instead of
-  // racing both to the same raw number.
+  // Self-reported "comfortable single-set" numbers per exercise (keyed by
+  // variant id, e.g. "gym_pushups") — powers adaptive targets so personal
+  // fitness challenges scale to the user's own level.
   fitnessBaselines?:      Record<string, number>;
 };
 
-export function getConnectionLabel(relType: RelationshipType | undefined) {
-  switch (relType) {
-    case "friends": return {
-      partnerWord: "friend", PartnerWord: "Friend", statusCard: "Friend Status",
-      statusTitle: "Friendship Status", pairedEmoji: "🤝",
-      shareText: "Share this with your friend", inviteBtn: "Invite Friend",
-      unpairLabel: "Disconnect", pairTitle: "Link with a friend",
-    };
-    case "family": return {
-      partnerWord: "teammate", PartnerWord: "Teammate", statusCard: "Team Status",
-      statusTitle: "Team Status", pairedEmoji: "🏠",
-      shareText: "Share this with your teammate", inviteBtn: "Invite Teammate",
-      unpairLabel: "Disconnect", pairTitle: "Link with a teammate",
-    };
-    case "engaged":
-    case "married": return {
-      partnerWord: relType === "married" ? "spouse" : "partner",
-      PartnerWord: relType === "married" ? "Spouse" : "Partner",
-      statusCard: relType === "married" ? "Marriage Status" : "Engagement Status",
-      statusTitle: "Relationship Status", pairedEmoji: "💍",
-      shareText: "Share this with your partner", inviteBtn: "Invite Partner",
-      unpairLabel: "Unpair", pairTitle: "Pair with someone",
-    };
-    case "dating": return {
-      partnerWord: "partner", PartnerWord: "Partner",
-      statusCard: "Relationship Status", statusTitle: "Relationship Status", pairedEmoji: "❤️",
-      shareText: "Share this with your partner", inviteBtn: "Invite Partner",
-      unpairLabel: "Unpair", pairTitle: "Pair with someone",
-    };
-    default: return {
-      partnerWord: "partner", PartnerWord: "Partner",
-      statusCard: "Partner Status", statusTitle: "Relationship Status", pairedEmoji: "❤️",
-      shareText: "Share this with your partner", inviteBtn: "Invite Partner",
-      unpairLabel: "Unpair", pairTitle: "Pair with someone",
-    };
-  }
-}
-
+/**
+ * @deprecated Retained ONLY to type the permanently-null `partner` shim above.
+ * Before+ never populates one. Delete together with the shim in Phase 2.
+ */
 export type PartnerProfile = {
   name:            string;
-  inviteCode:      string;
+  accountId:       string;
   connectedSince:  string;
   profilePicture?: string;
 };
 
-type PairResult =
-  | { success: true; partner: PartnerProfile; priorities: string[] }
-  | { success: false; error: string };
-
 type UserContextType = {
   user:               UserProfile | null;
-  partner:            PartnerProfile | null;
-  coupleId:           string | null;
-  mode:               "solo" | "paired";
+  // Root of every piece of this user's data: users/{accountId}/…
+  // Non-null for any onboarded user — Before+ never requires a second account
+  // for data to have a home, so no screen can be left waiting for a partner.
+  // Centralised here on purpose: switching the data root to the Firebase Auth
+  // uid later is a one-line change in this file.
+  accountId:          string | null;
   onboardingComplete: boolean;
-  pairingComplete:    boolean;
-  pairing:            boolean;
-  partnerUnpairedUs:  boolean;
-  partnerWhoUnpairedName: string | null;
-  photoListenerActive: boolean;
-  partnerRecords:      PartnerRecord[];
-  // Set when the OTHER phone initiated pairing and wrote to our user doc.
-  // PairingScreen watches this to show "You're Connected!" on the passive device.
-  incomingPartnerCelebration: PartnerProfile | null;
-  clearIncomingPartnerCelebration: () => void;
+
+  // ── Phase 1 solo shims (deprecated — scheduled for removal in Phase 2) ──────
+  // Before+ has no second account, so these are permanently null / "solo".
+  // They exist ONLY so the many guarded branches inherited from Us+
+  // (`partner?.name ?? "Partner"`, `if (partner) …`, `mode === "solo"`) keep
+  // compiling and resolve to the single-user path, instead of forcing a
+  // feature-by-feature rewrite during a foundation conversion.
+  //
+  // Nothing can ever set them: pairing, the couple document, the partner
+  // listener, and every partner write are gone from this provider. Any code
+  // that needs a NON-null partner fails to typecheck — that is deliberate, and
+  // is how "cannot function without a partner" screens were identified.
+  //
+  // The TYPES stay wide (`PartnerProfile | null`, `"solo" | "paired"`) on
+  // purpose: narrowing them to `null` / `"solo"` would make every guarded
+  // branch a type error at once, which is a Phase 2 rewrite, not a Phase 1
+  // foundation change. The VALUES are hard-coded below and nothing can change
+  // them, so the paired branches are unreachable dead code at runtime.
+  //
+  // Phase 2 cleanup list:  grep -rn "\bpartner\b" app components context
+  /** @deprecated Always null at runtime — Before+ is solo. */
+  partner:            PartnerProfile | null;
+  /** @deprecated Always "solo" at runtime — Before+ is solo. */
+  mode:               "solo" | "paired";
   updateUser:          (patch: Partial<UserProfile>) => void;
-  pairWithPartner:     (theirCode: string) => Promise<PairResult>;
-  unpair:              () => Promise<void>;
-  clearPartnerUnpairedNotice: () => void;
   finishOnboarding:    (u: UserProfile) => Promise<{ ok: boolean; error?: string }>;
-  goBackToOnboarding:  () => void;
-  // Resolves once the couple's Firestore writes (improvement areas, partner
-  // photo records) have settled — lets callers that want to (e.g. the
-  // post-pairing loading screen) wait for real completion instead of a
-  // fixed timer alone. Existing callers that don't await it are unaffected.
-  completePairing:     (partner: PartnerProfile | null, priorities?: string[], joinMethod?: "createdCode" | "enteredCode" | "solo") => Promise<void>;
   resetApp:            () => void;
-  healPartnerPhoto:    () => Promise<void>;
-  repairPairingState:  () => Promise<void>;
-  pairingStartChoice:    "create" | "enter" | null;
-  setPairingStartChoice: (c: "create" | "enter" | null) => void;
   isLoaded: boolean;
   // True until Firebase Auth has finished restoring/establishing a session
   // (see lib/firebase.ts's authReady) — folded into `isLoaded` below as
@@ -161,10 +125,10 @@ type UserContextType = {
   // specifically (not local-storage load) doesn't have to know that detail.
   authInitializing: boolean;
   // Reactive Firebase Auth session state — separate from this app's own
-  // local profile/pairing state (which is keyed by the local invite code,
-  // not the Firebase uid, and is untouched by any of this). `hasRealAccount`
-  // is true only for a real email/password session, never the anonymous
-  // baseline every device otherwise has.
+  // local profile state (which is keyed by the local account id, not the
+  // Firebase uid, and is untouched by any of this). `hasRealAccount` is true
+  // only for a real email/Apple session, never the anonymous baseline every
+  // device otherwise has.
   hasRealAccount:   boolean;
   // Reactive "a live Firebase session exists" flag (anonymous baseline OR a real
   // account) — the SOURCE OF TRUTH the root navigator uses to decide whether the
@@ -176,13 +140,12 @@ type UserContextType = {
   // Persistent "previously completed onboarding" indicator — the value the root
   // navigator uses to tell a signed-out RETURNING user (→ Sign In Options) apart
   // from a brand-new one (→ onboarding). NOT an authentication signal and NOT
-  // derived from profile existence / inviteCode.
+  // derived from profile existence / account id.
   everOnboarded:    boolean;
   signOutOfAccount: () => Promise<{ ok: boolean; error?: string }>;
-  // Permanently deletes THIS user's account: unpair (partner-safe), delete
-  // user-owned Firestore docs + profile photo, then the Firebase Auth user
-  // LAST, then wipe local state (routing back to onboarding). Couple-shared
-  // data is preserved for the partner. Reauthentication (for real accounts) is
+  // Permanently deletes THIS user's account: delete user-owned Firestore docs +
+  // profile photo, then the Firebase Auth user LAST, then wipe local state
+  // (routing back to onboarding). Reauthentication (for real accounts) is
   // handled by the caller (app/delete-account.tsx) BEFORE calling this; a
   // returned error of "requires-recent-login" signals reauth is still needed.
   deleteAccount:    () => Promise<{ ok: boolean; error?: string; code?: string }>;
@@ -202,17 +165,15 @@ type UserContextType = {
   updateOnboardingProgress: (patch: Partial<OnboardingProgress>) => void;
   // Dev-menu "Reset Onboarding Only": clears onboarding completion/progress
   // flags and asks the wizard to start at step 1 next time it mounts, while
-  // leaving the account, partner, pairing status, and all app data alone.
-  // Distinct from goBackToOnboarding, which resumes near the pairing step
-  // and no-ops once truly paired — this must work even when already paired.
+  // leaving the account and all app data alone.
   resetOnboardingOnly:        () => void;
   replayOnboardingFromStart:  boolean;
   setReplayOnboardingFromStart: (v: boolean) => void;
   markOnboardingComplete:     () => void;
-  // First Journey (post-pairing one-time flow). Local-only flag persisted in
-  // the same usplus_user_v4 AsyncStorage record — no Firestore field, no
-  // routing/pairing changes live here. markFirstJourneyComplete() flips it once
-  // the couple finishes that flow and is idempotent/safe to call repeatedly.
+  // First Journey (post-onboarding one-time flow). Local-only flag persisted in
+  // the same beforeplus_user_v5 AsyncStorage record — no Firestore field, no
+  // routing changes live here. markFirstJourneyComplete() flips it once the user
+  // finishes that flow and is idempotent/safe to call repeatedly.
   firstJourneyComplete:     boolean;
   markFirstJourneyComplete: () => Promise<void>;
   // Transient (in-memory) "inside the guided flow" signal — hides the welcome
@@ -221,63 +182,51 @@ type UserContextType = {
   startFirstJourney:        () => void;
 };
 
-const KEY = "usplus_user_v4"; // bumped to v4 — clears all prior test state
+// v5 — Before+ solo model. The v4 record held couple/pairing state that no
+// longer has a meaning here, so it is deliberately NOT migrated.
+const KEY = "beforeplus_user_v5";
+const LEGACY_KEYS = ["usplus_user_v4", "usplus_user_v3", "usplus_user_v2"];
 
 export type OnboardingProgress = {
   hasSeenWelcome:                boolean;
-  relationshipModeComplete:      boolean;
   themeComplete:                 boolean;
   faithComplete:                 boolean;
   profileIntroComplete:          boolean;
   nameComplete:                  boolean;
   profilePhotoComplete:          boolean;
   relationshipStatusComplete:    boolean;
-  relationshipStartDateComplete: boolean;
   growthAreasComplete:           boolean;
-  pairingComplete:               boolean;
 };
 
 const PROGRESS_DEFAULT: OnboardingProgress = {
   hasSeenWelcome:                false,
-  relationshipModeComplete:      false,
   themeComplete:                 false,
   faithComplete:                 false,
   profileIntroComplete:          false,
   nameComplete:                  false,
   profilePhotoComplete:          false,
   relationshipStatusComplete:    false,
-  relationshipStartDateComplete: false,
   growthAreasComplete:           false,
-  pairingComplete:               false,
 };
 
-// All pre-pairing steps done — used when finishOnboarding is called
-const PROGRESS_PRE_PAIRING_COMPLETE: OnboardingProgress = {
-  ...PROGRESS_DEFAULT,
+// Every step done — used when finishOnboarding is called
+const PROGRESS_ALL_COMPLETE: OnboardingProgress = {
   hasSeenWelcome:                true,
-  relationshipModeComplete:      true,
   themeComplete:                 true,
   faithComplete:                 true,
   profileIntroComplete:          true,
   nameComplete:                  true,
   profilePhotoComplete:          true,
   relationshipStatusComplete:    true,
-  relationshipStartDateComplete: true,
   growthAreasComplete:           true,
-  pairingComplete:               false,
 };
 
 const Ctx = createContext<UserContextType>({
-  user: null, partner: null, coupleId: null, mode: "solo",
-  onboardingComplete: false, pairingComplete: false,
-  pairing: false, partnerUnpairedUs: false, partnerWhoUnpairedName: null,
-  photoListenerActive: false, partnerRecords: [],
-  incomingPartnerCelebration: null, clearIncomingPartnerCelebration: () => {},
-  updateUser: () => {}, pairWithPartner: async () => ({ success: false, error: "" }),
-  unpair: async () => {}, clearPartnerUnpairedNotice: () => {},
-  finishOnboarding: async () => ({ ok: true }), goBackToOnboarding: () => {}, completePairing: async () => {}, resetApp: () => {},
-  healPartnerPhoto: async () => {}, repairPairingState: async () => {},
-  pairingStartChoice: null, setPairingStartChoice: () => {},
+  user: null, accountId: null,
+  onboardingComplete: false,
+  partner: null, mode: "solo",
+  updateUser: () => {},
+  finishOnboarding: async () => ({ ok: true }), resetApp: () => {},
   isLoaded: false, seeding: false, isDeletingAccount: false, resolvingAccount: false,
   authInitializing: true,
   hasRealAccount: false, sessionActive: false, everOnboarded: false, signOutOfAccount: async () => ({ ok: false }),
@@ -291,9 +240,7 @@ const Ctx = createContext<UserContextType>({
 
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const [user,               setUser]               = useState<UserProfile | null>(null);
-  const [partner,            setPartner]            = useState<PartnerProfile | null>(null);
   const [onboardingComplete, setOnboardingComplete] = useState(false);
-  const [pairingComplete,    setPairingComplete]    = useState(false);
   const [firstJourneyComplete, setFirstJourneyComplete] = useState(false);
   const [firstJourneyStarted,  setFirstJourneyStarted]  = useState(false);
   // Persistent "onboarding was EVER completed" flag (backed by ONBOARDED_FLAG_KEY,
@@ -301,12 +248,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   // the signed-out root route: a returning signed-out user who previously
   // completed onboarding sees Sign In Options, not the onboarding carousel.
   const [everOnboarded, setEverOnboarded] = useState(false);
-  const [pairing,            setPairing]            = useState(false);
-  const [partnerUnpairedUs,       setPartnerUnpairedUs]       = useState(false);
-  const [partnerWhoUnpairedName,  setPartnerWhoUnpairedName]  = useState<string | null>(null);
-  const [photoListenerActive, setPhotoListenerActive] = useState(false);
-  const [partnerRecords,      setPartnerRecords]      = useState<PartnerRecord[]>([]);
-  const [pairingStartChoice,  setPairingStartChoice]  = useState<"create" | "enter" | null>(null);
   const [isLoaded,            setIsLoaded]            = useState(false);
   const [authInitializing,    setAuthInitializing]    = useState(true);
   const [seeding,             setSeeding]             = useState(false);
@@ -317,7 +258,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   // Firestore lookup that decides the destination has finished.
   const [resolvingAccount,    setResolvingAccount]    = useState(false);
   // Bumped after a sign-out re-establishes the anonymous session, to force
-  // UserProvider's own user/partner listeners to re-subscribe under it.
+  // UserProvider's own listener to re-subscribe under it.
   const [reListenEpoch,       setReListenEpoch]       = useState(0);
   // PRIMITIVE snapshot of Firebase auth (not the User object). Firebase mutates
   // the same User instance in place when an anonymous user is UPGRADED via
@@ -326,39 +267,28 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   // re-render exactly when isAnonymous flips.
   const [authSnapshot,        setAuthSnapshot]        = useState<{ signedIn: boolean; isAnonymous: boolean }>({ signedIn: false, isAnonymous: true });
   const [onboardingProgress,  setOnboardingProgress]  = useState<OnboardingProgress>(PROGRESS_DEFAULT);
-  // One-shot signal consumed by the onboarding wizard on mount (same pattern
-  // as pairingStartChoice) — tells it to start at step 1 even though `user`
-  // already exists, overriding its normal "resume near pairing" default.
+  // One-shot signal consumed by the onboarding wizard on mount — tells it to
+  // start at step 1 even though `user` already exists.
   const [replayOnboardingFromStart, setReplayOnboardingFromStart] = useState(false);
 
-  const [incomingPartnerCelebration, setIncomingPartnerCelebration] = useState<PartnerProfile | null>(null);
-
   const unsubRef        = useRef<Unsubscribe | null>(null);
-  const partnersUnsubRef = useRef<Unsubscribe | null>(null);
-  const isUnpairingRef  = useRef(false);
   const onboardingCompleteRef = useRef(onboardingComplete);
-  const pairingCompleteRef    = useRef(pairingComplete);
-  const partnerRef            = useRef<PartnerProfile | null>(null);
   const userRef               = useRef<UserProfile | null>(null);
   const progressRef           = useRef<OnboardingProgress>(PROGRESS_DEFAULT);
   // Mirrors firstJourneyComplete so save() (which reads refs, not params) always
   // persists the current value without touching every existing save() call site.
   const firstJourneyCompleteRef = useRef(false);
-  // Tracks the invite code we've already fired registerUser() for, so re-renders
-  // and React Strict Mode's mount→cleanup→mount don't register the same code
-  // twice. Reset to null on failure (so a retry can run) and when the code changes.
-  const registeredCodeRef       = useRef<string | null>(null);
-  // Tracks which partner code we last processed as an incoming celebration so we
-  // don't re-trigger the celebration if the Firestore snapshot fires again (reconnect).
-  // Cleared on unpair so the next pairing works correctly.
-  const incomingCelebHandledRef = useRef<string | null>(null);
+  // Tracks the account id we've already fired registerUser() for, so re-renders
+  // and React Strict Mode's mount→cleanup→mount don't register the same id
+  // twice. Reset to null on failure (so a retry can run) and when the id changes.
+  const registeredIdRef         = useRef<string | null>(null);
   // Post-sign-in account resolution (see the resolution effect below):
   //   • resolvedUidRef  — the uid we've already loaded the Firestore profile for,
   //     so token refreshes don't re-resolve. Reset on sign-out (resetApp) so a
   //     re-sign-in with the SAME uid resolves again.
   //   • prevSignedInRef — the previous auth "signed in" state, so a RETURNING
   //     sign-in (no session → real, from Sign In Options) is told apart from an
-  //     in-app link (anon → real, from the Us tab / onboarding).
+  //     in-app link (anon → real, from the Me tab / onboarding).
   //   • isLoadedRef      — lets the auth listener read isLoaded synchronously.
   const resolvedUidRef  = useRef<string | null>(null);
   const prevSignedInRef = useRef(false);
@@ -371,16 +301,14 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const everOnboardedRef = useRef(false);
 
   useEffect(() => { onboardingCompleteRef.current = onboardingComplete;  }, [onboardingComplete]);
-  useEffect(() => { pairingCompleteRef.current    = pairingComplete;     }, [pairingComplete]);
-  useEffect(() => { partnerRef.current            = partner;             }, [partner]);
   useEffect(() => { userRef.current               = user;                }, [user]);
   useEffect(() => { progressRef.current           = onboardingProgress;  }, [onboardingProgress]);
   useEffect(() => { firstJourneyCompleteRef.current = firstJourneyComplete; }, [firstJourneyComplete]);
   useEffect(() => { isLoadedRef.current             = isLoaded;             }, [isLoaded]);
   useEffect(() => { everOnboardedRef.current         = everOnboarded;        }, [everOnboarded]);
 
-  const save = (u: UserProfile | null, p: PartnerProfile | null, oComplete: boolean, pComplete: boolean) =>
-    AsyncStorage.setItem(KEY, JSON.stringify({ user: u, partner: p, onboardingComplete: oComplete, pairingComplete: pComplete, onboardingProgress: progressRef.current, firstJourneyComplete: firstJourneyCompleteRef.current }));
+  const save = (u: UserProfile | null, oComplete: boolean) =>
+    AsyncStorage.setItem(KEY, JSON.stringify({ user: u, onboardingComplete: oComplete, onboardingProgress: progressRef.current, firstJourneyComplete: firstJourneyCompleteRef.current }));
 
   // ── Boot: load from AsyncStorage, AND wait for Firebase Auth to finish
   // restoring/establishing a session ──────────────────────────────────────────
@@ -394,38 +322,24 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     // Captured from the parsed record so the seed step below (which runs after
     // both localLoad and authReady) can seed without waiting on React state.
     let bootUser:    UserProfile | null    = null;
-    let bootPartner: PartnerProfile | null = null;
     let bootOnboardingComplete = false;
     const localLoad = AsyncStorage.getItem(KEY).then(async (raw) => {
       try {
         if (raw) {
           const saved = JSON.parse(raw);
           if (saved.user)               { setUser(saved.user);       bootUser = saved.user; }
-          if (saved.partner)            { setPartner(saved.partner); bootPartner = saved.partner; }
           if (saved.onboardingComplete) { setOnboardingComplete(true); bootOnboardingComplete = true; }
-          if (saved.pairingComplete)    setPairingComplete(true);
-          // First Journey defaulting + grandfathering:
-          //  - explicit stored boolean → honor it (a post-feature user who has
-          //    paired but not yet finished the flow correctly stays false)
-          //  - key MISSING but already paired → treat as true, so existing
-          //    users who predate this flag never get pulled into the new flow
-          //  - otherwise (fresh/never-paired) → false
-          const grandfatheredFirstJourney =
-            typeof saved.firstJourneyComplete === "boolean"
-              ? saved.firstJourneyComplete
-              : !!saved.pairingComplete;
-          setFirstJourneyComplete(grandfatheredFirstJourney);
-          firstJourneyCompleteRef.current = grandfatheredFirstJourney;
+          const fj = !!saved.firstJourneyComplete;
+          setFirstJourneyComplete(fj);
+          firstJourneyCompleteRef.current = fj;
           if (saved.onboardingProgress) {
             const p: OnboardingProgress = { ...PROGRESS_DEFAULT, ...saved.onboardingProgress };
             setOnboardingProgress(p);
             progressRef.current = p;
           }
           if (__DEV__) console.log("[Boot] Stored state loaded:", {
-            userId:             saved.user?.inviteCode ?? null,
-            isPaired:           !!saved.partner,
+            accountId:          saved.user?.accountId ?? null,
             onboardingComplete: !!saved.onboardingComplete,
-            pairingComplete:    !!saved.pairingComplete,
             onboardingProgress: saved.onboardingProgress ?? "none (fresh user)",
           });
         } else {
@@ -457,18 +371,15 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       // set only after this), so the app never reaches Home with missing
       // structural docs after an empty-database reset. authReady guarantees a
       // session exists for the writes. Skipped entirely for a brand-new user
-      // (no stored invite code yet) — their docs are created by the normal
-      // onboarding/pairing flow, which is left unchanged.
-      if (bootUser?.inviteCode) {
+      // (no stored account id yet) — their docs are created by the normal
+      // onboarding flow, which is left unchanged.
+      if (bootUser?.accountId) {
         setSeeding(true);
         try {
           await ensureFirstRunSeed({
-            myCode:          bootUser.inviteCode,
-            myName:          bootUser.name,
-            myPhotoUrl:      bootUser.profilePicture ?? null,
-            partnerCode:     bootPartner?.inviteCode ?? null,
-            partnerName:     bootPartner?.name ?? null,
-            partnerPhotoUrl: bootPartner?.profilePicture ?? null,
+            accountId: bootUser.accountId,
+            name:      bootUser.name,
+            photoUrl:  bootUser.profilePicture ?? null,
           });
         } catch (e) {
           if (__DEV__) console.warn("[Seed] boot seed failed (continuing):", e);
@@ -497,8 +408,8 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       if (u && !u.isAnonymous) {
         // A real (Apple / email sign-in / email account creation) session has
         // begun — end the post-deletion reset window so ensureAnonymousAuth /
-        // registerUser / invite-code generation work again (this is what
-        // otherwise left inviteCode empty after a prior deletion).
+        // registerUser / account-id generation work again (this is what
+        // otherwise left accountId empty after a prior deletion).
         setDeletionResetActive(false);
         // Also clear the persisted Sign Out marker: the user has signed back in,
         // so future launches may re-establish the anonymous baseline normally.
@@ -509,7 +420,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         // Home vs. onboarding. Armed ONLY for the Sign In Options flow — a
         // previously-onboarded user (everOnboarded) coming from a signed-OUT
         // state (!wasSignedIn). This excludes both an in-app account link from
-        // the Us tab (anon → real, wasSignedIn true) and a post-deletion
+        // the Me tab (anon → real, wasSignedIn true) and a post-deletion
         // re-onboarding whose Apple sign-in has no anonymous baseline
         // (everOnboarded false) — neither should be torn down mid-flow.
         if (!wasSignedIn && everOnboardedRef.current && isLoadedRef.current && resolvedUidRef.current !== u.uid) {
@@ -530,33 +441,29 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   // ── Restore UserContext from an account's saved Firestore profile ────────────
   // Hydrates the exact same state save() persists, then writes it to local
   // storage so a later cold boot (still signed in) restores instantly. Setting
-  // user + partner derives coupleId, which makes the couple-scoped providers
-  // reload score / streak / saved data on their own — no separate fetch here.
+  // `user` establishes accountId, which makes every user-scoped provider reload
+  // score / streak / saved data on their own — no separate fetch here.
   const restoreFromDoc = (d: AccountProfileDoc) => {
     const u  = d.user ?? null;
-    const p  = d.partner ?? null;
     const oc = !!d.onboardingComplete;
-    const pc = !!d.pairingComplete;
     const fj = !!d.firstJourneyComplete;
     const prog: OnboardingProgress = { ...PROGRESS_DEFAULT, ...(d.onboardingProgress ?? {}) };
     userRef.current                 = u;    setUser(u);
-    partnerRef.current              = p;    setPartner(p);
     onboardingCompleteRef.current   = oc;   setOnboardingComplete(oc);
-    pairingCompleteRef.current      = pc;   setPairingComplete(pc);
     progressRef.current             = prog; setOnboardingProgress(prog);
     firstJourneyCompleteRef.current = fj;   setFirstJourneyComplete(fj);
     setEverOnboarded(oc || !!u);
     everOnboardedRef.current = oc || !!u;
-    save(u, p, oc, pc);   // reads progressRef / firstJourneyCompleteRef (set above)
+    save(u, oc);   // reads progressRef / firstJourneyCompleteRef (set above)
     if (oc) AsyncStorage.setItem(ONBOARDED_FLAG_KEY, "true").catch(() => {});
     AsyncStorage.removeItem(SIGNED_OUT_FLAG_KEY).catch(() => {});
-    if (__DEV__) console.log("[Auth] Restored account profile from Firestore — onboardingComplete:", oc, "paired:", !!p);
+    if (__DEV__) console.log("[Auth] Restored account profile from Firestore — onboardingComplete:", oc);
   };
 
   // ── Post-sign-in routing: Firestore profile is the source of truth ───────────
   // Runs once per real-account uid (after boot). Loads accountProfiles/{uid}:
   //   A. doc.onboardingComplete === true → restore → AppShell routes to Home
-  //      (or the pairing step) — never onboarding.
+  //      — never onboarding.
   //   B. doc exists, onboardingComplete !== true → restore → continue setup at
   //      the correct step.
   //   C. no doc (brand-new account) → leave state as-is → onboarding; the mirror
@@ -613,24 +520,22 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     if (!u || u.isAnonymous) return;
     // Only mirror AFTER this uid's profile has been resolved (loaded/seeded).
     // Before resolution, local state is the empty post-sign-in shell — writing it
-    // would clobber a completed server profile back to onboardingComplete: false
-    // (the exact overwrite regression req #5 warns about). setDoc uses merge, so
-    // this never wipes sibling fields either.
+    // would clobber a completed server profile back to onboardingComplete: false.
+    // setDoc uses merge, so this never wipes sibling fields either.
     if (resolvedUidRef.current !== u.uid) return;
     saveAccountProfile(u.uid, {
-      onboardingComplete, pairingComplete,
-      user, partner, firstJourneyComplete, onboardingProgress,
+      onboardingComplete,
+      user, firstJourneyComplete, onboardingProgress,
     }).catch(() => {});
-  }, [hasRealAccount, resolvingAccount, onboardingComplete, pairingComplete, user, partner, firstJourneyComplete, onboardingProgress]);
+  }, [hasRealAccount, resolvingAccount, onboardingComplete, user, firstJourneyComplete, onboardingProgress]);
 
   // ── Full sign-out ────────────────────────────────────────────────────────────
   // Ends the Firebase session AND removes the user from the authenticated app
   // shell entirely — a returning (previously onboarded) user lands on the
   // Sign In Options screen, NOT the onboarding carousel. Unlike deleteAccount(),
   // this deletes NOTHING on the server and PRESERVES onboarding-completion
-  // history: the Firebase user, every Firestore document (including the couple),
-  // and the persistent ONBOARDED flag all remain; only the LOCAL session and
-  // LOCAL profile are cleared.
+  // history: the Firebase user, every Firestore document, and the persistent
+  // ONBOARDED flag all remain; only the LOCAL session and LOCAL profile are cleared.
   //
   // Ordering (each step matters because the live rules require request.auth != null):
   //   1. Unmount the authenticated provider tree + tear down every listener
@@ -641,25 +546,22 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   //      recreates an anonymous user here: the device is deliberately left with
   //      no session, so the user is verifiably signed out.
   //   4. Persist the Sign Out marker (survives restart), then resetApp() — clear
-  //      profile, partner, couple, invite code, first-journey flags, cached
-  //      streak, and the usplus_user_* records, and flip authSnapshot to
-  //      signed-out. The ONBOARDED flag is a SEPARATE key resetApp never touches,
-  //      so onboarding-completion history is kept.
+  //      profile, account id, first-journey flags, cached streak, and the
+  //      profile records, and flip authSnapshot to signed-out. The ONBOARDED flag
+  //      is a SEPARATE key resetApp never touches, so onboarding-completion
+  //      history is kept.
   //   5. Drop the gate → AppShell re-renders with no session + everOnboarded ===
   //      true → the tab navigator stays unmounted and Sign In Options renders.
   // On failure the session is still live: we remount the app as-is, clear
   // nothing, route nowhere, and surface the real error.
   const signOutOfAccount = async (): Promise<{ ok: boolean; error?: string }> => {
-    // (1) Unmount the authenticated tree (its tabs + every couple/user listener)
-    //     and stop UserProvider's own listeners, BEFORE touching auth.
+    // (1) Unmount the authenticated tree (its tabs + every user listener)
+    //     and stop UserProvider's own listener, BEFORE touching auth.
     const providersUnmounted = armProvidersUnmountedSignal();
     setDeletingAccount(true);     // module flag → suppress the expected transient permission error during the swap
     setIsDeletingAccount(true);   // DeletionGate unmounts the authenticated provider tree (the bottom tab navigator + all listeners)
 
     unsubRef.current?.();          unsubRef.current = null;
-    partnersUnsubRef.current?.();  partnersUnsubRef.current = null;
-    setPhotoListenerActive(false);
-    setPartnerRecords([]);
 
     try {
       await providersUnmounted;   // deterministic: every provider listener is now unsubscribed
@@ -673,7 +575,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       if (auth.currentUser) {
         setDeletingAccount(false);
         setIsDeletingAccount(false);
-        setReListenEpoch(n => n + 1);   // re-attach our own listeners (still signed in)
+        setReListenEpoch(n => n + 1);   // re-attach our own listener (still signed in)
         return { ok: false, error: "Sign-out didn't complete — you're still signed in. Please try again." };
       }
 
@@ -696,289 +598,145 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       if (__DEV__) console.log("[SignOut] SUCCESS — session ended, profile cleared, onboarding history kept → Sign In Options");
       return { ok: true };
     } catch (e: any) {
-      // (7) signOut failed — the user is STILL signed in. Do not clear state, do
-      //     not route to Welcome, do not claim success. Remount the app as it
-      //     was and surface the real error.
+      // signOut failed — the user is STILL signed in. Do not clear state, do
+      // not route to Welcome, do not claim success. Remount the app as it
+      // was and surface the real error.
       setDeletingAccount(false);
       setIsDeletingAccount(false);
-      setReListenEpoch(n => n + 1);   // re-attach our own listeners (session intact)
+      setReListenEpoch(n => n + 1);   // re-attach our own listener (session intact)
       console.error("[SignOut] FAILED —", e?.code ?? "unknown", e?.message ?? e);
       return { ok: false, error: e?.message ?? "Failed to sign out. Please try again." };
     }
   };
 
-  // ── Permanent account deletion (Phase 2, client-side) ───────────────────────
+  // ── Permanent account deletion (client-side) ────────────────────────────────
   // Strict ordering, because the live rules require request.auth != null:
-  //   1. Unpair (archive couple + clear both user docs) — partner-safe, drops
-  //      the partner to solo mode via their own listener.
-  //   2. Delete user-owned Firestore docs + profile photo (best-effort).
-  //   3. Delete the Firebase Auth user LAST — after this the session is null
+  //   1. Delete user-owned Firestore docs + profile photo (best-effort).
+  //   2. Delete the Firebase Auth user LAST — after this the session is null
   //      and no further Firestore/Storage cleanup would be permitted.
-  //   4. Wipe local state (resetApp) → AppShell routes back to onboarding, and
-  //      re-establish the baseline anonymous session for the fresh start.
+  //   3. Wipe local state (resetApp) → AppShell routes back to onboarding.
   // Reauth (real accounts) is the caller's responsibility; if deleteUser still
   // reports requires-recent-login we surface that sentinel so the UI can prompt.
   const deleteAccount = async (): Promise<{ ok: boolean; error?: string; code?: string }> => {
     // (a) Capture uid + provider. SOURCE OF TRUTH for account existence is the
-    //     Firebase session — never the local invite code. Reauth (Apple / email)
+    //     Firebase session — never the local account id. Reauth (Apple / email)
     //     is performed by the Delete Account SCREEN before this is called.
     const currentUser = auth.currentUser;
     if (!currentUser) return { ok: false, error: "You're not signed in. Please reopen the app and try again.", code: "no-current-user" };
     if (__DEV__) console.log("[DeleteAccount] start — providers:", currentUser.providerData.map(p => p.providerId).join(",") || "none");
 
     const me = userRef.current ?? user;
-    const myCode      = (me?.inviteCode && me.inviteCode.length > 0) ? me.inviteCode : null;
-    const partnerCode = myCode ? (partnerRef.current?.inviteCode ?? partner?.inviteCode ?? null) : null;
-    const coupleIdVal = (myCode && partnerCode) ? makeCoupleId(myCode, partnerCode) : null;
+    const myId = (me?.accountId && me.accountId.length > 0) ? me.accountId : null;
 
     // (b) Stop listeners WITHOUT unmounting the Delete Account screen, so a
-    //     deleteUser() failure can be shown to the user (req #7). The module flag
+    //     deleteUser() failure can be shown to the user. The module flag
     //     suppresses the expected transient permission error during the auth swap.
     setDeletingAccount(true);
-    isUnpairingRef.current = true;
     unsubRef.current?.();          unsubRef.current = null;
-    partnersUnsubRef.current?.();  partnersUnsubRef.current = null;
-    setPhotoListenerActive(false);
-    setPartnerRecords([]);
     teardownAllListeners();
     if (__DEV__) console.log("[DeleteAccount] listeners stopped — active count:", activeListenerCount());
 
     try {
       // (c) Delete user-owned Firestore data (best-effort; auth still valid).
-      if (myCode && partnerCode) {
-        await unpairUsers(myCode, partnerCode).catch((e) => {
-          if (__DEV__) console.warn("[DeleteAccount] unpair failed (continuing):", e?.message ?? e);
-        });
-      }
-      if (myCode) {
-        const { errors } = await deleteUserOwnedData({ myCode, uid: currentUser.uid, coupleId: coupleIdVal });
+      if (myId) {
+        const { errors } = await deleteUserOwnedData({ accountId: myId, uid: currentUser.uid });
         if (__DEV__ && errors.length) console.warn("[DeleteAccount] cleanup errors (continuing):", errors.join(", "));
       }
 
-      // (e) Delete the Firebase Auth user — AWAITED, errors NOT swallowed.
+      // (d) Delete the Firebase Auth user — AWAITED, errors NOT swallowed.
       if (__DEV__) console.log("[DeleteAccount] deleteUser about to run");
       await deleteUser(currentUser);
       if (__DEV__) console.log("[DeleteAccount] deleteUser resolved");
 
-      // (f) Verify it actually completed.
+      // (e) Verify it actually completed.
       if (auth.currentUser) {
-        setDeletingAccount(false); isUnpairingRef.current = false;
-        setReListenEpoch(n => n + 1);   // re-attach our own listeners (still signed in)
+        setDeletingAccount(false);
+        setReListenEpoch(n => n + 1);   // re-attach our own listener (still signed in)
         return { ok: false, error: "Deletion didn't complete — you're still signed in. Please try again.", code: "still-signed-in" };
       }
       if (__DEV__) console.log("[DeleteAccount] verified auth.currentUser is null");
 
-      // (g) Clear UserContext + AsyncStorage, (h) route to onboarding — ONLY on
+      // (f) Clear UserContext + AsyncStorage, (g) route to onboarding — ONLY on
       //     confirmed success. No automatic anonymous recreation.
       setDeletionResetActive(true);
       resetApp();
       // Deletion starts COMPLETELY fresh (unlike Sign Out): drop onboarding-
       // completion history and any Sign Out marker so the next launch shows the
-      // onboarding carousel (state C), not Sign In Options.
+      // onboarding carousel, not Sign In Options.
       setEverOnboarded(false);
       everOnboardedRef.current = false;
       AsyncStorage.removeItem(ONBOARDED_FLAG_KEY).catch(() => {});
       AsyncStorage.removeItem(SIGNED_OUT_FLAG_KEY).catch(() => {});
-      isUnpairingRef.current = false;
       setDeletingAccount(false);
       if (__DEV__) console.log("[DeleteAccount] SUCCESS — state cleared → onboarding (fresh)");
       return { ok: true };
     } catch (e: any) {
-      // (req #4/#5/#7) deleteUser (or a step) FAILED — do NOT clear, do NOT
-      // route, do NOT claim success. Keep the user on the Delete Account screen
-      // (it's still mounted) and surface the exact Firebase code + message.
+      // deleteUser (or a step) FAILED — do NOT clear, do NOT route, do NOT
+      // claim success. Keep the user on the Delete Account screen (it's still
+      // mounted) and surface the exact Firebase code + message.
       const code = e?.code ?? "unknown";
       const msg  = e?.message ?? "Failed to delete account.";
       console.error("[DeleteAccount] FAILED —", code, msg);
       setDeletingAccount(false);
-      isUnpairingRef.current = false;
-      setReListenEpoch(n => n + 1);   // re-attach our own listeners; the account still exists
+      setReListenEpoch(n => n + 1);   // re-attach our own listener; the account still exists
       return { ok: false, error: msg, code };
     }
   };
 
   // ── Once we have a user AND auth is ready, register in Firestore and listen ──
   useEffect(() => {
-    if (!user?.inviteCode) return;
+    if (!user?.accountId) return;
 
     // Gate on auth. The live rules require request.auth != null, so no Firestore
     // op may run before the anonymous session has settled. authInitializing
     // flips false only after authReady resolves in the boot effect above; until
     // then, bail — the effect re-runs (authInitializing is a dep) once ready.
     if (authInitializing) {
-      if (__DEV__) console.log("[InviteCode] Waiting for auth before registering", user.inviteCode);
+      if (__DEV__) console.log("[Account] Waiting for auth before registering", user.accountId);
       return;
     }
 
-    const code = user.inviteCode;
+    const id = user.accountId;
 
-    // Register once per code. registerUser() itself also awaits auth, but this
+    // Register once per id. registerUser() itself also awaits auth, but this
     // guard additionally prevents duplicate calls from re-renders / Strict Mode.
-    if (registeredCodeRef.current !== code) {
-      registeredCodeRef.current = code;
-      if (__DEV__) console.log("[InviteCode] Auth ready — registering in Firestore:", code);
-      registerUser(code, user.name).catch((err) => {
-        registeredCodeRef.current = null; // allow a retry on the next render / code change
-        if (__DEV__) console.error("[InviteCode] registerUser failed for", code, err);
+    if (registeredIdRef.current !== id) {
+      registeredIdRef.current = id;
+      if (__DEV__) console.log("[Account] Auth ready — registering in Firestore:", id);
+      registerUser(id, user.name).catch((err) => {
+        registeredIdRef.current = null; // allow a retry on the next render / id change
+        if (__DEV__) console.error("[Account] registerUser failed for", id, err);
       });
     }
 
+    // Live listener on the user's own document — keeps the locally cached
+    // profile photo in sync with whatever is stored in Firestore (e.g. a photo
+    // uploaded on another device signed into the same account).
     try {
       unsubRef.current?.();
-      if (__DEV__) console.log("[Pairing] Auth ready — starting listenToUser for", code);
-      unsubRef.current = listenToUser(user.inviteCode, (data) => {
-        const myCode = userRef.current?.inviteCode ?? user.inviteCode;
-        console.log("[Pairing] listenToUser fired for", myCode, {
-          pairedWithCode:           data.pairedWithCode ?? null,
-          currentLocalPartner:      partnerRef.current?.inviteCode ?? null,
-          incomingCelebHandled:     incomingCelebHandledRef.current,
-          didReceiveRelationshipUpdate: true,
+      unsubRef.current = listenToAccount(id, (data) => {
+        const url = data.profileImageUrl;
+        if (!url || url.startsWith("data:")) return;
+        setUser(prev => {
+          if (!prev || prev.profilePicture === url) return prev;
+          const updated = { ...prev, profilePicture: url };
+          save(updated, onboardingCompleteRef.current);
+          return updated;
         });
-
-        if (data.pairedWithCode && data.pairedWithName) {
-          const theirCode = data.pairedWithCode;
-
-          // ── Initiator check ──────────────────────────────────────────────────
-          // If we already have this partner in our local ref, WE initiated the
-          // pair (pairWithPartner set partnerRef before the Firestore snapshot
-          // could fire). Don't emit an incoming celebration signal.
-          if (partnerRef.current?.inviteCode === theirCode) {
-            console.log("[Pairing] self-initiated pair detected on listener — no incoming signal needed");
-            return;
-          }
-
-          // ── Duplicate-guard: don't re-trigger for the same partner ───────────
-          if (incomingCelebHandledRef.current === theirCode) {
-            console.log("[Pairing] incoming celebration already handled for", theirCode, "— skipping");
-            return;
-          }
-          incomingCelebHandledRef.current = theirCode;
-
-          // ── Incoming pair from the other device — fetch photo & emit signal ──
-          // Run async inside a void IIFE so the callback stays synchronous (void).
-          void (async () => {
-            let photo: string | undefined;
-            try {
-              const url = await fetchUserProfilePicture(theirCode);
-              if (url) photo = url;
-            } catch {}
-
-            const newPartner: PartnerProfile = {
-              // pairedWithName is non-null: we checked `data.pairedWithName` before the IIFE
-              name:           data.pairedWithName!,
-              inviteCode:     theirCode,
-              connectedSince: data.connectedSince ?? new Date().toISOString().split("T")[0],
-              profilePicture: photo,
-            };
-
-            if (__DEV__) console.log("[Pairing] INCOMING partner detected:", {
-              partnerId:          theirCode,
-              partnerProfilePhotoUrl: photo ?? null,
-              didNavigateToConnectedSuccess: true,
-            });
-
-            // Signal to PairingScreen to show "You're Connected!" celebration.
-            setIncomingPartnerCelebration(newPartner);
-
-            // Also update partner state for Home screen (if celebration is skipped or
-            // app restarts before celebration completes).
-            partnerRef.current = newPartner;
-            setPartner(newPartner);
-            save(userRef.current, newPartner, onboardingCompleteRef.current, pairingCompleteRef.current);
-          })();
-
-        } else if (!data.pairedWithCode) {
-          const selfInitiated = isUnpairingRef.current;
-          const hadPartner    = partnerRef.current !== null;
-          // Reset incoming-celebration guard so re-pairing works correctly.
-          incomingCelebHandledRef.current = null;
-          setPartner(prev => {
-            if (!prev) return prev;
-            save(userRef.current, null, onboardingCompleteRef.current, pairingCompleteRef.current);
-            return null;
-          });
-          if (!selfInitiated && hadPartner) {
-            setPartnerWhoUnpairedName(partnerRef.current?.name ?? null);
-            setPartnerUnpairedUs(true);
-          }
-        }
       });
     } catch {}
 
     return () => { unsubRef.current?.(); };
-  }, [user?.inviteCode, authInitializing, reListenEpoch]);
-
-  // ── Real-time photo sync: ONE listener on couples/{coupleId}/partners ─────────
-  // Single source of truth. Fires on both devices when either partner writes.
-  // profileImageUpdatedAt (epoch ms) is appended as &v= for cache busting.
-  useEffect(() => {
-    partnersUnsubRef.current?.();
-    partnersUnsubRef.current = null;
-    setPhotoListenerActive(false);
-    setPartnerRecords([]);
-
-    if (!user?.inviteCode || !partner?.inviteCode) return;
-
-    const myCode      = user.inviteCode;
-    const partnerCode = partner.inviteCode;
-    const coupleId    = makeCoupleId(myCode, partnerCode);
-
-    console.log(`[Photo] Attaching partners listener → couples/${coupleId}/partners`);
-
-    partnersUnsubRef.current = listenToPartners(coupleId, (records) => {
-      setPhotoListenerActive(true);
-      setPartnerRecords(records);
-      console.log(`[Photo] Listener fired. Records: ${records.map(r => r.userId).join(", ")}`);
-
-      for (const rec of records) {
-        if (!rec.profileImageUrl || rec.profileImageUrl.startsWith("data:")) continue;
-
-        // Append epoch timestamp as cache-buster so stale images are never shown
-        const finalUrl = rec.profileImageUrl + (rec.profileImageUpdatedAt ? `&v=${rec.profileImageUpdatedAt}` : "");
-
-        if (rec.userId === partnerCode) {
-          setPartner(prev => {
-            if (!prev || prev.profilePicture === finalUrl) return prev;
-            console.log("[Photo] Partner photo updated:", finalUrl.slice(0, 80));
-            const updated = { ...prev, profilePicture: finalUrl };
-            AsyncStorage.getItem(KEY).then(raw => {
-              if (!raw) return;
-              try { AsyncStorage.setItem(KEY, JSON.stringify({ ...JSON.parse(raw), partner: updated })); } catch {}
-            });
-            return updated;
-          });
-        }
-
-        if (rec.userId === myCode) {
-          setUser(prev => {
-            if (!prev || prev.profilePicture === finalUrl) return prev;
-            console.log("[Photo] Own photo synced from cloud:", finalUrl.slice(0, 80));
-            const updated = { ...prev, profilePicture: finalUrl };
-            AsyncStorage.getItem(KEY).then(raw => {
-              if (!raw) return;
-              try { AsyncStorage.setItem(KEY, JSON.stringify({ ...JSON.parse(raw), user: updated })); } catch {}
-            });
-            return updated;
-          });
-        }
-      }
-    });
-
-    return () => {
-      partnersUnsubRef.current?.();
-      partnersUnsubRef.current = null;
-      setPhotoListenerActive(false);
-    };
-  }, [user?.inviteCode, partner?.inviteCode, reListenEpoch]);
+  }, [user?.accountId, authInitializing, reListenEpoch]);
 
   // ── Actions ───────────────────────────────────────────────────────────────────
 
   // updateUser only updates LOCAL state and AsyncStorage.
-  // Photo uploads are handled in profile.tsx via writePartnerRecord — NOT here.
+  // Photo uploads are handled by the profile screen via AccountService — NOT here.
   const updateUser = (patch: Partial<UserProfile>) => {
     setUser(prev => {
       const next = prev ? { ...prev, ...patch } : null;
-      save(next, partner, onboardingComplete, pairingComplete);
+      save(next, onboardingComplete);
       return next;
     });
   };
@@ -987,92 +745,15 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     setOnboardingProgress(prev => {
       const next = { ...prev, ...patch };
       progressRef.current = next;
-      save(userRef.current, partnerRef.current, onboardingCompleteRef.current, pairingCompleteRef.current);
+      save(userRef.current, onboardingCompleteRef.current);
       console.log("[OnboardingProgress] Updated:", patch, "→ Full:", next);
       return next;
     });
   };
 
-  const pairWithPartner = async (theirCode: string): Promise<PairResult> => {
-    if (!user) return { success: false, error: "No user loaded." };
-    setPairing(true);
-    console.log("[Pairing] pairWithPartner initiated", {
-      currentUserId:   user.inviteCode,
-      targetCode:      theirCode,
-      currentPartnerId: partnerRef.current?.inviteCode ?? null,
-    });
-    try {
-      const result = await pairUsers(
-        user.inviteCode,
-        user.name,
-        theirCode.trim(),
-        user.profilePicture,
-      );
-      const newPartner: PartnerProfile = {
-        name:           result.name,
-        inviteCode:     result.code,
-        connectedSince: result.connectedSince,
-        // Always use the freshly fetched photo — never a cached/stale image
-        profilePicture: result.profilePicture,
-      };
-      console.log("[Pairing] pairWithPartner succeeded", {
-        partnerId:          result.code,
-        partnerProfilePhotoUrl: result.profilePicture ?? null,
-        coupleId:           result.coupleId,
-      });
-      // Set partnerRef immediately (before React re-renders) so the Firestore
-      // listenToUser snapshot — which may fire before the next render cycle —
-      // correctly identifies us as the initiator and skips the incoming-celebration signal.
-      partnerRef.current = newPartner;
-      const updatedUser = { ...user, hasEverBeenPaired: true };
-      setUser(updatedUser);
-      setPartner(newPartner);
-      save(updatedUser, newPartner, onboardingComplete, pairingComplete);
-      return { success: true, partner: newPartner, priorities: result.priorities ?? [] };
-    } catch (err: any) {
-      return { success: false, error: err?.message ?? "Unable to connect. Please check your internet connection." };
-    } finally {
-      setPairing(false);
-    }
-  };
-
-  const clearIncomingPartnerCelebration = () => {
-    setIncomingPartnerCelebration(null);
-  };
-
-  const unpair = async () => {
-    if (!user || !partner) return;
-    isUnpairingRef.current = true;
-
-    // Tear down the photo listener immediately so it doesn't fire during unpair
-    partnersUnsubRef.current?.();
-    partnersUnsubRef.current = null;
-    setPhotoListenerActive(false);
-    setPartnerRecords([]);
-
-    // Clear any pending incoming celebration to avoid stale state on re-pair
-    incomingCelebHandledRef.current = null;
-    setIncomingPartnerCelebration(null);
-
-    try {
-      await unpairUsers(user.inviteCode, partner.inviteCode);
-    } catch (err) {
-      console.error("[unpair] Firestore write failed (local state still cleared):", err);
-    }
-
-    // Synchronously update the ref BEFORE clearing React state so the Firestore
-    // listener — which fires asynchronously after the write — sees hadPartner=false
-    // and skips the "partner unpaired us" notification for the initiating user.
-    partnerRef.current = null;
-    setPartner(null);
-    // Write partner: null to AsyncStorage so stale photo can't be restored on restart
-    save(user, null, onboardingComplete, pairingComplete);
-    isUnpairingRef.current = false;
-  };
-
   const finishOnboarding = async (u: UserProfile): Promise<{ ok: boolean; error?: string }> => {
-    // Defensively mark all pre-pairing steps complete regardless of how user got here
-    const fullProgress: OnboardingProgress = { ...PROGRESS_PRE_PAIRING_COMPLETE };
+    // Defensively mark all steps complete regardless of how the user got here
+    const fullProgress: OnboardingProgress = { ...PROGRESS_ALL_COMPLETE };
 
     // ── Persist onboardingComplete to Firestore FIRST (awaited) ─────────────────
     // The account doc (accountProfiles/{auth.currentUser.uid}) is the SOURCE OF
@@ -1090,9 +771,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       try {
         await saveAccountProfile(uid, {
           onboardingComplete:   true,
-          pairingComplete:      false,
           user:                 u,
-          partner:              null,
           firstJourneyComplete: firstJourneyCompleteRef.current,
           onboardingProgress:   fullProgress,
         });
@@ -1112,7 +791,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     progressRef.current = fullProgress;
     setUser(u);
     setOnboardingComplete(true);
-    setPairingComplete(false);
     // Record onboarding completion in its own persistent key (survives a later
     // Sign Out wipe → routes returning users to Sign In Options), and clear any
     // stale Sign Out marker now that a fresh identity is being established.
@@ -1120,60 +798,47 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     everOnboardedRef.current = true;
     AsyncStorage.setItem(ONBOARDED_FLAG_KEY, "true").catch(() => {});
     AsyncStorage.removeItem(SIGNED_OUT_FLAG_KEY).catch(() => {});
-    save(u, partner, true, false);
-    if (__DEV__) console.log("[finishOnboarding] Pre-pairing steps complete — routing to PairingScreen. userId:", u.inviteCode);
+    save(u, true);
+    if (__DEV__) console.log("[finishOnboarding] Onboarding complete — routing to Home. accountId:", u.accountId);
     return { ok: true };
   };
 
-  // Lets the user navigate back from the Pairing screen to the last onboarding step.
-  // All user data (name, theme, faith, photo, invite code) is preserved.
-  // Guard: once the user has completed pairing even once, this is a no-op. Pairing is
-  // not onboarding — onboarding happens once, pairing can happen multiple times.
-  const goBackToOnboarding = () => {
-    if (pairingCompleteRef.current) return;
-    setOnboardingComplete(false);
-    save(user, partner, false, pairingComplete);
-  };
-
-  // Dev-menu "Reset Onboarding Only" — unlike goBackToOnboarding (which
-  // no-ops once paired, and resumes near the pairing step since `user`
-  // already exists), this always clears onboarding completion/progress and
-  // forces the wizard to start at step 1, while explicitly NOT touching
-  // user, partner, the real pairingComplete flag, or any app data.
+  // Dev-menu "Reset Onboarding Only" — always clears onboarding completion/
+  // progress and forces the wizard to start at step 1, while explicitly NOT
+  // touching the user profile or any app data.
   const resetOnboardingOnly = () => {
     setOnboardingComplete(false);
     setOnboardingProgress(PROGRESS_DEFAULT);
     progressRef.current = PROGRESS_DEFAULT;
     setReplayOnboardingFromStart(true);
-    save(user, partner, false, pairingCompleteRef.current);
+    save(user, false);
   };
 
-  // Finishes a replayed onboarding wizard on an account that's already
-  // paired — sets onboardingComplete without touching user, partner, or the
-  // real pairingComplete flag, unlike finishOnboarding (which overwrites the
-  // user profile) or completePairing (which is for a fresh pairing).
+  // Finishes a replayed onboarding wizard on an existing account — sets
+  // onboardingComplete without overwriting the user profile the way
+  // finishOnboarding does.
   const markOnboardingComplete = () => {
     setOnboardingComplete(true);
     setEverOnboarded(true);
     AsyncStorage.setItem(ONBOARDED_FLAG_KEY, "true").catch(() => {});
-    save(user, partner, true, pairingCompleteRef.current);
+    save(user, true);
   };
 
-  // First Journey (Phase 2): flip the one-time local flag once the couple
-  // finishes the post-pairing First Journey flow. Idempotent. Persists via the
-  // same save()/usplus_user_v4 path as every other flag (save() reads the ref,
-  // so the ref must be set first), and leaves all unrelated user/partner/
-  // onboarding/pairing state untouched. Errors are caught and logged clearly.
-  // Awaitable: PERSISTS first, then flips the reactive flag — so a caller (the
-  // devotional completion) can await it and, on failure, keep the user on the
-  // completion state with a Retry rather than navigating. Rolls the ref back on
-  // failure so nothing is left half-marked. (The transient firstJourneyStarted
-  // flag keeps the welcome overlay hidden throughout, so a failed persist never
-  // re-shows the welcome mid-flow.)
+  // First Journey: flip the one-time local flag once the user finishes the
+  // post-onboarding First Journey flow. Idempotent. Persists via the same
+  // save()/beforeplus_user_v5 path as every other flag (save() reads the ref, so
+  // the ref must be set first), and leaves all unrelated user/onboarding state
+  // untouched. Errors are caught and logged clearly. Awaitable: PERSISTS first,
+  // then flips the reactive flag — so a caller (the devotional completion) can
+  // await it and, on failure, keep the user on the completion state with a Retry
+  // rather than navigating. Rolls the ref back on failure so nothing is left
+  // half-marked. (The transient firstJourneyStarted flag keeps the welcome
+  // overlay hidden throughout, so a failed persist never re-shows the welcome
+  // mid-flow.)
   const markFirstJourneyComplete = async (): Promise<void> => {
     firstJourneyCompleteRef.current = true;   // save() reads the ref → must be set first
     try {
-      await save(userRef.current, partnerRef.current, onboardingCompleteRef.current, pairingCompleteRef.current);
+      await save(userRef.current, onboardingCompleteRef.current);
       setFirstJourneyComplete(true);
     } catch (e) {
       firstJourneyCompleteRef.current = false; // roll back — not actually persisted
@@ -1181,151 +846,39 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // Transient (in-memory) signal that the couple TAPPED "Begin Day 1" and is now
+  // Transient (in-memory) signal that the user TAPPED "Begin Day 1" and is now
   // inside the guided flow (gratitude → devotional). Hides the welcome overlay
   // WITHOUT marking the journey complete. Resets on app restart (so an
   // interrupted flow re-shows the welcome) and on account reset.
   const startFirstJourney = () => setFirstJourneyStarted(true);
 
-  const completePairing = (
-    newPartner:  PartnerProfile | null,
-    priorities?: string[],
-    joinMethod?: "createdCode" | "enteredCode" | "solo",
-  ): Promise<void> => {
-    // Collected from inside the setUser updater below (which still runs
-    // synchronously) so the caller can await real Firestore completion
-    // instead of just a fixed timer.
-    const pendingWrites: Promise<unknown>[] = [];
-    setUser(prev => {
-      if (!prev) return prev;
-      const updated: UserProfile = {
-        ...prev,
-        ...(priorities && priorities.length > 0 ? { priorities } : {}),
-        ...(joinMethod ? { joinMethod } : {}),
-        ...(newPartner ? { hasEverBeenPaired: true } : {}),
-      };
-      if (newPartner) {
-        setPartner(newPartner);
-        if (joinMethod === "createdCode" && priorities && priorities.length > 0) {
-          const coupleId = makeCoupleId(prev.inviteCode, newPartner.inviteCode);
-          pendingWrites.push(saveCoupleImprovementAreas(coupleId, priorities).catch(() => {}));
-        }
-        // Seed partner's photo into the subcollection if we have it
-        if (newPartner.profilePicture) {
-          const coupleId = makeCoupleId(prev.inviteCode, newPartner.inviteCode);
-          pendingWrites.push(writePartnerRecord(coupleId, newPartner.inviteCode, newPartner.name, newPartner.profilePicture).catch(() => {}));
-        }
-        // Seed my own photo into the subcollection (in case I uploaded before pairing)
-        if (prev.profilePicture) {
-          const coupleId = makeCoupleId(prev.inviteCode, newPartner.inviteCode);
-          pendingWrites.push(writePartnerRecord(coupleId, prev.inviteCode, prev.name, prev.profilePicture).catch(() => {}));
-        }
-      }
-      const pairedProgress: OnboardingProgress = { ...progressRef.current, pairingComplete: true };
-      setOnboardingProgress(pairedProgress);
-      progressRef.current = pairedProgress;
-      setPairingComplete(true);
-      save(updated, newPartner ?? partner, true, true);
-      console.log("[completePairing] Pairing complete — routing to main app");
-      return updated;
-    });
-    if (!newPartner) {
-      const soloProgress: OnboardingProgress = { ...progressRef.current, pairingComplete: true };
-      setOnboardingProgress(soloProgress);
-      progressRef.current = soloProgress;
-      setPairingComplete(true);
-    }
-    return Promise.all(pendingWrites).then(() => {});
-  };
-
-  const clearPartnerUnpairedNotice = () => {
-    setPartnerUnpairedUs(false);
-    setPartnerWhoUnpairedName(null);
-  };
-
   const resetApp = () => {
     unsubRef.current?.();
-    partnersUnsubRef.current?.();
-    incomingCelebHandledRef.current = null;
-    registeredCodeRef.current = null;
+    registeredIdRef.current = null;
     resolvedUidRef.current = null;   // a later re-sign-in (even same uid) must re-load its Firestore profile
-    setUser(null);                                          // name, profile photo, invite code, priorities, cached profile
-    setPartner(null);                                       // pairedWithCode, connectedSince (coupleId derives → null)
+    setUser(null);                                          // name, profile photo, account id, priorities, cached profile
     setAuthSnapshot({ signedIn: false, isAnonymous: true }); // Firebase user + hasRealAccount / account-type state
-    setIncomingPartnerCelebration(null);
     setOnboardingComplete(false);
-    setPairingComplete(false);
     setFirstJourneyComplete(false);
     setFirstJourneyStarted(false);
     firstJourneyCompleteRef.current = false;
     setOnboardingProgress(PROGRESS_DEFAULT);
     progressRef.current = PROGRESS_DEFAULT;
-    setPhotoListenerActive(false);
-    setPartnerRecords([]);
-    AsyncStorage.removeItem(KEY).catch(() => {});              // usplus_user_v4 — persisted profile record
-    AsyncStorage.removeItem("usplus_user_v3").catch(() => {});
-    AsyncStorage.removeItem("usplus_user_v2").catch(() => {});
-    AsyncStorage.removeItem("usplus_streak_v1").catch(() => {}); // locally-cached streak (UsScore is Firestore/couple-scoped)
+    AsyncStorage.removeItem(KEY).catch(() => {});              // beforeplus_user_v5 — persisted profile record
+    for (const k of LEGACY_KEYS) AsyncStorage.removeItem(k).catch(() => {});
+    AsyncStorage.removeItem("usplus_streak_v1").catch(() => {}); // locally-cached streak
     console.log("[resetApp] All stored state cleared — app reset to fresh user");
   };
 
-  // Self-healing: one-shot fetch of the partner's photo from the subcollection.
-  const healPartnerPhoto = async (): Promise<void> => {
-    const partnerCode = partnerRef.current?.inviteCode;
-    const myCode      = userRef.current?.inviteCode;
-    if (!partnerCode || !myCode) return;
-
-    const coupleId = makeCoupleId(myCode, partnerCode);
-    const rec = await fetchPartnerRecord(coupleId, partnerCode).catch(() => null);
-    if (!rec?.profileImageUrl || rec.profileImageUrl.startsWith("data:")) {
-      console.log("[Photo] Heal: no photo found for partner in subcollection");
-      return;
-    }
-
-    const finalUrl = rec.profileImageUrl + (rec.profileImageUpdatedAt ? `&v=${rec.profileImageUpdatedAt}` : "");
-    console.log("[Photo] Heal: found partner photo:", finalUrl.slice(0, 80));
-    setPartner(prev => {
-      if (!prev || prev.profilePicture === finalUrl) return prev;
-      const updated = { ...prev, profilePicture: finalUrl };
-      AsyncStorage.getItem(KEY).then(raw => {
-        if (!raw) return;
-        try { AsyncStorage.setItem(KEY, JSON.stringify({ ...JSON.parse(raw), partner: updated })); } catch {}
-      });
-      return updated;
-    });
-  };
-
-  // Run a stale-state repair on the current user's Firestore doc.
-  // Safe to call at any time — no-ops if the account is genuinely paired.
-  const repairPairingState = async (): Promise<void> => {
-    const code = userRef.current?.inviteCode;
-    if (!code) return;
-    const repaired = await repairStalePairingState(code);
-    if (repaired) {
-      partnerRef.current = null;
-      setPartner(null);
-      save(userRef.current, null, onboardingCompleteRef.current, pairingCompleteRef.current);
-      console.log("[repairPairingState] Stale data cleared — partner state reset");
-    }
-  };
-
-  const coupleId = user?.inviteCode && partner?.inviteCode
-    ? makeCoupleId(user.inviteCode, partner.inviteCode)
-    : null;
+  const accountId = user?.accountId ?? null;
 
   return (
     <Ctx.Provider value={{
-      user, partner, coupleId,
-      mode: partner ? "paired" : "solo",
-      onboardingComplete, pairingComplete,
-      pairing, partnerUnpairedUs, partnerWhoUnpairedName,
-      photoListenerActive, partnerRecords,
-      incomingPartnerCelebration, clearIncomingPartnerCelebration,
-      updateUser, pairWithPartner, unpair,
-      clearPartnerUnpairedNotice,
-      finishOnboarding, goBackToOnboarding, completePairing, resetApp,
-      healPartnerPhoto, repairPairingState,
-      pairingStartChoice, setPairingStartChoice,
+      user, accountId,
+      onboardingComplete,
+      partner: null, mode: "solo",
+      updateUser,
+      finishOnboarding, resetApp,
       isLoaded, seeding, isDeletingAccount, resolvingAccount, authInitializing,
       hasRealAccount, sessionActive: authSnapshot.signedIn, everOnboarded, signOutOfAccount, deleteAccount,
       onboardingProgress, updateOnboardingProgress,

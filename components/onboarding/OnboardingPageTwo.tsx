@@ -21,10 +21,10 @@ const ART_ASPECT = ART_W / ART_H;
 const { width: artWidth, height: artHeight } = fitFrame(ART_ASPECT, CONTENT_WIDTH, FRAME_HEIGHT);
 
 const BODY_LINES = [
-  "Life gets busy.",
-  "Conversations get shorter.",
-  "Date nights disappear.",
-  "Little frustrations become bigger.",
+  "You learn the patterns you grew up with.",
+  "You carry what was never healed.",
+  "You guess at what you actually want.",
+  "And you find out far too late.",
 ];
 
 interface Props {
@@ -86,8 +86,8 @@ export function OnboardingPageTwo({ insets, onNext }: Props) {
       <View style={{ paddingHorizontal: 32, minHeight: HEADER_BLOCK_HEIGHT + HEADER_MARGIN_TOP }}>
         <Animated.View style={{ marginTop: HEADER_MARGIN_TOP, opacity: headlineOp, transform: [{ translateY: headlineTy }] }}>
           <Text style={s.headline}>
-            Every relationship{"\n"}
-            <Text style={{ color: colors.primary }}>drifts.</Text>
+            Most people prepare for{"\n"}
+            <Text style={{ color: colors.primary }}>a wedding.</Text>
           </Text>
         </Animated.View>
 

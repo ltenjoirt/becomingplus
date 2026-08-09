@@ -22,12 +22,12 @@ export default function ReflectionHomeScreen() {
   const { user, partner } = useUser();
   const S = useMemo(() => makeStyles(colors), [colors]);
 
-  const coupleId = user?.inviteCode
-    ? (partner?.inviteCode ? [user.inviteCode, partner.inviteCode].sort().join("_") : user.inviteCode)
+  const accountId = user?.accountId
+    ? (partner?.accountId ? [user.accountId, partner.accountId].sort().join("_") : user.accountId)
     : null;
 
-  const { entries, loading } = useReflectionHistory(user?.inviteCode ?? null);
-  const { entries: shared }  = useSharedReflections(coupleId);
+  const { entries, loading } = useReflectionHistory(user?.accountId ?? null);
+  const { entries: shared }  = useSharedReflections(accountId);
   const streak = calcReflectionStreak(entries);
   const myName = user?.name ?? "You";
 

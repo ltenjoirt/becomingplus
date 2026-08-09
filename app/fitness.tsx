@@ -13,7 +13,7 @@ import { useTheme, type FullThemeColors } from "../context/ThemeContext";
 import { useChallenges, Challenge } from "../context/ChallengesContext";
 import { useGoals } from "../context/GoalsContext";
 import { useStreak } from "../context/StreakContext";
-import { sendConnectionPush } from "../lib/pairingService";
+import { sendConnectionPush } from "../lib/accountService";
 import { EveningWalkSetup, WalkFrequency, WalkLength } from "../components/EveningWalkSetup";
 import { GrowTogetherDashboard } from "../components/GrowTogetherDashboard";
 import { FitnessSetupModal } from "../components/FitnessSetupModal";
@@ -478,7 +478,7 @@ const rd = StyleSheet.create({
   scoreVal:    { fontSize: 18, fontWeight: "900" },
 });
 
-// ── Workout Together Card — light Us+ theme ───────────────────────────────────
+// ── Workout Card — light Us+ theme ───────────────────────────────────
 
 function WorkoutTogetherCard({
   userName, partnerName, myDone, partnerDone, isRestDay, onStartWorkout,
@@ -502,7 +502,7 @@ function WorkoutTogetherCard({
       <View style={[wt.card, cardBase]}>
         <View style={wt.hdr}>
           <Ionicons name="people" size={15} color={colors.primary} />
-          <Text style={[wt.hdrTitle, { color: colors.foreground }]}>Recovery Together</Text>
+          <Text style={[wt.hdrTitle, { color: colors.foreground }]}>Recovery</Text>
         </View>
         <Text style={[wt.msg, { color: colors.mutedForeground }]}>
           Rest up — you'll both come back stronger. Take care of each other today.
@@ -525,7 +525,7 @@ function WorkoutTogetherCard({
       <View style={[wt.card, cardBase]}>
         <View style={wt.hdr}>
           <Ionicons name="trophy" size={15} color="#F59E0B" />
-          <Text style={[wt.hdrTitle, { color: "#F59E0B" }]}>Couple Goal Achieved!</Text>
+          <Text style={[wt.hdrTitle, { color: "#F59E0B" }]}>Goal Achieved!</Text>
         </View>
         <Text style={[wt.msg, { color: colors.mutedForeground }]}>
           You both crushed today's workout. Couple XP earned.
@@ -543,7 +543,7 @@ function WorkoutTogetherCard({
         </View>
         <View style={wt.xpRow}>
           <Ionicons name="star" size={12} color="#F59E0B" />
-          <Text style={wt.xpEarned}>+100 Couple XP earned</Text>
+          <Text style={wt.xpEarned}>+100 XP earned</Text>
         </View>
       </View>
     );
@@ -554,7 +554,7 @@ function WorkoutTogetherCard({
       <View style={[wt.card, cardBase]}>
         <View style={wt.hdr}>
           <Ionicons name="people" size={15} color={colors.primary} />
-          <Text style={[wt.hdrTitle, { color: colors.foreground }]}>Workout Together</Text>
+          <Text style={[wt.hdrTitle, { color: colors.foreground }]}>Workout</Text>
         </View>
         <View style={wt.partnerRow}>
           <View style={[wt.avB, { backgroundColor: "#22C55E18", borderColor: "#22C55E40" }]}>
@@ -562,7 +562,7 @@ function WorkoutTogetherCard({
           </View>
           <View style={{ flex: 1, marginLeft: 10 }}>
             <Text style={[wt.statusName, { color: colors.foreground }]}>{partnerName} finished their workout</Text>
-            <Text style={[wt.statusSub, { color: colors.mutedForeground }]}>Finish together to earn Couple XP</Text>
+            <Text style={[wt.statusSub, { color: colors.mutedForeground }]}>Finish to earn XP</Text>
           </View>
         </View>
         <TouchableOpacity
@@ -584,7 +584,7 @@ function WorkoutTogetherCard({
       <View style={[wt.card, cardBase]}>
         <View style={wt.hdr}>
           <Ionicons name="people" size={15} color={colors.primary} />
-          <Text style={[wt.hdrTitle, { color: colors.foreground }]}>Workout Together</Text>
+          <Text style={[wt.hdrTitle, { color: colors.foreground }]}>Workout</Text>
         </View>
         <Text style={[wt.msg, { color: colors.mutedForeground }]}>
           You went first! {partnerName} still needs to complete their workout.
@@ -623,7 +623,7 @@ function WorkoutTogetherCard({
     <View style={[wt.card, cardBase]}>
       <View style={wt.hdr}>
         <Ionicons name="people" size={15} color={colors.primary} />
-        <Text style={[wt.hdrTitle, { color: colors.foreground }]}>Workout Together</Text>
+        <Text style={[wt.hdrTitle, { color: colors.foreground }]}>Workout</Text>
       </View>
       <Text style={[wt.msg, { color: colors.mutedForeground }]}>
         Complete today's workout together to earn Couple XP.
@@ -651,7 +651,7 @@ function WorkoutTogetherCard({
       </View>
       <View style={wt.xpRow}>
         <Ionicons name="star" size={11} color="#F59E0B60" />
-        <Text style={[wt.xpAvailable, { color: colors.mutedForeground }]}>+100 Couple XP available today</Text>
+        <Text style={[wt.xpAvailable, { color: colors.mutedForeground }]}>+100 XP available today</Text>
       </View>
     </View>
   );
@@ -922,7 +922,7 @@ const sp = StyleSheet.create({
 });
 
 // ── Fitness Features — the single source of truth for every fitness feature.
-// Walking Challenge is real (ported from Grow Together); everything else is
+// Walking Challenge is real (ported from Grow); everything else is
 // a disabled Coming Soon placeholder until built. Add future items here. ────
 
 const COMING_SOON_FITNESS_FEATURES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -1068,8 +1068,8 @@ export default function FitnessScreen() {
       growActivity: "walk" as const, walkFrequency: frequency, walkLength: length, walkConversationPrompts: conversationPrompts,
     });
     recordActivity();
-    if (newId && mode === "paired" && partner?.inviteCode) {
-      sendConnectionPush(partner.inviteCode, `🚶 ${userName} started a Walking Challenge!`,
+    if (newId && mode === "paired" && partner?.accountId) {
+      sendConnectionPush(partner.accountId, `🚶 ${userName} started a Walking Challenge!`,
         `${length} min walks together — it's already begun 🚶`,
         { type: "challenge_invite", challengeId: newId }).catch(() => {});
     }

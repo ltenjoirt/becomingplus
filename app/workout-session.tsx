@@ -11,7 +11,7 @@ import {
   useFitness, type WorkoutSession, type ExerciseLog, type SetLog,
 } from "../context/FitnessContext";
 import { useUser } from "../context/UserContext";
-import { sendConnectionPush } from "../lib/pairingService";
+import { sendConnectionPush } from "../lib/accountService";
 
 const { width: SW, height: SH } = Dimensions.get("window");
 
@@ -281,7 +281,7 @@ function WorkoutDoneOverlay({
 
         <View style={wd.xpBadge}>
           <Ionicons name="checkmark-circle" size={18} color="#22C55E" />
-          <Text style={wd.xpText}>+100 Couple XP earned!</Text>
+          <Text style={wd.xpText}>+100 XP earned!</Text>
         </View>
 
         <TouchableOpacity style={wd.doneBtn} onPress={onDone} activeOpacity={0.9}>
@@ -347,7 +347,7 @@ export default function WorkoutSession() {
     if (!todayWorkout || exercises.length === 0) return;
 
     const draft = recentSessions.find(s =>
-      s.userId === user?.inviteCode && s.date === todayISO() &&
+      s.userId === user?.accountId && s.date === todayISO() &&
       s.workoutName === todayWorkout.name && !s.completedAt,
     );
 
@@ -438,8 +438,8 @@ export default function WorkoutSession() {
     if (user && todayWorkout) {
       const date = todayISO();
       saveWorkoutProgress({
-        id:          `${user.inviteCode}_${date}`,
-        userId:      user.inviteCode,
+        id:          `${user.accountId}_${date}`,
+        userId:      user.accountId,
         date,
         workoutName: todayWorkout.name,
         exercises:   exercises.map((ex, ei) => ({
@@ -511,8 +511,8 @@ export default function WorkoutSession() {
         })),
       }));
       const session: WorkoutSession = {
-        id:          `${user.inviteCode}_${date}`,
-        userId:      user.inviteCode,
+        id:          `${user.accountId}_${date}`,
+        userId:      user.accountId,
         date,
         workoutName: todayWorkout.name,
         exercises:   exLogs,
@@ -523,9 +523,9 @@ export default function WorkoutSession() {
       // Progress syncs instantly via the partner's own Firestore listener —
       // this push just proactively lets them know, same as other Grow
       // Together completions.
-      if (mode === "paired" && partner?.inviteCode && user?.name) {
+      if (mode === "paired" && partner?.accountId && user?.name) {
         sendConnectionPush(
-          partner.inviteCode,
+          partner.accountId,
           `🏋️ ${user.name} completed today's workout!`,
           "Your turn — keep the streak going together 💪",
           { type: "workout_complete" },

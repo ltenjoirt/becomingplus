@@ -135,8 +135,8 @@ export default function SavedInspirationsScreen() {
   const { user, partner } = useUser();
   const { items, loading, removeItem, toggleFavorite } = useSavedInspirations();
 
-  const userId      = user?.inviteCode ?? "";
-  const partnerId   = partner?.inviteCode ?? null;
+  const userId      = user?.accountId ?? "";
+  const partnerId   = partner?.accountId ?? null;
   const partnerName = partner?.name ?? "Partner";
 
   const [query,    setQuery]    = useState("");

@@ -33,7 +33,7 @@ export function OnboardingPageOne({ insets, onNext }: OnboardingPageOneProps) {
   // as a sequence, not a dead pause.
   useEffect(() => {
     Animated.sequence([
-      // 1. Tagline: NOT ME. then NOT YOU.
+      // 1. Tagline: BEFORE THEM. then BEFORE US.
       Animated.timing(wSlogan1Op, { toValue: 1, duration: 160, useNativeDriver: true }),
       Animated.timing(wSlogan2Op, { toValue: 1, duration: 160, useNativeDriver: true }),
       // 2. Logo
@@ -62,10 +62,10 @@ export function OnboardingPageOne({ insets, onNext }: OnboardingPageOneProps) {
       {/* Slogan */}
       <View style={{ alignItems: "center", marginBottom: 16, marginTop: 8 }}>
         <Animated.View style={{ opacity: wSlogan1Op }}>
-          <Text style={O.sloganLine}>NOT ME.</Text>
+          <Text style={O.sloganLine}>BEFORE THEM.</Text>
         </Animated.View>
         <Animated.View style={{ opacity: wSlogan2Op, marginTop: 3 }}>
-          <Text style={O.sloganLine}>NOT YOU.</Text>
+          <Text style={O.sloganLine}>BEFORE US.</Text>
         </Animated.View>
       </View>
 
@@ -77,7 +77,7 @@ export function OnboardingPageOne({ insets, onNext }: OnboardingPageOneProps) {
         fadeDuration={0}
       />
 
-      {/* Couple illustration */}
+      {/* Hero illustration */}
       <Animated.Image
         source={coupleOutline}
         style={[O.coupleOutline, { opacity: wCoupleOp, transform: [{ translateY: wCoupleTy }] }]}
@@ -88,7 +88,7 @@ export function OnboardingPageOne({ insets, onNext }: OnboardingPageOneProps) {
       {/* Description */}
       <Animated.View style={{ opacity: wDescOp, paddingHorizontal: 32 }}>
         <Text style={[O.welcomeSub, { color: "#667085", textAlign: "center", maxWidth: "80%", alignSelf: "center" }]}>
-          Build stronger habits, deeper conversations, healthier relationships, and unforgettable memories together.
+          Become the person you'd want to marry — through faith, self-awareness, and the work you do before anyone else is in the picture.
         </Text>
       </Animated.View>
 

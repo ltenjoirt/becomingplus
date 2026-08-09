@@ -13,13 +13,13 @@ Notifications.setNotificationHandler({
 export async function requestPermissions(): Promise<boolean> {
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("usplus-goals", {
-      name: "Us+ Goal Reminders",
+      name: "Before+ Goal Reminders",
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 250, 250],
       sound: "default",
     } as any);
     await Notifications.setNotificationChannelAsync("usplus-default", {
-      name: "Us+",
+      name: "Before+",
       importance: Notifications.AndroidImportance.DEFAULT,
     });
   }
@@ -248,7 +248,7 @@ export async function scheduleGoalSpecificReminder(
   const hour   = adjustHour(goal.reminder?.hour ?? 9, quiet);
   const minute = goal.reminder?.minute ?? 0;
 
-  const title = "Us+ Reminder";
+  const title = "Before+ Reminder";
   const body  = `Time for your ${goal.title} goal 💕`;
 
   // Determine recurrence trigger

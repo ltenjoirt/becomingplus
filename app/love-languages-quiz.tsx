@@ -27,8 +27,8 @@ export default function LoveLanguagesQuizScreen() {
   const { user, partner } = useUser();
   const S = useMemo(() => makeStyles(colors), [colors]);
 
-  const coupleId = user?.inviteCode
-    ? (partner?.inviteCode ? [user.inviteCode, partner.inviteCode].sort().join("_") : user.inviteCode)
+  const accountId = user?.accountId
+    ? (partner?.accountId ? [user.accountId, partner.accountId].sort().join("_") : user.accountId)
     : null;
 
   const [phase, setPhase] = useState<Phase>("quiz");
@@ -65,9 +65,9 @@ export default function LoveLanguagesQuizScreen() {
     if (index + 1 >= LOVE_LANGUAGE_QUIZ.length) {
       const scored = scoreQuiz(updated);
       setResult({ primary: scored.primary, secondary: scored.secondary });
-      if (user?.inviteCode && coupleId) {
-        await saveLoveLanguageResult(coupleId, {
-          userId: user.inviteCode, userName: user.name ?? "You",
+      if (user?.accountId && accountId) {
+        await saveLoveLanguageResult(accountId, {
+          userId: user.accountId, userName: user.name ?? "You",
           primary: scored.primary, secondary: scored.secondary, scores: scored.scores,
           completedAt: new Date().toISOString(),
         }).catch(() => {});

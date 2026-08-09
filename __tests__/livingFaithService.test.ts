@@ -47,7 +47,7 @@ const tl = require("../lib/trackedListeners");
 const COUPLE = "AAAA_BBBB", MK = "2026-08", NOW = "2026-08-02T10:00:00.000Z";
 const mission = missionForMonth(8);
 const NAMES = { p1Name: "Al", p2Name: "Bo" };
-const path = `couples/${COUPLE}/livingFaith/${MK}`;
+const path = `users/${COUPLE}/livingFaith/${MK}`;
 const memPath = `coupleMemories/lyf_${COUPLE}_${MK}`;
 const rec = () => tl.__store.get(path);
 const mem = () => tl.__store.get(memPath);
@@ -170,7 +170,7 @@ describe("Memory integration (Phase 3)", () => {
   it("completing creates ONE shared Memory with the full self-contained content", async () => {
     await completeMission(COUPLE, MK, mission, draft({ location: "Shelter", lesson: "Joy", prayer: "Thanks" }), NAMES, "AAAA", "2026-08-10T12:00:00.000Z");
     expect(mem()).toMatchObject({
-      id: `lyf_${COUPLE}_${MK}`, coupleId: COUPLE, source: "living_faith", category: "living_faith",
+      id: `lyf_${COUPLE}_${MK}`, accountId: COUPLE, source: "living_faith", category: "living_faith",
       title: mission.title, note: "We blessed a family", reflection: "We blessed a family",
       location: "Shelter", lesson: "Joy", prayer: "Thanks",
       date: "2026-08-10", monthLabel: "August", year: 2026,

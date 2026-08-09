@@ -4,28 +4,52 @@ import {
 import { ref, deleteObject } from "firebase/storage";
 import { db, storage } from "./firebase";
 
-// ── Account Deletion — Phase 2 (client-side, user-owned data only) ────────────
+// ── Account Deletion (client-side, user-owned data only) ──────────────────────
 //
-// Deletes ONLY the data owned by a single user (keyed by their invite code /
-// uid), and NEVER any couple-shared document — see the audit's data
-// classification. Best-effort by design: every step is independently guarded so
-// one failure can't block the others, and so the caller can still proceed to
-// the (mandatory, last) Firebase Auth deletion. Returns the list of non-fatal
-// errors rather than throwing.
+// Before+ is solo, so EVERY document this touches belongs to exactly one user
+// and nothing is shared with another account — deletion no longer has to
+// preserve a partner's half of anything. Best-effort by design: every step is
+// independently guarded so one failure can't block the others, and so the caller
+// can still proceed to the (mandatory, last) Firebase Auth deletion. Returns the
+// list of non-fatal errors rather than throwing.
 //
-// Modular on purpose: Phase 3 (Apple token revoke) and Phase 4 (Admin-SDK
-// server-side deletion) can wrap or replace this without touching call sites.
-// This module does NOT touch Firebase Auth, local storage, or pairing state —
-// those are orchestrated by UserContext.deleteAccount() in the correct order.
+// Modular on purpose: an Apple token revoke, or Admin-SDK server-side deletion,
+// can wrap or replace this without touching call sites. This module does NOT
+// touch Firebase Auth or local storage — those are orchestrated by
+// UserContext.deleteAccount() in the correct order.
 
 export type DeleteUserDataResult = { errors: string[] };
 
+// Every subcollection that hangs off users/{accountId}. The Firestore client SDK
+// cannot enumerate subcollections (that is Admin-SDK only), so deletion has to
+// work from a known list. Anything added under the user root later must be added
+// here too, or it will be orphaned on account deletion.
+export const USER_SUBCOLLECTIONS = [
+  "calendarEvents",
+  "challengeSettings",
+  "cheatSheets",
+  "dailyInspiration",
+  "dailyReflections",
+  "debtPayoff",
+  "favoriteConversations",
+  "gameHistory",
+  "home",
+  "livingFaith",
+  "meta",
+  "outcomeRandomizer",
+  "prayerRequests",
+  "savedInspirations",
+  "settings",
+  "sharedReflections",
+  "usScore",
+  "weeklyConnection",
+] as const;
+
 export async function deleteUserOwnedData(params: {
-  myCode:   string;
-  uid:      string;
-  coupleId: string | null;
+  accountId: string;
+  uid:       string;
 }): Promise<DeleteUserDataResult> {
-  const { myCode, uid, coupleId } = params;
+  const { accountId, uid } = params;
   const errors: string[] = [];
 
   // Runs one deletion step, swallowing "already gone" cases and recording any
@@ -42,40 +66,41 @@ export async function deleteUserOwnedData(params: {
     }
   };
 
-  // ── Firestore: single user-owned documents ───────────────────────────────
-  await attempt("users",            () => deleteDoc(doc(db, "users", myCode)));
-  await attempt("userCodes",        () => deleteDoc(doc(db, "userCodes", uid)));
-  await attempt("fitness_profiles", () => deleteDoc(doc(db, "fitness_profiles", myCode)));
+  // ── Firestore: everything under users/{accountId}/… ──────────────────────
+  for (const sub of USER_SUBCOLLECTIONS) {
+    await attempt(`users/${sub}`, async () => {
+      const snap = await getDocs(collection(db, "users", accountId, sub));
+      await Promise.all(snap.docs.map(d => deleteDoc(d.ref)));
+    });
+  }
 
-  // ── Firestore: reflections/{myCode}/entries/* then the parent doc ─────────
+  // ── Firestore: single user-owned documents ───────────────────────────────
+  await attempt("users",            () => deleteDoc(doc(db, "users", accountId)));
+  await attempt("userCodes",        () => deleteDoc(doc(db, "userCodes", uid)));
+  await attempt("fitness_profiles", () => deleteDoc(doc(db, "fitness_profiles", accountId)));
+
+  // ── Firestore: reflections/{accountId}/entries/* then the parent doc ──────
   await attempt("reflections/entries", async () => {
-    const snap = await getDocs(collection(db, "reflections", myCode, "entries"));
+    const snap = await getDocs(collection(db, "reflections", accountId, "entries"));
     await Promise.all(snap.docs.map(d => deleteDoc(d.ref)));
   });
-  await attempt("reflections", () => deleteDoc(doc(db, "reflections", myCode)));
+  await attempt("reflections", () => deleteDoc(doc(db, "reflections", accountId)));
 
   // ── Firestore: this user's OWN workout sessions (userId field) ────────────
   await attempt("workout_sessions", async () => {
-    const snap = await getDocs(query(collection(db, "workout_sessions"), where("userId", "==", myCode)));
+    const snap = await getDocs(query(collection(db, "workout_sessions"), where("userId", "==", accountId)));
     await Promise.all(snap.docs.map(d => deleteDoc(d.ref)));
   });
 
   // ── Firestore: this user's OWN check-ins (userId field) ───────────────────
-  // Keyed by userId, so this only ever matches this user's docs — the
-  // partner's check-ins (userId == partnerCode) are untouched.
   await attempt("checkIns", async () => {
-    const snap = await getDocs(query(collection(db, "checkIns"), where("userId", "==", myCode)));
+    const snap = await getDocs(query(collection(db, "checkIns"), where("userId", "==", accountId)));
     await Promise.all(snap.docs.map(d => deleteDoc(d.ref)));
   });
 
-  // ── Storage: this user's profile photo (couple-scoped + solo paths) ───────
-  // Couple MEMORIES (memories/{coupleId}/*) are shared and intentionally kept.
-  if (coupleId) {
-    await attempt("storage(couple photo)", () =>
-      deleteObject(ref(storage, `profilePhotos/${coupleId}/${myCode}/profile.jpg`)));
-  }
-  await attempt("storage(solo photo)", () =>
-    deleteObject(ref(storage, `profilePhotos/${myCode}/profile.jpg`)));
+  // ── Storage: this user's profile photo ────────────────────────────────────
+  await attempt("storage(profile photo)", () =>
+    deleteObject(ref(storage, `profilePhotos/${accountId}/profile.jpg`)));
 
   return { errors };
 }

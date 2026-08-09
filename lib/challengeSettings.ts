@@ -220,7 +220,7 @@ export type ChallengeSettingsData = {
 };
 
 function poolsRef(coupleKey: string) {
-  return doc(db, "couples", coupleKey, "challengeSettings", "wheels");
+  return doc(db, "users", coupleKey, "challengeSettings", "wheels");
 }
 
 const FIELD: Record<WheelKind, "rewards" | "consequences"> = {

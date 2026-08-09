@@ -8,7 +8,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useFitness, type FitnessGoal, type FitnessExperience, type WorkoutLocation, type Equipment, type ProgramStyle } from "../context/FitnessContext";
 import { useUser } from "../context/UserContext";
-import { sendConnectionPush } from "../lib/pairingService";
+import { sendConnectionPush } from "../lib/accountService";
 
 const { width: SW } = Dimensions.get("window");
 
@@ -686,9 +686,9 @@ export function FitnessSetupModal({ visible, onClose, onFinished }: {
       generatedAt:  new Date().toISOString(),
       programStyle: draft.programStyle ?? "standard",
     });
-    if (mode === "paired" && partner?.inviteCode && user?.name) {
-      sendConnectionPush(partner.inviteCode, `🏋️ ${user.name} started a fitness plan!`,
-        "Workout Together is already begun — it's on your Home screen 🏋️",
+    if (mode === "paired" && partner?.accountId && user?.name) {
+      sendConnectionPush(partner.accountId, `🏋️ ${user.name} started a fitness plan!`,
+        "Workout is already begun — it's on your Home screen 🏋️",
         { type: "fitness_started" }).catch(() => {});
     }
     navigateTo("reveal");

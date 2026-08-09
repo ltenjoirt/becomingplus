@@ -70,7 +70,7 @@ export default function GratitudeJourneyScreen() {
     );
   }
 
-  const isP1        = user?.inviteCode === challenge.createdBy;
+  const isP1        = user?.accountId === challenge.createdBy;
   const partnerName = partner?.name ?? "your partner";
   const hasPartner   = !!partner;
   const today        = gratitudeDayKey();

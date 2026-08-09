@@ -1,27 +1,24 @@
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "./firebase";
-import type { UserProfile, PartnerProfile, OnboardingProgress } from "../context/UserContext";
+import type { UserProfile, OnboardingProgress } from "../context/UserContext";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Per-account profile snapshot, keyed by the Firebase Auth uid (NOT the invite
-// code). This is the SOURCE OF TRUTH a returning user's device reads right after
+// Per-account profile snapshot, keyed by the Firebase Auth uid (NOT the account
+// id). This is the SOURCE OF TRUTH a returning user's device reads right after
 // Sign in with Apple / email to decide Home vs. onboarding and to restore their
 // profile — it survives a Sign Out that wipes the local record. Written
 // (best-effort, merge) whenever a REAL account's local state changes; read once
 // per sign-in. Anonymous baseline sessions never get one.
 //
 // The whole thing mirrors the local save() payload, so restoring it hydrates the
-// exact same UserContext state (name, invite code, partner/couple, onboarding
-// progress, first-journey flag). Couple-scoped data (score, streak, saved
-// content) is NOT duplicated here — it lives in its own coupleId-keyed Firestore
-// collections and reloads automatically once user + partner (→ coupleId) are
-// restored.
+// exact same UserContext state (name, account id, onboarding progress,
+// first-journey flag). The user's activity data (score, streak, saved content)
+// is NOT duplicated here — it lives under users/{accountId}/… and reloads
+// automatically once the profile (→ accountId) is restored.
 // ─────────────────────────────────────────────────────────────────────────────
 export type AccountProfileDoc = {
   onboardingComplete:   boolean;
-  pairingComplete:      boolean;
   user:                 UserProfile | null;
-  partner:              PartnerProfile | null;
   firstJourneyComplete: boolean;
   onboardingProgress:   OnboardingProgress | null;
   updatedAt?:           unknown;

@@ -6,7 +6,7 @@ import { db } from "./firebase";
 import type { ReflectionPrompt } from "./reflectionContent";
 
 // Private by default — reflections/{userId}/entries/{entryId}. Deliberately
-// NOT under couples/{coupleId} like everything else in Grow Together: this
+// NOT under couples/{accountId} like everything else in Grow: this
 // is solo journaling, and only ever becomes couple-visible if the user
 // explicitly shares a specific entry (see shareReflectionEntry below).
 
@@ -39,11 +39,11 @@ export async function saveReflectionEntry(
 // user's reflections is ever visible to their partner.
 export async function shareReflectionEntry(
   userId: string,
-  coupleId: string,
+  accountId: string,
   entry: ReflectionEntry,
   sharedByName: string,
 ): Promise<void> {
-  await setDoc(doc(db, "couples", coupleId, "sharedReflections", entry.id), {
+  await setDoc(doc(db, "users", accountId, "sharedReflections", entry.id), {
     ...entry, shared: true, sharedByName, sharedAt: new Date().toISOString(),
   });
   await updateDoc(doc(db, "reflections", userId, "entries", entry.id), { shared: true }).catch(() => {});
@@ -74,17 +74,17 @@ export function useReflectionHistory(userId: string | null, capped = 30) {
 
 export type SharedReflectionEntry = ReflectionEntry & { sharedByName: string; sharedAt: string };
 
-export function useSharedReflections(coupleId: string | null, capped = 30) {
+export function useSharedReflections(accountId: string | null, capped = 30) {
   const [entries, setEntries] = useState<SharedReflectionEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!coupleId) { setEntries([]); setLoading(false); return; }
+    if (!accountId) { setEntries([]); setLoading(false); return; }
     setLoading(true);
     let unsub: (() => void) | undefined;
     try {
       unsub = onSnapshot(
-        query(collection(db, "couples", coupleId, "sharedReflections"), orderBy("sharedAt", "desc"), limit(capped)),
+        query(collection(db, "users", accountId, "sharedReflections"), orderBy("sharedAt", "desc"), limit(capped)),
         snap => { setEntries(snap.docs.map(d => d.data() as SharedReflectionEntry)); setLoading(false); },
         () => setLoading(false),
       );
@@ -92,7 +92,7 @@ export function useSharedReflections(coupleId: string | null, capped = 30) {
       setLoading(false);
     }
     return () => unsub?.();
-  }, [coupleId, capped]);
+  }, [accountId, capped]);
 
   return { entries, loading };
 }

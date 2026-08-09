@@ -4,7 +4,7 @@
 // personalized (AI) prompts via fetchOrGeneratePersonalizedPrompts without
 // touching the screens, same pattern as lib/deepConversationsContent.ts.
 //
-// Reflection lives inside Grow Together, not on Home — there is no shared
+// Reflection lives inside Grow, not on Home — there is no shared
 // "today's prompt" here; each session shuffles its own random set.
 
 export type ReflectionPrompt = {

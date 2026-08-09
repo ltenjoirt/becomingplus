@@ -22,8 +22,8 @@ import { advanceDays, advanceMs, setDevDate, resetDevClock, getDevClockOffsetMs,
 // Development Testing — every tool fully wired to the feature's REAL storage /
 // production code path (discovered from the codebase, never hardcoded blindly):
 //   • Daily state → the same Firestore docs the features read/write
-//     (checkIns/{code}_{date}, devotionals/{coupleId}_{date},
-//      couples/{coupleId}/dailyInspiration/{date}, .../meta/playTogetherStats),
+//     (checkIns/{code}_{date}, devotionals/{accountId}_{date},
+//      couples/{accountId}/dailyInspiration/{date}, .../meta/playTogetherStats),
 //     so their live listeners update both devices immediately.
 //   • Date & Time → the reusable Dev Clock (lib/devClock) that todayStr() now
 //     routes through, shifting every date-keyed daily feature at once.
@@ -47,16 +47,16 @@ const DEVOTIONAL_SECTIONS = ["verse", "reflection", "prayer", "conversation", "c
 export function DevTestingSection({ onClose }: { onClose: () => void }) {
   const { colors } = useTheme();
   const router = useRouter();
-  const { user, partner, coupleId, unpair, pairWithPartner } = useUser();
+  const { user, partner, accountId } = useUser();
   const { activeChallenges, completedChallenges, completeChallenge } = useChallenges();
   const { resetTodayCheckIn } = useCheckIn();
   const [toast, setToast] = useState<string | null>(null);
 
   if (!__DEV__) return null;
 
-  const myCode = user?.inviteCode ?? null;
-  const partnerCode = partner?.inviteCode ?? null;
-  const cid = coupleId ?? null;
+  const myCode = user?.accountId ?? null;
+  const partnerCode = partner?.accountId ?? null;
+  const cid = accountId ?? null;
   const LAST_PARTNER_KEY = "dev:lastPartnerCode";
   const showToast = (m: string) => { setToast(m); setTimeout(() => setToast(null), 2600); };
   const need = <T,>(v: T | null | undefined, msg: string): T => { if (v == null) throw new Error(msg); return v; };
@@ -78,13 +78,13 @@ export function DevTestingSection({ onClose }: { onClose: () => void }) {
   // source of truth). Only `date` is needed to flip the checked-in flag.
   const writeReflection = async (uid: string, name: string) => {
     const c = need(cid, "Not paired");
-    await setDoc(doc(db, "couples", c, "dailyReflections", todayStr()), {
+    await setDoc(doc(db, "users", c, "dailyReflections", todayStr()), {
       responses: { [uid]: { userId: uid, displayName: name, submittedAt: new Date().toISOString(), date: todayStr() } },
     }, { merge: true });
   };
   const resetDevotional = async () => { await deleteDoc(doc(db, "devotionals", `${need(cid, "Not paired")}_${todayStr()}`)); };
-  const resetInspiration = async () => { await deleteDoc(doc(db, "couples", need(cid, "Not paired"), "dailyInspiration", todayStr())); };
-  const resetPlayStats = async () => { await deleteDoc(doc(db, "couples", need(cid, "Not paired"), "meta", "playTogetherStats")); };
+  const resetInspiration = async () => { await deleteDoc(doc(db, "users", need(cid, "Not paired"), "dailyInspiration", todayStr())); };
+  const resetPlayStats = async () => { await deleteDoc(doc(db, "users", need(cid, "Not paired"), "meta", "playTogetherStats")); };
   const gratitudeChallenge = () => [...activeChallenges].find(c => c.growActivity === "gratitude");
   const resetGratitude = async () => {
     const gc = gratitudeChallenge();
@@ -211,7 +211,7 @@ export function DevTestingSection({ onClose }: { onClose: () => void }) {
         { label: "Reset Sketch & Guess", destructive: true, run: async () => { const n = await resetSessions({ gameType: "sketch_guess" }); return n ? `Reset ${n}.` : "No Sketch & Guess games (not built yet)."; } },
         { label: "Reset All Game Progress", destructive: true, run: async () => {
           const n = await resetSessions();
-          if (cid) { const hist = await getDocs(collection(db, "couples", cid, "gameHistory")).catch(() => null); if (hist) for (const h of hist.docs) await deleteDoc(h.ref).catch(() => {}); }
+          if (cid) { const hist = await getDocs(collection(db, "users", cid, "gameHistory")).catch(() => null); if (hist) for (const h of hist.docs) await deleteDoc(h.ref).catch(() => {}); }
           return `Reset ${n} session(s) and cleared game history.`;
         } },
         { label: "Simulate Partner's Turn", run: async () => {
@@ -229,7 +229,7 @@ export function DevTestingSection({ onClose }: { onClose: () => void }) {
     {
       title: "Notifications",
       actions: [
-        { label: "Send Test Notification", noConfirm: true, run: async () => { await sendLocal("Us+", "Test notification ✅"); return "Sent."; } },
+        { label: "Send Test Notification", noConfirm: true, run: async () => { await sendLocal("Before+", "Test notification ✅"); return "Sent."; } },
         { label: "Send Daily Reminder", noConfirm: true, run: async () => { await sendLocal("Time to grow together", "Complete today's check-in.", { type: "checkin" }); return "Sent."; } },
         { label: "Send Partner Completed Notification", noConfirm: true, run: async () => { await sendLocal("Your partner checked in", "See how you're both growing today.", { type: "checkin" }); return "Sent."; } },
         { label: "Send Challenge Notification", noConfirm: true, run: async () => { await sendLocal("New challenge ready", "Tap to take on today's challenge.", { type: "challenge" }); return "Sent."; } },
@@ -239,18 +239,8 @@ export function DevTestingSection({ onClose }: { onClose: () => void }) {
     {
       title: "Relationship",
       actions: [
-        { label: "Unpair Partner", destructive: true, run: async () => {
-          // Remember the partner code so "Re-pair Using Current Code" can restore it.
-          if (partnerCode) await AsyncStorage.setItem(LAST_PARTNER_KEY, partnerCode).catch(() => {});
-          await unpair();
-          return "Unpaired (partner code remembered for re-pair).";
-        } },
-        { label: "Re-pair Using Current Code", run: async () => {
-          if (partner?.inviteCode) return "Already paired.";
-          const code = need(await AsyncStorage.getItem(LAST_PARTNER_KEY), "No remembered partner code — unpair from here first");
-          const res = await pairWithPartner(code);
-          return res.success ? `Re-paired with ${code}.` : `Pair failed: ${res.error || "unknown"}`;
-        } },
+        // Us+ had Unpair / Re-pair actions here. Before+ is solo — there is
+        // nothing to pair with, so the pairing dev tools are gone.
         { label: "Refresh Relationship Data", noConfirm: true, run: async () => { reloadHome(); return "Reloaded."; } },
         { label: "Reload Shared State", noConfirm: true, run: async () => { reloadHome(); return "Reloaded."; } },
       ],
@@ -277,7 +267,7 @@ export function DevTestingSection({ onClose }: { onClose: () => void }) {
         } },
         { label: "Seed Sample Data", run: async () => {
           const mc = need(myCode, "No user"); const mn = user?.name ?? "You";
-          const summary = await ensureFirstRunSeed({ myCode: mc, myName: mn, partnerCode, partnerName: partner?.name ?? null });
+          const summary = await ensureFirstRunSeed({ accountId: mc, name: mn, photoUrl: user?.profilePicture ?? null });
           return `Seed complete (${summary.created.length} created, ${summary.existed.length} existed).`;
         } },
         { label: "View Current Daily State", inspect: true, run: async () => {
@@ -285,7 +275,6 @@ export function DevTestingSection({ onClose }: { onClose: () => void }) {
           const ci = await getDoc(doc(db, "checkIns", `${mc}_${todayStr()}`));
           return [
             `Simulated date: ${devTodayStr()}${getDevClockOffsetMs() ? " (shifted)" : ""}`,
-            `Paired: ${!!partner}`,
             `My check-in: ${ci.exists() ? "done" : "not done"}`,
             `Active challenges: ${activeChallenges.length}`,
             `Celebration override: ${devOverrides.getState().celebration}`,
@@ -315,7 +304,7 @@ export function DevTestingSection({ onClose }: { onClose: () => void }) {
   ];
 
   const exec = async (a: DevAction) => {
-    if (__DEV__) console.log(`[DevTesting] button pressed: "${a.label}" | user:`, myCode ?? "(none)", "| partner:", partnerCode ?? "(none)", "| coupleId:", cid ?? "(none)");
+    if (__DEV__) console.log(`[DevTesting] button pressed: "${a.label}" | user:`, myCode ?? "(none)", "| partner:", partnerCode ?? "(none)", "| accountId:", cid ?? "(none)");
     try {
       const msg = await a.run();
       if (__DEV__) console.log(`[DevTesting] "${a.label}" → success:`, msg);

@@ -8,7 +8,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { useUser } from "../context/UserContext";
-import { haptic } from "../lib/playTogetherHaptics";
+import { haptic } from "../lib/haptics";
 import {
   Debt, Bill, Payment, DebtStrategy, DebtPlan, newDebt, isValidDebt, newBill, isValidBill, buildPlanRows,
   totalDebt, totalMinPayments, remainingCashFlow, payoffOrder, effectiveMonthlyBills,
@@ -16,7 +16,7 @@ import {
   simulateMonthsToDebtFree, simulatePayoff, compareStrategies, foundMoneyImpact, addMonthsIso, unpaidDebts, isPaid, startBalance,
 } from "../lib/debtPayoff/model";
 import { useDebtPlan, saveDebtPlan, markDebtPaid, addExtraPayment, recalcDebtPlan, setDebtStrategy } from "../lib/debtPayoff/service";
-import { Confetti } from "../components/multiplayer/Confetti";
+import { Confetti } from "../components/Confetti";
 
 // ── Debt Payoff — Phase 1 (Foundation) ────────────────────────────────────────
 // A step-by-step wizard: Welcome → choose a strategy → household income →
@@ -50,9 +50,9 @@ export default function DebtPayoffScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { colors } = useTheme();
-  const { coupleId } = useUser();
+  const { accountId } = useUser();
   const S = useMemo(() => makeStyles(colors), [colors]);
-  const { plan: savedPlan, loading } = useDebtPlan(coupleId ?? null);
+  const { plan: savedPlan, loading } = useDebtPlan(accountId ?? null);
 
   const [step, setStep] = useState<Step>("welcome");
   const [strategy, setStrategy] = useState<DebtStrategy>("snowball");
@@ -103,7 +103,7 @@ export default function DebtPayoffScreen() {
       payments: savedPlan?.payments ?? [],
       createdAt: savedPlan?.createdAt ?? now, updatedAt: now,
     };
-    if (coupleId) await saveDebtPlan(coupleId, plan).catch(() => {});
+    if (accountId) await saveDebtPlan(accountId, plan).catch(() => {});
     setSaving(false);
     setStep("plan");
   };
@@ -150,7 +150,7 @@ export default function DebtPayoffScreen() {
           <Ionicons name="trending-down-outline" size={40} color={colors.primary} />
         </View>
         <Text style={[S.h1, { color: colors.foreground }]}>Debt Payoff</Text>
-        <Text style={[S.lede, { color: colors.foreground }]}>Build a personalized plan to become debt free together.</Text>
+        <Text style={[S.lede, { color: colors.foreground }]}>Build a personalized plan to become debt free.</Text>
         <Text style={[S.body, { color: colors.mutedForeground }]}>
           No matter how much debt you have, consistency wins. We'll help you choose a proven strategy and build a plan you can follow together.
         </Text>
@@ -186,7 +186,7 @@ export default function DebtPayoffScreen() {
     body = (
       <ScrollView contentContainerStyle={[S.scroll, { paddingBottom: insets.bottom + 24 }]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Text style={[S.h2, { color: colors.foreground }]}>What's your average monthly household income?</Text>
-        <Text style={[S.sub, { color: colors.mutedForeground }]}>Take-home pay for both of you, combined. A rough average is fine.</Text>
+        <Text style={[S.sub, { color: colors.mutedForeground }]}>Your take-home pay. A rough average is fine.</Text>
         <Text style={[S.fieldLabel, { color: colors.mutedForeground }]}>Monthly Household Income</Text>
         <MoneyField value={income} onChange={setIncome} placeholder="0" colors={colors} S={S} />
         <Primary label="Continue" onPress={() => setStep("bills")} disabled={parseMoney(income) <= 0} />
@@ -275,19 +275,19 @@ export default function DebtPayoffScreen() {
 
   } else if (step === "compare") {
     body = <CompareView plan={savedPlan ?? currentPlan} colors={colors} S={S} insetsBottom={insets.bottom}
-      onUse={(s) => { haptic("medium"); if (coupleId) setDebtStrategy(coupleId, s); setStep("plan"); }} />;
+      onUse={(s) => { haptic("medium"); if (accountId) setDebtStrategy(accountId, s); setStep("plan"); }} />;
   } else if (step === "schedule") {
     body = <ScheduleView plan={savedPlan ?? currentPlan} colors={colors} S={S} insetsBottom={insets.bottom} />;
   } else if (step === "history") {
     body = <HistoryView plan={savedPlan ?? currentPlan} colors={colors} S={S} insetsBottom={insets.bottom} />;
   } else if (step === "found") {
     body = <FoundMoneyView plan={savedPlan ?? currentPlan} colors={colors} S={S} insetsBottom={insets.bottom} Primary={Primary}
-      onApply={async (debtId, amount) => { haptic("medium"); if (coupleId) await addExtraPayment(coupleId, debtId, amount).catch(() => {}); setStep("plan"); }} />;
+      onApply={async (debtId, amount) => { haptic("medium"); if (accountId) await addExtraPayment(accountId, debtId, amount).catch(() => {}); setStep("plan"); }} />;
   } else if (savedPlan) {
     // Tracking dashboard (Phase 2/3) — the live shared plan.
-    body = <Dashboard plan={savedPlan} coupleId={coupleId ?? null} colors={colors} S={S} insetsBottom={insets.bottom}
+    body = <Dashboard plan={savedPlan} accountId={accountId ?? null} colors={colors} S={S} insetsBottom={insets.bottom}
       onEdit={() => setStep("strategy")} onExit={() => router.back()}
-      onSwitch={(s) => { if (coupleId) setDebtStrategy(coupleId, s); }}
+      onSwitch={(s) => { if (accountId) setDebtStrategy(accountId, s); }}
       onCompare={() => setStep("compare")} onSchedule={() => setStep("schedule")} onHistory={() => setStep("history")} onFound={() => setStep("found")} />;
   } else {
     // Freshly generated with no shared doc yet (e.g. solo) — static plan view.
@@ -435,8 +435,8 @@ function PlanView({ plan, colors, S, insetsBottom, onEdit, onExit }: {
 }
 
 // ── Phase 2 — Progress Dashboard ──────────────────────────────────────────────
-function Dashboard({ plan, coupleId, colors, S, insetsBottom, onEdit, onExit, onSwitch, onCompare, onSchedule, onHistory, onFound }: {
-  plan: DebtPlan; coupleId: string | null; colors: FullThemeColors; S: any; insetsBottom: number;
+function Dashboard({ plan, accountId, colors, S, insetsBottom, onEdit, onExit, onSwitch, onCompare, onSchedule, onHistory, onFound }: {
+  plan: DebtPlan; accountId: string | null; colors: FullThemeColors; S: any; insetsBottom: number;
   onEdit: () => void; onExit: () => void; onSwitch: (s: DebtStrategy) => void;
   onCompare: () => void; onSchedule: () => void; onHistory: () => void; onFound: () => void;
 }) {
@@ -455,15 +455,15 @@ function Dashboard({ plan, coupleId, colors, S, insetsBottom, onEdit, onExit, on
   const [celebrate, setCelebrate] = useState<string | null>(null);
 
   const celebrateNow = (name: string) => { haptic("medium"); setCelebrate(name); setTimeout(() => setCelebrate(null), 2600); };
-  const markPaid = async (d: Debt) => { if (!coupleId) return; setBusyId(d.id); const r = await markDebtPaid(coupleId, d.id); setBusyId(null); if (r.cleared) celebrateNow(d.name); };
+  const markPaid = async (d: Debt) => { if (!accountId) return; setBusyId(d.id); const r = await markDebtPaid(accountId, d.id); setBusyId(null); if (r.cleared) celebrateNow(d.name); };
   const applyPayment = async () => {
     const amt = parseMoney(payAmt); const d = payFor;
     setPayFor(null); setPayAmt("");
-    if (!coupleId || !d || amt <= 0) return;
-    setBusyId(d.id); const r = await addExtraPayment(coupleId, d.id, amt); setBusyId(null);
+    if (!accountId || !d || amt <= 0) return;
+    setBusyId(d.id); const r = await addExtraPayment(accountId, d.id, amt); setBusyId(null);
     if (r.cleared) celebrateNow(d.name);
   };
-  const recalc = async () => { haptic("light"); if (coupleId) await recalcDebtPlan(coupleId); };
+  const recalc = async () => { haptic("light"); if (accountId) await recalcDebtPlan(accountId); };
 
   const debtFree = months === 0 ? null : months != null ? formatMonthYear(addMonthsIso(months, Date.now())) : null;
 
@@ -687,7 +687,7 @@ function HistoryView({ plan, colors, S, insetsBottom }: { plan: PlanLike; colors
         <Text style={[S.sub, { color: colors.mutedForeground }]}>No payments logged yet. When you add an extra payment or mark a debt paid, it'll show up here as your timeline of wins.</Text>
       ) : (
         <>
-          <Text style={[S.sub, { color: colors.mutedForeground }]}>Every extra payment and payoff you've logged together.</Text>
+          <Text style={[S.sub, { color: colors.mutedForeground }]}>Every extra payment and payoff you've logged.</Text>
           {payments.map(p => (
             <View key={p.id} style={[S.timelineRow, { borderLeftColor: colors.primary + "40" }]}>
               <View style={[S.timelineDot, { backgroundColor: p.kind === "paid_off" ? "#34C759" : colors.primary }]} />

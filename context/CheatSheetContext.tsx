@@ -19,9 +19,9 @@ import { CheatCategory, CheatItem, CheatSuggestion, NewCheatSuggestion } from ".
 // A user never sees their OWN answers in the partner-facing view — the two
 // datasets come from two different Firestore documents, keyed by invite code:
 //
-//     couples/{coupleId}/cheatSheets/{userCode}   →  { userCode, items[], updatedAt }
+//     couples/{accountId}/cheatSheets/{userCode}   →  { userCode, items[], updatedAt }
 //
-// Both docs live under the couple, so the existing couples/{coupleId}/{**}
+// Both docs live under the couple, so the existing couples/{accountId}/{**}
 // security rule (isCoupleMember) already scopes reads/writes to the two paired
 // members and nobody else — no new rules are required. Real-time sync is via two
 // onSnapshot listeners (my doc + partner's doc): when one person edits, the other
@@ -31,8 +31,8 @@ import { CheatCategory, CheatItem, CheatSuggestion, NewCheatSuggestion } from ".
 const SUGG_PREFIX = "usplus_cheatsheet_suggestions_v1_";
 const suggKey    = (code?: string | null) => `${SUGG_PREFIX}${code ?? "local"}`;
 
-const cheatDocRef = (coupleId: string, code: string) =>
-  doc(db, "couples", coupleId, "cheatSheets", code);
+const cheatDocRef = (accountId: string, code: string) =>
+  doc(db, "users", accountId, "cheatSheets", code);
 
 function newId(): string {
   return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -77,9 +77,9 @@ const Ctx = createContext<CheatSheetContextType>({
 });
 
 export function CheatSheetProvider({ children }: { children: React.ReactNode }) {
-  const { user, partner, coupleId } = useUser();
-  const myCode      = user?.inviteCode ?? null;
-  const partnerCode = partner?.inviteCode ?? null;
+  const { user, partner, accountId } = useUser();
+  const myCode      = user?.accountId ?? null;
+  const partnerCode = partner?.accountId ?? null;
 
   const [myItems,      setMyItems]      = useState<CheatItem[]>([]);
   const [partnerItems, setPartnerItems] = useState<CheatItem[]>([]);
@@ -97,9 +97,10 @@ export function CheatSheetProvider({ children }: { children: React.ReactNode }) 
     setPartnerItems([]);
     myItemsRef.current = [];
 
-    // Not paired yet → nothing to sync. Editing becomes available once a couple
-    // (and therefore a coupleId) exists; the feature is couple-scoped by design.
-    if (!coupleId || !myCode) { setLoaded(true); return; }
+    // In Us+ this required a couple to exist before anything could be edited.
+    // Before+ roots the sheet at the user's own account, which always exists once
+    // onboarded — so a solo user can read and write their own answers freely.
+    if (!accountId || !myCode) { setLoaded(true); return; }
 
     const unsubs: Array<() => void> = [];
     let myDone = false;
@@ -107,7 +108,7 @@ export function CheatSheetProvider({ children }: { children: React.ReactNode }) 
     const markLoaded = () => { if (myDone && partnerDone) setLoaded(true); };
 
     unsubs.push(onSnapshot(
-      cheatDocRef(coupleId, myCode),
+      cheatDocRef(accountId, myCode),
       snap => {
         const items = snap.data()?.items;
         setMyItems(Array.isArray(items) ? items : []);
@@ -118,7 +119,7 @@ export function CheatSheetProvider({ children }: { children: React.ReactNode }) 
 
     if (partnerCode) {
       unsubs.push(onSnapshot(
-        cheatDocRef(coupleId, partnerCode),
+        cheatDocRef(accountId, partnerCode),
         snap => {
           const items = snap.data()?.items;
           setPartnerItems(Array.isArray(items) ? items : []);
@@ -129,7 +130,7 @@ export function CheatSheetProvider({ children }: { children: React.ReactNode }) 
     }
 
     return () => unsubs.forEach(u => u());
-  }, [coupleId, myCode, partnerCode]);
+  }, [accountId, myCode, partnerCode]);
 
   // Persist the next version of MY items — optimistic local update first (instant
   // UI), then the couple-scoped Firestore write; the snapshot listener echoes it
@@ -137,9 +138,9 @@ export function CheatSheetProvider({ children }: { children: React.ReactNode }) 
   const persistMine = async (next: CheatItem[]) => {
     setMyItems(next);
     myItemsRef.current = next;
-    if (!coupleId || !myCode) return;
+    if (!accountId || !myCode) return;
     await setDoc(
-      cheatDocRef(coupleId, myCode),
+      cheatDocRef(accountId, myCode),
       { userCode: myCode, items: next, updatedAt: serverTimestamp() },
       { merge: true },
     ).catch(() => {});

@@ -61,7 +61,7 @@ const InspirationCtx = createContext<Ctx>(defaultCtx);
 export const useInspiration = () => useContext(InspirationCtx);
 
 export function InspirationProvider({ children }: { children: React.ReactNode }) {
-  const { user, partner, coupleId, mode } = useUser();
+  const { user, partner, accountId, mode } = useUser();
   const { addNotification }               = useNotifications();
 
   const faithCouple =
@@ -89,7 +89,7 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
 
   // ── Paired mode: Firestore-backed shared document ──────────────────────────
   useEffect(() => {
-    if (mode !== "paired" || !coupleId) return;
+    if (mode !== "paired" || !accountId) return;
     readMarked.current = false;
     setLoading(true);
 
@@ -123,7 +123,7 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
       // than leaving `loading` stuck true forever waiting for a document
       // that will never arrive.
       try {
-        await ensureTodayInspiration(coupleId, faithCouple, user?.priorities ?? []);
+        await ensureTodayInspiration(accountId, faithCouple, user?.priorities ?? []);
       } catch (err) {
         console.warn("[Inspiration] ensureTodayInspiration failed, showing local fallback:", err);
         setItem(getSoloInspiration(faithCouple, user?.priorities ?? []));
@@ -136,7 +136,7 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
       // not attach a listener that outlives the (already-run) cleanup or setState
       // after unmount.
       if (cancelled) return;
-      const unsub = listenToTodayInspiration(coupleId, rec => {
+      const unsub = listenToTodayInspiration(accountId, rec => {
         if (!rec) return; // keep whatever fallback/cache is already showing
         setRecord(rec);
         setItem({
@@ -156,7 +156,7 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
     })();
 
     return () => { cancelled = true; unsubRef.current?.(); };
-  }, [coupleId, mode, faithCouple, dateKey]);
+  }, [accountId, mode, faithCouple, dateKey]);
 
   // ── Solo mode: deterministic local selection, unless today's manual
   // refresh override is cached (no Firestore doc to track it in solo mode) ──
@@ -193,8 +193,8 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
     })();
   }, [mode, faithCouple, dateKey]);
 
-  const userId    = user?.inviteCode ?? null;
-  const partnerId = partner?.inviteCode ?? null;
+  const userId    = user?.accountId ?? null;
+  const partnerId = partner?.accountId ?? null;
 
   const myRead      = !!userId && !!record?.readBy?.includes(userId);
   const partnerRead = !!partnerId && !!record?.readBy?.includes(partnerId);
@@ -204,25 +204,25 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
   const isSaved     = !!userId && !!record?.savedBy?.includes(userId);
 
   const markAsRead = async () => {
-    if (!userId || !coupleId || readMarked.current) return;
+    if (!userId || !accountId || readMarked.current) return;
     readMarked.current = true;
-    await markRead(coupleId, userId);
+    await markRead(accountId, userId);
   };
 
   const react = async (r: InspirationReaction) => {
-    if (!userId || !coupleId) return;
-    await saveReaction(coupleId, userId, r);
+    if (!userId || !accountId) return;
+    await saveReaction(accountId, userId, r);
   };
 
   const save = async () => {
-    if (!userId || !coupleId) return;
-    await saveInspiration(coupleId, userId);
+    if (!userId || !accountId) return;
+    await saveInspiration(accountId, userId);
   };
 
   const shareWithPartner = async () => {
-    if (!userId || !coupleId || !record) return;
+    if (!userId || !accountId || !record) return;
 
-    await markShared(coupleId, userId);
+    await markShared(accountId, userId);
 
     // In-app notification for the partner
     const partnerName = partner?.name ?? "your partner";
@@ -248,8 +248,8 @@ export function InspirationProvider({ children }: { children: React.ReactNode })
     if (!item) return false;
 
     if (mode === "paired") {
-      if (!coupleId) return false;
-      return refreshTodayInspiration(coupleId, faithCouple, user?.priorities ?? [], item.type);
+      if (!accountId) return false;
+      return refreshTodayInspiration(accountId, faithCouple, user?.priorities ?? [], item.type);
     }
 
     if (soloRefreshUsed) return false;

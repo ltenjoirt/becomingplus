@@ -59,11 +59,11 @@ export function OnboardingPageFour({ insets, onNext }: Props) {
           <Text style={{ color: colors.primary }}>Big difference.</Text>
         </Text>
         <Text style={s.body}>
-          Connection isn't built{"\n"}
-          through grand gestures.{"\n\n"}
+          Readiness isn't built{"\n"}
+          the month you get engaged.{"\n\n"}
           It's built through{"\n"}
-          small intentional moments{"\n"}
-          every single day.
+          small honest moments{"\n"}
+          long before then.
         </Text>
       </Animated.View>
 

@@ -477,8 +477,8 @@ type StoredFitness = {
 
 export function FitnessProvider({ children }: { children: React.ReactNode }) {
   const { user, partner, mode } = useUser();
-  const userId    = user?.inviteCode ?? "";
-  const partnerId = partner?.inviteCode ?? "";
+  const userId    = user?.accountId ?? "";
+  const partnerId = partner?.accountId ?? "";
 
   const [profile,        setProfile]        = useState<FitnessProfile | null>(null);
   const [plan,           setPlan]           = useState<WorkoutDay[]>([]);

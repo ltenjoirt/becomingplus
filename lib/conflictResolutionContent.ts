@@ -45,7 +45,7 @@ export const CONFLICT_RESOLUTION_STEPS: ConflictStep[] = [
     durationSec: 20,
   },
   {
-    id: "prayer", title: "Prayer Together",
+    id: "prayer", title: "Prayer",
     instruction: "If it's meaningful to you, take a moment to pray together — for your relationship, or for each other.",
     optional: true,
   },

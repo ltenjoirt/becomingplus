@@ -36,7 +36,7 @@ export type SemanticTokens = {
   cardGradient:    readonly [string, string]; // light: [primary+"18", accent+"18"], dark: [card, card]
   // Fully-opaque brand gradient (e.g. Compete wizard card background)
   filledGradient:  readonly [string, string]; // light: [primary, accent], dark: [card, card]
-  // Fully-opaque purple gradient (e.g. Grow Together wizard card background)
+  // Fully-opaque purple gradient (e.g. Grow wizard card background)
   purpleGradient:  readonly [string, string]; // light: [purple, secondary], dark: [card, card]
 
   // ── Elevated Home "hero" cards (Daily Check-In, Today's Inspiration) ──────

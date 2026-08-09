@@ -12,10 +12,10 @@ export type SavedInspirationDoc = {
   content:      string;
   reference:    string;
   question:     string;
-  savedBy:      string[];   // inviteCode of each user who saved
+  savedBy:      string[];   // accountId of each user who saved
   savedAt:      number;     // first save (ms)
   lastSavedAt:  number;     // most recent save (ms)
-  favoritedBy:  string[];   // inviteCode of each user who favorited
+  favoritedBy:  string[];   // accountId of each user who favorited
 };
 
 export type SaveResult = "saved" | "already_saved";
@@ -30,21 +30,21 @@ export function makeInspirationId(content: string): string {
   return "insp_" + Math.abs(h).toString(36);
 }
 
-function colRef(coupleId: string) {
-  return collection(db, "couples", coupleId, "savedInspirations");
+function colRef(accountId: string) {
+  return collection(db, "users", accountId, "savedInspirations");
 }
 
-function docRef(coupleId: string, id: string) {
-  return doc(db, "couples", coupleId, "savedInspirations", id);
+function docRef(accountId: string, id: string) {
+  return doc(db, "users", accountId, "savedInspirations", id);
 }
 
 export async function saveToLibrary(
-  coupleId: string,
+  accountId: string,
   userId:   string,
   item:     InspirationItem,
 ): Promise<SaveResult> {
   const id  = makeInspirationId(item.content);
-  const ref = docRef(coupleId, id);
+  const ref = docRef(accountId, id);
   const snap = await getDoc(ref);
   const now = Date.now();
 
@@ -70,11 +70,11 @@ export async function saveToLibrary(
 }
 
 export async function removeFromLibrary(
-  coupleId: string,
+  accountId: string,
   docId:    string,
   userId:   string,
 ): Promise<void> {
-  const ref  = docRef(coupleId, docId);
+  const ref  = docRef(accountId, docId);
   const snap = await getDoc(ref);
   if (!snap.exists()) return;
 
@@ -87,11 +87,11 @@ export async function removeFromLibrary(
 }
 
 export async function toggleFavoriteInLibrary(
-  coupleId: string,
+  accountId: string,
   docId:    string,
   userId:   string,
 ): Promise<void> {
-  const ref  = docRef(coupleId, docId);
+  const ref  = docRef(accountId, docId);
   const snap = await getDoc(ref);
   if (!snap.exists()) return;
 
@@ -103,10 +103,10 @@ export async function toggleFavoriteInLibrary(
 }
 
 export function listenToSavedInspirations(
-  coupleId: string,
+  accountId: string,
   onUpdate: (items: SavedInspirationDoc[]) => void,
 ): Unsubscribe {
-  return onSnapshot(colRef(coupleId), snap => {
+  return onSnapshot(colRef(accountId), snap => {
     onUpdate(snap.docs.map(d => d.data() as SavedInspirationDoc));
   });
 }

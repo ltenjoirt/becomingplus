@@ -34,9 +34,9 @@ export default function ChallengeSettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { user, coupleId } = useUser();
+  const { user, accountId } = useUser();
   // Shared couple key (falls back to the user's own code when solo).
-  const coupleKey = coupleId ?? user?.inviteCode ?? null;
+  const coupleKey = accountId ?? user?.accountId ?? null;
   const S = makeStyles(colors);
 
   const [tab, setTab] = useState<SettingsTab>("rewards");

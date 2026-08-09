@@ -13,7 +13,7 @@ import { useStreak } from "../context/StreakContext";
 import { useTheme, FullThemeColors } from "../context/ThemeContext";
 import { useDevotional, BibleTranslation } from "../context/DevotionalContext";
 import { scheduleGoalSpecificReminder } from "../lib/notificationService";
-import { sendConnectionPush } from "../lib/pairingService";
+import { sendConnectionPush } from "../lib/accountService";
 import {
   LifeCategory, CATEGORY_ORDER, CREATION_OPTIONS, COMING_SOON_ITEMS, CreationOption, getCategoryColor,
   GROW_ACTIVITY_META,
@@ -25,21 +25,7 @@ import { DailyDevotionalSetup } from "../components/DailyDevotionalSetup";
 import { EveningWalkSetup, WalkFrequency, WalkLength } from "../components/EveningWalkSetup";
 import { HomeProjectPlanner } from "../components/HomeProjectPlanner";
 import { HomeProjectPlan } from "../lib/claudeService";
-import { MarriageJourneySetup } from "../components/MarriageJourneySetup";
-import { MarriageTopic, MARRIAGE_TOPICS, MARRIAGE_JOURNEY_TOTAL_DAYS } from "../lib/marriageJourneyService";
-import { useGameSessionActions, usePendingGameSessions, GameSession, PlayGameType } from "../context/GameSessionContext";
-import { PLAY_GAME_META, PLAY_GAME_ORDER } from "../lib/playTogetherGames";
-
-// Small status badge for a game already in progress somewhere — "Waiting on
-// {partner}" (I've finished, they haven't), "Your Turn" (still in progress
-// and I'm not done), "Results Ready" (both finished, comparison unlocked).
-// Tapping the row always resumes straight into the game via
-// play-game-session.tsx — never back into a waiting-room screen.
-function pendingBadgeFor(s: GameSession, myCode: string, partnerName: string): { label: string; color: string } | null {
-  if (s.status === "ready_to_compare") return { label: "Results Ready", color: "#22C55E" };
-  if (s.completedBy.includes(myCode)) return { label: `Waiting on ${partnerName}`, color: "#F59E0B" };
-  return { label: "Your Turn", color: "#6366F1" };
-}
+import { MarriageTopic, MARRIAGE_TOPICS, MARRIAGE_JOURNEY_TOTAL_DAYS } from "../constants/marriagePrepTopics";
 
 // Marriage-only real features that don't fit the Challenge/journey system —
 // each is its own standalone route, tapped directly from this category screen.
@@ -54,7 +40,7 @@ const MARRIAGE_FEATURE_ROWS: { route: string; icon: string; label: string; sub: 
 // Journey creation — Step 2 (choose journey), Step 3 (customize, via each
 // journey's own bespoke setup component). Full screen throughout; no bottom
 // sheet anywhere in this flow. Step 1 (choose category) is Quick Browse /
-// the content sections on the Grow Together tab — this page is what a
+// the content sections on the Grow tab — this page is what a
 // category card or "See All" leads to.
 //
 // This page is dual-purpose: a real option that's NOT yet active opens its
@@ -101,13 +87,11 @@ export default function GrowTogetherCategoryScreen() {
   const { goals } = useGoals();
   const { recordActivity } = useStreak();
   const { setTranslation: setDevotionalTranslation } = useDevotional();
-  const { startSession: startGameSession } = useGameSessionActions();
   const S = makeStyles(colors);
 
   const isPaired = mode === "paired";
   const myName   = user?.name ?? "You";
-  const myCode   = user?.inviteCode ?? "";
-  const pendingGames = usePendingGameSessions(myCode);
+  const myCode   = user?.accountId ?? "";
 
   const realOptions   = CREATION_OPTIONS.filter(o => o.category === cat);
   const comingSoon    = COMING_SOON_ITEMS.filter(o => o.category === cat);
@@ -138,7 +122,6 @@ export default function GrowTogetherCategoryScreen() {
   // Open an already-active grow_together journey (mirrors the active-branch
   // routing below) — used by "Continue Current Journey" in the one-journey gate.
   const openActiveChallenge = (c: Challenge) => {
-    if (c.growActivity === "home") { router.push({ pathname: "/home-project", params: { challengeId: c.id } } as any); return; }
     if (c.growActivity === "gratitude") { router.push({ pathname: "/gratitude-journey", params: { challengeId: c.id } } as any); return; }
     setViewChallenge(c); setShowViewDash(true);
   };
@@ -162,12 +145,10 @@ export default function GrowTogetherCategoryScreen() {
   const openOption = (opt: CreationOption) => {
     // Family Night is its own dedicated swipe-deck screen, not a
     // Challenge-backed journey — always navigate straight there.
-    if (opt.id === "family_night") { router.push("/family-night" as any); return; }
     // Debt Payoff is a standalone tool (its own shared plan doc), not a Challenge.
     if (opt.id === "debt") { router.push("/debt-payoff" as any); return; }
     const active = findActiveFor(opt, activeChallenges, goals);
     if (active?.kind === "challenge" && active.challenge.growActivity === "home") {
-      router.push({ pathname: "/home-project", params: { challengeId: active.challenge.id } } as any);
       return;
     }
     if (active?.kind === "challenge" && active.challenge.growActivity === "gratitude") {
@@ -202,7 +183,7 @@ export default function GrowTogetherCategoryScreen() {
     router.back();
   };
 
-  // A content-section card tapped on the main Grow Together tab pushes here
+  // A content-section card tapped on the main Grow tab pushes here
   // with `?focus=<optionId>` so the tap feels closer to one step — auto-open
   // that option's flow (creation or, if already active, its dashboard) once.
   const focusHandledRef = React.useRef(false);
@@ -223,8 +204,8 @@ export default function GrowTogetherCategoryScreen() {
       growActivity: "datenight" as const, dateNightFrequency: frequency, dateNightBudget: budget, dateNightStyle: style,
     });
     recordActivity();
-    if (newId && isPaired && partner?.inviteCode) {
-      sendConnectionPush(partner.inviteCode, `❤️ ${myName} started a Date Night Quest!`,
+    if (newId && isPaired && partner?.accountId) {
+      sendConnectionPush(partner.accountId, `❤️ ${myName} started a Date Night Quest!`,
         `Intentional date nights, ${frequency === "weekly" ? "every week" : frequency === "biweekly" ? "every other week" : frequency === "monthly" ? "monthly" : "on your schedule"} — let's do this together 💕`,
         { type: "challenge_invite", challengeId: newId }).catch(() => {});
     }
@@ -246,8 +227,8 @@ export default function GrowTogetherCategoryScreen() {
     if (newId) {
       scheduleGoalSpecificReminder({ id: newId, type: "devotional", title, emoji: "📖", progress: 0, reminder: { frequency: "daily", hour: 9 } }, myName).catch(() => {});
     }
-    if (newId && isPaired && partner?.inviteCode) {
-      sendConnectionPush(partner.inviteCode, `📖 ${myName} started a Daily Devotional journey!`,
+    if (newId && isPaired && partner?.accountId) {
+      sendConnectionPush(partner.accountId, `📖 ${myName} started a Daily Devotional journey!`,
         `A few minutes together in scripture every day — let's grow together 🙏`,
         { type: "challenge_invite", challengeId: newId }).catch(() => {});
     }
@@ -262,8 +243,8 @@ export default function GrowTogetherCategoryScreen() {
       growActivity: "walk" as const, walkFrequency: frequency, walkLength: length, walkConversationPrompts: conversationPrompts,
     });
     recordActivity();
-    if (newId && isPaired && partner?.inviteCode) {
-      sendConnectionPush(partner.inviteCode, `🚶 ${myName} started a Walking Challenge!`,
+    if (newId && isPaired && partner?.accountId) {
+      sendConnectionPush(partner.accountId, `🚶 ${myName} started a Walking Challenge!`,
         `${length} min walks together — it's already begun 🚶`,
         { type: "challenge_invite", challengeId: newId }).catch(() => {});
     }
@@ -279,8 +260,8 @@ export default function GrowTogetherCategoryScreen() {
       growActivity: "book" as const, marriageTopic: topic,
     });
     recordActivity();
-    if (newId && isPaired && partner?.inviteCode) {
-      sendConnectionPush(partner.inviteCode, `❤️ ${myName} started a Marriage Journey: ${topicMeta.label}!`,
+    if (newId && isPaired && partner?.accountId) {
+      sendConnectionPush(partner.accountId, `❤️ ${myName} started a Marriage Journey: ${topicMeta.label}!`,
         `Guided lessons on ${topicMeta.label.toLowerCase()} — it's already begun ❤️`,
         { type: "challenge_invite", challengeId: newId }).catch(() => {});
     }
@@ -298,7 +279,6 @@ export default function GrowTogetherCategoryScreen() {
     startTopicHandledRef.current = true;
     startJourney("book", async () => {
       await startMarriageJourney(topic);
-      router.push("/marriage-journey" as any);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startTopic, activeChallenges]);
@@ -313,22 +293,6 @@ export default function GrowTogetherCategoryScreen() {
   //    (Answer Separately / Play Together on This Phone);
   //  - Truth or Dare has no structured answers to compare, so it skips
   //    setup and launches directly, same as before.
-  const startPlayTogetherGame = async (gameType: PlayGameType) => {
-    const meta = PLAY_GAME_META[gameType];
-    const pending = pendingGames.find(s => s.gameType === gameType);
-    if (pending) {
-      router.push({ pathname: "/play-game-session", params: { sessionId: pending.id } } as any);
-      return;
-    }
-    if (!meta.hasComparison) {
-      const newId = await startGameSession(gameType, meta.label, "local", []);
-      recordActivity();
-      if (newId) router.push({ pathname: "/play-game-session", params: { sessionId: newId } } as any);
-      return;
-    }
-    router.push({ pathname: "/play-game-setup", params: { gameType } } as any);
-  };
-
   // Home Project — AI generates the full phased roadmap up front (see
   // HomeProjectPlanner + lib/claudeService.generateHomeProjectPlan); the
   // checklist here is just the flattened, phase-tagged result of that plan.
@@ -343,8 +307,8 @@ export default function GrowTogetherCategoryScreen() {
       estimatedTimeframe: plan.estimatedTimeframe, estimatedBudget: plan.estimatedBudget,
     });
     recordActivity();
-    if (newId && isPaired && partner?.inviteCode) {
-      sendConnectionPush(partner.inviteCode, `🔨 ${myName} started a Home Project!`,
+    if (newId && isPaired && partner?.accountId) {
+      sendConnectionPush(partner.accountId, `🔨 ${myName} started a Home Project!`,
         `"${projectName}" — ${checklist.length} task${checklist.length !== 1 ? "s" : ""} to tackle together`,
         { type: "challenge_invite", challengeId: newId }).catch(() => {});
     }
@@ -366,8 +330,8 @@ export default function GrowTogetherCategoryScreen() {
     if (newId) {
       scheduleGoalSpecificReminder({ id: newId, type: "gratitude", title, emoji: "🌻", progress: 0, reminder: { frequency: "daily", hour: 20 } }, myName).catch(() => {});
     }
-    if (newId && isPaired && partner?.inviteCode) {
-      sendConnectionPush(partner.inviteCode, `🌻 ${myName} started a Gratitude Journey!`,
+    if (newId && isPaired && partner?.accountId) {
+      sendConnectionPush(partner.accountId, `🌻 ${myName} started a Gratitude Journey!`,
         `Share what you're thankful for, every day — it's already begun 🌻`,
         { type: "challenge_invite", challengeId: newId }).catch(() => {});
     }
@@ -381,8 +345,8 @@ export default function GrowTogetherCategoryScreen() {
       total: target, verification: "self_confirmed" as const, dueDate: null, growActivity: option.id as any,
     });
     recordActivity();
-    if (newId && isPaired && partner?.inviteCode) {
-      sendConnectionPush(partner.inviteCode, `❤️ ${myName} started "${title}"!`,
+    if (newId && isPaired && partner?.accountId) {
+      sendConnectionPush(partner.accountId, `❤️ ${myName} started "${title}"!`,
         `Let's grow together — it's already begun ❤️`,
         { type: "challenge_invite", challengeId: newId }).catch(() => {});
     }
@@ -445,94 +409,21 @@ export default function GrowTogetherCategoryScreen() {
           </Pressable>
         ))}
 
-        {cat === "Play Together" && PLAY_GAME_ORDER.map(gameType => {
-          const meta = PLAY_GAME_META[gameType];
-          const pending = pendingGames.find(s => s.gameType === gameType);
-          const badge = pending ? pendingBadgeFor(pending, myCode, partner?.name ?? "your partner") : null;
-          return (
-            <Pressable
-              key={gameType}
-              onPress={() => startPlayTogetherGame(gameType)}
-              style={[S.row, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}
-            >
-              <View style={[S.iconTile, { backgroundColor: meta.color + "16" }]}>
-                <Ionicons name={meta.icon as any} size={22} color={meta.color} />
-              </View>
-              <Text style={[S.rowLabel, { flex: 1, color: colors.foreground }]}>{meta.label}</Text>
-              {badge ? (
-                <View style={[S.activeBadge, { backgroundColor: badge.color + "18", borderColor: badge.color + "40" }]}>
-                  <Text style={[S.activeBadgeText, { color: badge.color }]}>{badge.label}</Text>
-                </View>
-              ) : (
-                <Ionicons name="chevron-forward" size={18} color={colors.mutedForeground} />
-              )}
-            </Pressable>
-          );
-        })}
+        {/* The Play Together game list was removed in Phase 2 — every game
+            required a second player. */}
 
-        {comingSoon.length > 0 && (
-          cat === "Marriage" || cat === "Play Together" ? (
-            // Marriage keeps beta focused on one real feature (Marriage
-            // Journey); Play Together now has five real games above. Both
-            // fold everything else into a single roadmap card instead of a
-            // wall of disabled rows, so the screen reads as intentional
-            // rather than unfinished.
-            <View style={{ marginTop: 12 }}>
-              <Text style={[S.sectionLabel, { color: colors.mutedForeground }]}>COMING SOON</Text>
-              <View style={[S.row, { flexDirection: "column", alignItems: "stretch", gap: 10, backgroundColor: colors.card, borderColor: colors.border + "30" }]}>
-                <Text style={{ fontSize: 13, fontWeight: "600", color: colors.mutedForeground, lineHeight: 18 }}>
-                  {cat === "Play Together" ? "More games are on the way." : "More relationship tools are on the way."}
-                </Text>
-                <View style={{ gap: 6 }}>
-                  {comingSoon.map(item => (
-                    <Text key={item.label} style={{ fontSize: 13, color: colors.foreground }}>{`•  ${item.label}`}</Text>
-                  ))}
-                  <Text style={{ fontSize: 13, color: colors.mutedForeground, fontStyle: "italic" }}>•  And more…</Text>
-                </View>
-              </View>
-            </View>
-          ) : (
-            <>
-              <Text style={[S.sectionLabel, { color: colors.mutedForeground, marginTop: 12 }]}>COMING SOON</Text>
-              {comingSoon.map(item => (
-                <View key={item.label} style={[S.row, { backgroundColor: colors.card, borderColor: colors.border + "30", opacity: 0.55 }]}>
-                  <View style={[S.iconTile, { backgroundColor: colors.mutedForeground + "12" }]}>
-                    <Ionicons name={item.icon as any} size={22} color={colors.mutedForeground} />
-                  </View>
-                  <Text style={[S.rowLabel, { flex: 1, color: colors.foreground }]}>{item.label}</Text>
-                  <View style={[S.comingSoonPill, { backgroundColor: colors.mutedForeground + "18" }]}>
-                    <Text style={[S.comingSoonText, { color: colors.mutedForeground }]}>Coming Soon</Text>
-                  </View>
-                </View>
-              ))}
-            </>
-          )
-        )}
-
-        {cat === "Play Together" && (
-          <Pressable onPress={() => router.push("/play-together-history" as any)} style={S.historyLink}>
-            <Ionicons name="time-outline" size={15} color={tint} />
-            <Text style={[S.historyLinkText, { color: tint }]}>View Past Games</Text>
-          </Pressable>
-        )}
       </ScrollView>
 
       {/* ── Step 3: Customize (each journey's own bespoke setup, full screen) ── */}
-      <DateNightQuestSetup visible={activeSetup === "datenight"} colors={colors} onClose={closeSetup}
-        onComplete={async (frequency, budget, style) => { await startDateNightQuest(frequency, budget, style); }} />
       <DailyDevotionalSetup visible={activeSetup === "devotional"} colors={colors} onClose={closeSetup}
         onComplete={async (translation) => { await startDailyDevotional(translation); }}
         onFinished={() => { closeSetup(); router.push("/devotional" as any); }} />
-      <MarriageJourneySetup visible={activeSetup === "book"} colors={colors} onClose={closeSetup}
-        onComplete={async (topic) => { await startMarriageJourney(topic); }}
-        onFinished={() => { closeSetup(); router.push("/marriage-journey" as any); }} />
       <EveningWalkSetup visible={activeSetup === "walk"} colors={colors} onClose={closeSetup}
         onComplete={async (frequency, length, conversationPrompts) => { await startEveningWalk(frequency, length, conversationPrompts); }} />
       <HomeProjectPlanner visible={activeSetup === "home"} colors={colors} onClose={closeSetup}
         onComplete={async (projectName, plan) => {
           const newId = await startHomeProject(projectName, plan);
           closeSetup();
-          if (newId) router.push({ pathname: "/home-project", params: { challengeId: newId } } as any);
         }} />
       <GenericGrowJourneySetup
         visible={!!genericOption && activeSetup === genericOption?.id}
@@ -564,7 +455,7 @@ export default function GrowTogetherCategoryScreen() {
             </View>
             <Text style={[gateStyles.title, { color: colors.foreground }]}>You already have an active journey</Text>
             <Text style={[gateStyles.body, { color: colors.mutedForeground }]}>
-              Us+ keeps you focused on one journey at a time. Finish this one, or replace it to begin the new one.
+              Before+ keeps you focused on one journey at a time. Finish this one, or replace it to begin the new one.
             </Text>
 
             {journeyGate && (
@@ -735,7 +626,7 @@ function GenericGrowJourneySetup({ visible, option, colors, onClose, onComplete 
               <Ionicons name="sparkles" size={48} color={colors.primary} />
             </Animated.View>
             <Text style={[S.title, { color: colors.foreground, textAlign: "center" }]}>Your journey{"\n"}begins now!</Text>
-            <Text style={[S.label, { color: colors.mutedForeground, textAlign: "center" }]}>Every step counts, together</Text>
+            <Text style={[S.label, { color: colors.mutedForeground, textAlign: "center" }]}>Every step counts</Text>
           </View>
         )}
       </View>

@@ -13,7 +13,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import DateTimePicker, { DateTimePickerAndroid, DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { useUser, RelationshipType, OnboardingProgress } from "../context/UserContext";
-import { generateUniqueInviteCode } from "../lib/pairingService";
+import { generateUniqueAccountId } from "../lib/accountService";
 import { auth, ensureAnonymousAuth } from "../lib/firebase";
 import { ONBOARDING_BRAND } from "../components/onboarding/onboardingTheme";
 import { OnboardingPageOne } from "../components/onboarding/OnboardingPageOne";
@@ -51,7 +51,7 @@ const FOCUS_MAX = 3;
 // should read "Shared Workload" per the new copy.
 const FOCUS_AREA_OPTIONS: { label: string; value?: string }[] = [
   { label: "Communication" },
-  { label: "Date Nights" },
+  { label: "Dates" },
   { label: "Fitness" },
   { label: "Faith" },
   { label: "Finances" },
@@ -64,18 +64,21 @@ const FOCUS_AREA_OPTIONS: { label: string; value?: string }[] = [
   { label: "Intimacy" },
 ];
 
+// Where the user is TODAY — this shapes their own preparation, and never
+// implies a second account. "Married" is deliberately absent: Before+ is for
+// people preparing for a future marriage, not for people already in one.
 const REL_OPTIONS: { key: RelationshipType; label: string; desc: string }[] = [
-  { key: "dating",  label: "Dating",  desc: "Building something beautiful together." },
-  { key: "engaged", label: "Engaged", desc: "Preparing for a lifetime together."     },
-  { key: "married", label: "Married", desc: "Strengthening your forever bond."       },
-  { key: "other",   label: "Other",   desc: "Whatever love looks like for you two."  },
+  { key: "single", label: "Single",   desc: "Preparing before the relationship begins." },
+  { key: "dating", label: "Dating",   desc: "Getting clear on what you want and who you're becoming." },
+  { key: "engaged", label: "Engaged", desc: "Getting ready for the marriage ahead." },
+  { key: "other",  label: "Other",    desc: "Somewhere in between — that counts too." },
 ];
 
 // Photo step — large rounded-square preview dimensions.
 const PHOTO_SIZE = 280;
 const PHOTO_RADIUS = 32;
 
-// Daily commitment step (9) — how many minutes a day the couple commits to.
+// Daily commitment step (9) — how many minutes a day the user commits to.
 // Full-width horizontal rows, typography-only — no icons, the minutes/label
 // pairing carries the whole card.
 const TIME_CARD_RADIUS = 20;
@@ -84,7 +87,7 @@ const TIME_CARD_PAD_V  = 20;
 const TIME_OPTIONS: { minutes: number; timeLabel: string; sub: string; recommended?: boolean }[] = [
   { minutes: 3,  timeLabel: "3 min/day",  sub: "Quick Check-In" },
   { minutes: 5,  timeLabel: "5 min/day",  sub: "Stay Connected", recommended: true },
-  { minutes: 10, timeLabel: "10 min/day", sub: "Grow Together"  },
+  { minutes: 10, timeLabel: "10 min/day", sub: "Grow"  },
   { minutes: 15, timeLabel: "15 min/day", sub: "All In"         },
 ];
 
@@ -107,8 +110,15 @@ const NAME_INPUT_RADIUS = 20;
 // old split of "dots for 1-8, a separate bar for 9+".
 const TOTAL_STEPS = 17;
 // Step order after Growth Areas (14): Favorite Activities (15) → Save your
-// progress (16) → Connect with your Partner (17 = TOTAL_STEPS).
+// progress (16) → You're all set (17 = TOTAL_STEPS).
+//
+// Before+ removed two inherited Us+ steps without renumbering the rest (a
+// renumber would touch every step === n branch for no user-visible gain):
+//   • 13 "When did your story begin?" — a couple's shared anniversary date.
+//   • 17 was "Connect with your Partner" — now a solo "You're all set" finish.
+// Step 13 is SKIPPED in both directions by goNext/goBack below.
 const SAVE_PROGRESS_STEP = 16;
+const SKIPPED_STEPS = new Set([13]);
 
 // ─── Couple illustration (SVG, transparent — replaces the phone-screenshot PNG) ──
 // ─── Continuous-line couple illustration ─────────────────────────────────────
@@ -116,11 +126,9 @@ const SAVE_PROGRESS_STEP = 16;
 // Maps each onboarding step to the progress flag it completes when the user moves forward
 const STEP_FLAGS: Record<number, keyof OnboardingProgress> = {
   1:  "hasSeenWelcome",
-  9:  "relationshipModeComplete",
   10: "nameComplete",
   11: "profilePhotoComplete",
   12: "relationshipStatusComplete",
-  13: "relationshipStartDateComplete",
   14: "growthAreasComplete",
 };
 
@@ -389,9 +397,9 @@ function PairOptionCard({
 export default function Onboarding() {
   const insets = useSafeAreaInsets();
   const {
-    user, finishOnboarding, setPairingStartChoice, updateOnboardingProgress,
-    pairingComplete, partner, replayOnboardingFromStart, setReplayOnboardingFromStart,
-    markOnboardingComplete, completePairing, hasRealAccount,
+    user, finishOnboarding, updateOnboardingProgress,
+    replayOnboardingFromStart, setReplayOnboardingFromStart,
+    markOnboardingComplete, hasRealAccount,
   } = useUser();
 
   // Page transition
@@ -488,14 +496,22 @@ export default function Onboarding() {
     });
   }, []);
 
+  // Walks past any SKIPPED_STEPS so a removed step is never rendered, in
+  // either direction. Clamped to [1, TOTAL_STEPS].
+  const nextLiveStep = (from: number, dir: 1 | -1): number => {
+    let n = from + dir;
+    while (SKIPPED_STEPS.has(n)) n += dir;
+    return Math.min(Math.max(n, 1), TOTAL_STEPS);
+  };
+
   const goNext = () => {
     const flag = STEP_FLAGS[step];
     if (flag) updateOnboardingProgress({ [flag]: true });
-    transitionStep(Math.min(step + 1, TOTAL_STEPS), "fwd");
+    transitionStep(nextLiveStep(step, 1), "fwd");
   };
   const goBack = () => {
     if (fastTrack && step === 10) { setFastTrack(false); transitionStep(1, "back"); return; }
-    transitionStep(Math.max(step - 1, 1), "back");
+    transitionStep(nextLiveStep(step, -1), "back");
   };
 
   // Skip "Save Your Progress" (step 15) automatically once a real account
@@ -528,12 +544,12 @@ export default function Onboarding() {
   // in behind the field rather than the border trying to animate through a
   // multi-stop gradient directly, which plain View borders can't do.
   const nameFocusAnim = useRef(new Animated.Value(0)).current;
-  const [inviteCode,    setInviteCode]    = useState<string | null>(() => user?.inviteCode ?? null);
+  const [accountId,    setAccountId]    = useState<string | null>(() => user?.accountId ?? null);
   const [codeGenerating, setCodeGenerating] = useState(false);
 
   // Guards against duplicate generation from re-renders and React Strict Mode's
   // mount→cleanup→mount (the ref persists across it). Reset to false on failure
-  // so a later trigger can retry, but the effect only re-runs when `inviteCode`
+  // so a later trigger can retry, but the effect only re-runs when `accountId`
   // changes — so a failure never spins Firestore in a loop.
   const codeGenStartedRef = useRef(false);
 
@@ -541,7 +557,7 @@ export default function Onboarding() {
   // starts for a brand-new profile, so it's ready well before step 16 (Create/Enter
   // Code). Skipped entirely if we already have one (returning/in-progress user).
   useEffect(() => {
-    if (inviteCode || codeGenStartedRef.current) return;
+    if (accountId || codeGenStartedRef.current) return;
     codeGenStartedRef.current = true;
     (async () => {
       setCodeGenerating(true);
@@ -553,9 +569,9 @@ export default function Onboarding() {
         await ensureAnonymousAuth();
         if (!auth.currentUser) throw new Error("auth-not-ready");
         if (__DEV__) console.log("[Onboarding] invite-code generation started");
-        const code = await generateUniqueInviteCode();
+        const code = await generateUniqueAccountId();
         if (__DEV__) console.log("[Onboarding] fresh invite code ready:", code);
-        setInviteCode(code);
+        setAccountId(code);
       } catch (err: any) {
         // Not fatal and NOT retried in a loop: the pairing screen (step 16)
         // self-heals a missing code, and finish() ignores taps until one is
@@ -566,7 +582,7 @@ export default function Onboarding() {
         setCodeGenerating(false);
       }
     })();
-  }, [inviteCode]);
+  }, [accountId]);
   const [profilePhoto,  setProfilePhoto]  = useState<string | null>(() => user?.profilePicture ?? null);
   const [photoLoading,  setPhotoLoading]  = useState(false);
 
@@ -604,14 +620,10 @@ export default function Onboarding() {
   }, [profilePhoto]);
   const [relType, setRelType] = useState<RelationshipType>(() => {
     const t = user?.relationshipType;
-    const valid: RelationshipType[] = ["dating", "engaged", "married", "other"];
-    return (t && (valid as string[]).includes(t)) ? t as RelationshipType : "dating";
+    const valid: RelationshipType[] = ["single", "dating", "engaged", "other"];
+    return (t && (valid as string[]).includes(t)) ? t as RelationshipType : "single";
   });
   const [dailyMinutes, setDailyMinutes] = useState<number | null>(() => user?.dailyTimeCommitmentMinutes ?? null);
-  const [startDate, setStartDate] = useState<Date | null>(() => {
-    const [y, m, d] = user?.relationshipStartDate?.split("-").map(Number) ?? [];
-    return y && m && d ? new Date(y, m - 1, d) : null;
-  });
   const [focusAreas, setFocusAreas] = useState<string[]>(() => user?.priorities ?? []);
   // Step 15 — favorite date activities (no minimum required; capped at
   // MAX_ACTIVITIES). Seeds the shared couple Date Preferences after onboarding.
@@ -672,60 +684,33 @@ export default function Onboarding() {
     return [...p, l];
   });
 
-  const pad2 = (n: number) => String(n).padStart(2, "0");
-  const startDateISO = startDate
-    ? `${startDate.getFullYear()}-${pad2(startDate.getMonth() + 1)}-${pad2(startDate.getDate())}`
-    : undefined;
-
-  const partnerWord = relType === "married" ? "spouse" : "partner";
-
-  const MONTH_NAMES = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-  const startDateLabel = startDate
-    ? `${MONTH_NAMES[startDate.getMonth()]} ${startDate.getDate()}, ${startDate.getFullYear()}`
-    : null;
-
-  const openAndroidDatePicker = () => {
-    DateTimePickerAndroid.open({
-      value: startDate ?? new Date(),
-      mode: "date",
-      display: "spinner",
-      maximumDate: new Date(),
-      onChange: (event: DateTimePickerEvent, date?: Date) => {
-        if (event.type === "set" && date) setStartDate(date);
-      },
-    });
-  };
 
   // Persists the finished profile. REQUIRES a real invite code — it must never
-  // save inviteCode: "" (an empty code later reads as "no account"). Returns
+  // save accountId: "" (an empty code later reads as "no account"). Returns
   // false if no code is available so the caller can surface a recoverable error.
   // Awaits finishOnboarding, which writes onboardingComplete: true to the
   // authenticated account's Firestore doc and only resolves ok once that server
   // write lands. On failure it returns false WITHOUT completing locally, and the
   // caller stays on the final onboarding screen — we never route while the
   // server value could still be false/missing.
-  const finish = async (startChoice: "create" | "enter" | undefined, code: string): Promise<boolean> => {
+  const finish = async (code: string): Promise<boolean> => {
     if (!code) {
-      if (__DEV__) console.warn("[OnboardingFinal] finish() aborted — no invite code (never persist empty)");
+      if (__DEV__) console.warn("[OnboardingFinal] finish() aborted — no account id (never persist empty)");
       return false;
     }
-    if (startChoice) setPairingStartChoice(startChoice);
     const res = await finishOnboarding({
       name:                    name.trim() || "You",
-      inviteCode:              code,
+      accountId:              code,
       focusAreas:              [],
       relationshipType:        relType,
       faithPreference,
       profilePicture:          profilePhoto ?? undefined,
-      appearanceTheme:         "usplus",
+      appearanceTheme:         "beforeplus",
       appearanceMode:          "light",
       enableDailyCheckIn:      true,
       enablePushNotifications: true,
       priorities:              focusAreas,
-      relationshipStartDate:   startDateISO,
       dailyTimeCommitmentMinutes: dailyMinutes ?? undefined,
-      // Saved to THIS user's own profile (independent of the partner's). The
-      // couple's combined interest profile is built later in DatePreferencesContext.
       interests:               favoriteActivities.length > 0 ? favoriteActivities : undefined,
       favoriteActivities:      favoriteActivities.length > 0 ? favoriteActivities : undefined,
     });
@@ -736,65 +721,44 @@ export default function Onboarding() {
     return true;
   };
 
-  // Returns a usable invite code, generating one on demand (with one retry) if
+  // Returns a usable account id, generating one on demand (with one retry) if
   // the background effect hasn't produced it yet. ensureAnonymousAuth() returns
   // the EXISTING session (Apple-authenticated or anonymous) — it never recreates
   // a new anonymous user or erases the Apple account. Returns null (never an
   // empty string) if generation genuinely fails, so the caller can retry/error.
-  const ensureInviteCode = async (): Promise<string | null> => {
-    if (inviteCode) return inviteCode;
+  const ensureAccountId = async (): Promise<string | null> => {
+    if (accountId) return accountId;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         await ensureAnonymousAuth();
         if (!auth.currentUser) continue;
-        const code = await generateUniqueInviteCode();
-        setInviteCode(code);
+        const code = await generateUniqueAccountId();
+        setAccountId(code);
         return code;
       } catch (e: any) {
-        if (__DEV__) console.log("[OnboardingFinal] invite-code attempt failed:", e?.code ?? e?.message ?? "unknown");
+        if (__DEV__) console.log("[OnboardingFinal] account-id attempt failed:", e?.code ?? e?.message ?? "unknown");
       }
     }
     return null;
   };
 
-  // Shown when the invite code can't be generated — recoverable, does NOT
+  // Shown when the account id can't be generated — recoverable, does NOT
   // complete onboarding with invalid (empty) data.
   const showCodeError = () =>
     Alert.alert("Almost there", "We couldn't finish setting up your account. Please check your connection and try again.");
 
-  // "Connect with Partner" — persist onboarding, then let AppShell mount the
-  // pairing screen (onboardingComplete=true, pairingComplete=false). Never marks
-  // pairing complete here.
-  const handleConnect = async () => {
+  // "Start" — the single, solo way out of onboarding. Persists the profile and
+  // flips onboardingComplete, which is the ONLY gate AppShell checks before
+  // mounting the tab navigator. There is deliberately no second path and no
+  // pairing step: one person completes this alone, every time.
+  const handleFinish = async () => {
     if (finishing) return;
-    if (__DEV__) console.log("[OnboardingFinal] connect pressed");
     setFinishing(true);
     try {
-      const code = await ensureInviteCode();
-      if (!code) { showCodeError(); return; }   // never finish with an empty code
-      if (!(await finish("create", code))) return;   // finish() alerts on a failed server write; stay put
-      if (__DEV__) console.log("[OnboardingFinal] opening pairing");
-    } finally {
-      setFinishing(false);
-    }
-  };
-
-  // "Go to Home" — completes onboarding solo. Reuses the app's existing solo
-  // join (completePairing(null, …, "solo")): onboardingComplete=true +
-  // pairingComplete=true, which AppShell reacts to by mounting the tab
-  // navigator. No router.back(), no anonymous recreation, no account erase.
-  const handleGoHome = async () => {
-    if (finishing) return;
-    if (__DEV__) console.log("[OnboardingFinal] go home pressed");
-    setFinishing(true);
-    try {
-      const code = await ensureInviteCode();
-      if (!code) { showCodeError(); return; }   // never finish with an empty code
-      if (__DEV__) console.log("[OnboardingFinal] marking onboarding complete");
-      if (!(await finish(undefined, code))) return;   // finish() alerts on a failed server write; stay put
-      if (__DEV__) console.log("[OnboardingFinal] onboarding state saved");
-      completePairing(null, undefined, "solo");
-      if (__DEV__) console.log("[OnboardingFinal] routing to home");
+      const code = await ensureAccountId();
+      if (!code) { showCodeError(); return; }   // never finish with an empty id
+      if (!(await finish(code))) return;        // finish() alerts on a failed server write; stay put
+      if (__DEV__) console.log("[OnboardingFinal] onboarding complete → Home");
     } finally {
       setFinishing(false);
     }
@@ -925,7 +889,7 @@ export default function Onboarding() {
                 <View style={O.stepHeader}>
                   <Text style={[O.title, { color: colors.foreground }]}>What's your first name?</Text>
                   <Text style={[O.subtitle, { color: colors.mutedForeground }]}>
-                    This is how your {partnerWord} will see you.
+                    We'll use it to make Before+ feel like yours.
                   </Text>
                   <Text style={{ fontSize: 12.5, color: colors.mutedForeground + "99", marginTop: 4 }}>
                     Nicknames are welcome.
@@ -1079,60 +1043,12 @@ export default function Onboarding() {
             {/* ══════════════════════════════════════════════════════════════
                 STEP 13 — Start Date
             ══════════════════════════════════════════════════════════════ */}
-            {step === 13 && (
-              <View style={[O.stepWrap, { gap: 28 }]}>
-                <View style={O.stepHeader}>
-                  <Text style={[O.title, { color: colors.foreground }]}>When did your story begin?</Text>
-                  <Text style={[O.subtitle, { color: colors.mutedForeground }]}>
-                    We'll celebrate your anniversary, relationship milestones, and special memories together.
-                  </Text>
-                </View>
-
-                <View style={[O.dateCard, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
-                  {Platform.OS === "ios" ? (
-                    <DateTimePicker
-                      value={startDate ?? new Date()}
-                      mode="date"
-                      display="spinner"
-                      maximumDate={new Date()}
-                      themeVariant="light"
-                      textColor={colors.foreground}
-                      onChange={(_, date) => date && setStartDate(date)}
-                      style={{ width: "100%", height: 180 }}
-                    />
-                  ) : (
-                    <Pressable onPress={openAndroidDatePicker} style={{ width: "100%", alignItems: "center", paddingVertical: 20 }}>
-                      <View style={[O.dateIconCircle, { backgroundColor: colors.primary + "12" }]}>
-                        <Ionicons name="calendar-outline" size={26} color={colors.primary} />
-                      </View>
-                      <Text style={{ fontSize: 20, fontWeight: "800", color: colors.foreground, marginTop: 14, letterSpacing: -0.3 }}>
-                        {startDateLabel ?? "Select a date"}
-                      </Text>
-                      <Text style={{ fontSize: 13.5, fontWeight: "600", color: colors.primary, marginTop: 6 }}>
-                        {startDateLabel ? "Tap to change" : "Tap to choose"}
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-
-                <View style={[O.dateInfoCard, { backgroundColor: colors.primary + "08" }]}>
-                  <Text style={{ fontSize: 22 }}>🎉</Text>
-                  <Text style={{ fontSize: 13.5, lineHeight: 19, color: colors.mutedForeground, flex: 1 }}>
-                    We'll remind you about anniversaries, milestones, and meaningful moments throughout your relationship.
-                  </Text>
-                </View>
-              </View>
-            )}
-
-            {/* ══════════════════════════════════════════════════════════════
-                STEP 14 — Focus Areas
-            ══════════════════════════════════════════════════════════════ */}
             {step === 14 && (
               <View style={O.stepWrap}>
                 <View style={O.stepHeader}>
                   <Text style={[O.title, { color: colors.foreground }]}>What would you like to strengthen?</Text>
                   <Text style={[O.subtitle, { color: colors.mutedForeground }]}>
-                    Choose up to 3 areas you'd like Us+ to help you grow.
+                    Choose up to 3 areas you'd like Before+ to help you grow.
                   </Text>
                 </View>
 
@@ -1215,7 +1131,7 @@ export default function Onboarding() {
                 <View style={O.stepHeader}>
                   <Text style={[O.title, { color: colors.foreground }]}>Save your progress</Text>
                   <Text style={[O.subtitle, { color: colors.mutedForeground }]}>
-                    Create an account to securely save your progress and access Us+ on any device.
+                    Create an account to securely save your progress and access Before+ on any device.
                   </Text>
                 </View>
 
@@ -1304,64 +1220,25 @@ export default function Onboarding() {
             {step === TOTAL_STEPS && (
               <View style={O.stepWrap}>
                 <View style={O.stepHeader}>
-                  <Text style={[O.title, { color: colors.foreground }]}>Connect with your Partner</Text>
+                  <Text style={[O.title, { color: colors.foreground }]}>You're all set, {name.trim() || "friend"}</Text>
                   <Text style={[O.subtitle, { color: colors.mutedForeground }]}>
-                    Pairing is optional — you can always connect with your partner later.
+                    Before+ is yours alone — your reflections, your growth, your pace.
+                    Nothing here needs anyone else.
                   </Text>
                 </View>
 
-                {pairingComplete && partner ? (
-                  // Replaying onboarding on an account that's already
-                  // paired (e.g. via the dev menu's "Reset Onboarding
-                  // Only") — skip the create/enter-code flow entirely
-                  // rather than risk generating a new code or disturbing
-                  // the existing pairing, and just let them continue in.
-                  <>
-                    <View style={O.pairCardShadow}>
-                      <View style={[O.pairCard, { backgroundColor: colors.card, borderColor: colors.border + "60" }]}>
-                        <View style={[O.pairCardIconWrap, { backgroundColor: colors.primary + "12" }]}>
-                          <Ionicons name="checkmark-circle" size={19} color={colors.primary} />
-                        </View>
-                        <Text style={[O.pairCardTitle, { color: colors.foreground }]}>Already connected</Text>
-                        <Text style={[O.pairCardSub, { color: colors.mutedForeground }]}>
-                          You're paired with {partner.name}. No need to reconnect.
-                        </Text>
-                      </View>
-                    </View>
-
-                    <Pressable style={O.primaryBtn} onPress={markOnboardingComplete}>
-                      <LinearGradient colors={colors.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={O.primaryBtnGrad}>
-                        <Text style={O.primaryBtnText}>Continue</Text>
+                <Pressable style={O.primaryBtn} onPress={handleFinish} disabled={finishing}>
+                  <LinearGradient colors={colors.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={O.primaryBtnGrad}>
+                    {finishing ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <>
+                        <Text style={O.primaryBtnText}>Start</Text>
                         <Ionicons name="arrow-forward" size={16} color="#fff" />
-                      </LinearGradient>
-                    </Pressable>
-                  </>
-                ) : (
-                  <>
-                    <Pressable style={O.primaryBtn} onPress={handleConnect} disabled={finishing}>
-                      <LinearGradient colors={colors.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={O.primaryBtnGrad}>
-                        {finishing ? (
-                          <ActivityIndicator size="small" color="#fff" />
-                        ) : (
-                          <>
-                            <Text style={O.primaryBtnText}>Connect with Partner</Text>
-                            <Ionicons name="arrow-forward" size={16} color="#fff" />
-                          </>
-                        )}
-                      </LinearGradient>
-                    </Pressable>
-
-                    <Pressable
-                      style={{ alignItems: "center", paddingVertical: 10 }}
-                      onPress={handleGoHome}
-                      disabled={finishing}
-                    >
-                      <Text style={{ fontSize: 14, fontWeight: "600", color: colors.mutedForeground }}>
-                        Go to Home
-                      </Text>
-                    </Pressable>
-                  </>
-                )}
+                      </>
+                    )}
+                  </LinearGradient>
+                </Pressable>
               </View>
             )}
 
@@ -1383,18 +1260,6 @@ export default function Onboarding() {
                   </LinearGradient>
                 </Pressable>
               </Animated.View>
-            ) : step === 13 ? (
-              <View style={{ gap: 14 }}>
-                <Pressable style={O.primaryBtn} onPress={goNext}>
-                  <LinearGradient colors={colors.gradient} start={{ x:0,y:0 }} end={{ x:1,y:0 }} style={O.primaryBtnGrad}>
-                    <Text style={O.primaryBtnText}>Continue</Text>
-                    <Ionicons name="arrow-forward" size={16} color="#fff" />
-                  </LinearGradient>
-                </Pressable>
-                <Pressable onPress={goNext} style={{ alignItems: "center", paddingVertical: 2 }}>
-                  <Text style={{ fontSize: 14, fontWeight: "600", color: colors.mutedForeground }}>Skip for now</Text>
-                </Pressable>
-              </View>
             ) : (
               <Pressable
                 style={[O.primaryBtn, { opacity: bottomDisabled() ? 0.4 : 1 }]}

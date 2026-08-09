@@ -119,7 +119,7 @@ export function GrowTogetherCelebration({
 
           {/* ── Title ───────────────────────────────────────────────────────── */}
           <Animated.View style={[S.titleWrap, { transform: [{ scale: titleScale }], opacity: titleOp }]}>
-            <Text style={S.title}>You Did It Together!</Text>
+            <Text style={S.title}>You Did It!</Text>
           </Animated.View>
 
           {/* ── Details ─────────────────────────────────────────────────────── */}
@@ -135,7 +135,7 @@ export function GrowTogetherCelebration({
               <Text style={{ fontSize: 22 }}>🌟</Text>
               <View style={{ flex: 1 }}>
                 <Text style={S.xpTitle}>Relationship XP Earned</Text>
-                <Text style={S.xpSub}>You both leveled up together</Text>
+                <Text style={S.xpSub}>You leveled up</Text>
               </View>
             </View>
 

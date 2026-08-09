@@ -14,7 +14,11 @@ import { BottomTabBar } from "../../components/BottomTabBar";
 // hands rendering to BottomTabBar. Routes and navigation behavior are unchanged.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const TAB_ROUTES = ["index", "goals", "challenges", "workload", "us"] as const;
+// Phase 2: "workload" (Shared Workload) and "us" (the couple dashboard) were
+// deleted — both existed only to coordinate two people. The Before+ navigation
+// is redesigned deliberately in a later phase; nothing was invented to fill
+// the two empty slots.
+const TAB_ROUTES = ["index", "goals", "challenges"] as const;
 type TabRoute = typeof TAB_ROUTES[number];
 
 const TAB_MEMORY_KEY = "@usplus_last_tab";
@@ -73,8 +77,6 @@ export default function TabsLayout() {
           <Tabs.Screen name="index" />
           <Tabs.Screen name="goals" />
           <Tabs.Screen name="challenges" />
-          <Tabs.Screen name="workload" />
-          <Tabs.Screen name="us" />
         </Tabs>
       </Animated.View>
     </View>

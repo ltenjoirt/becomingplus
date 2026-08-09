@@ -25,18 +25,12 @@ import { FadeInView } from "../components/FadeInView";
 const JOURNEYS: { id: string; title: string; blurb: string; icon: string }[] = [
   { id: "marriage-communication",       title: "Communication",      blurb: "Speak and listen with intention.",         icon: "chatbubbles-outline" },
   { id: "marriage-conflict_resolution", title: "Conflict Resolution", blurb: "Move through disagreements as teammates.", icon: "git-compare-outline" },
-  { id: "marriage-trust",               title: "Trust",              blurb: "Build honesty and security together.",     icon: "shield-checkmark-outline" },
+  { id: "marriage-trust",               title: "Trust",              blurb: "Build honesty and security.",     icon: "shield-checkmark-outline" },
 ];
 
-// Date Night now lives inside Relationships (moved from a top-level Grow
-// category). The Wheel keeps all its modes/filters (At Home / Going Out / Budget
-// / Adventure / Surprise Me) and its Saved Dates, Itineraries, and History are
-// preserved on their own screens.
-const DATE_NIGHT: { route: string; title: string; blurb: string; icon: string }[] = [
-  { route: "/date-wheel",   title: "Date Night Wheel", blurb: "At Home · Going Out · Budget · Adventure · Surprise Me.", icon: "wine-outline" },
-  { route: "/saved-dates",  title: "Saved Dates",      blurb: "Your saved date ideas and itineraries.",                icon: "bookmark-outline" },
-  { route: "/date-history", title: "Date History",     blurb: "Look back on dates you've shared.",                     icon: "time-outline" },
-];
+// Date Night (Wheel / Saved Dates / History) was deleted in Phase 2 — every
+// part of it assumed the user already has someone to go on a date with.
+const DATE_NIGHT: { route: string; title: string; blurb: string; icon: string }[] = [];
 
 // Guided one-off tools → their own routes. The standalone conflict tool is
 // framed as an in-the-moment aid ("Resolve a Conflict") so it never reads as a

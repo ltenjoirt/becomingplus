@@ -1,6 +1,6 @@
 import { GoalType } from "../context/GoalsContext";
 
-// Shared between app/(tabs)/goals.tsx (the Grow Together tab — featured
+// Shared between app/(tabs)/goals.tsx (the Grow tab — featured
 // journey, quick browse, and per-category content sections) and
 // app/grow-together-category.tsx (the full-screen per-category page: create
 // a new journey, or open/manage one that's already active). One source of
@@ -15,9 +15,9 @@ export type LifeCategory =
 // icon set, standing in for SF Symbols on Android/cross-platform. Outline
 // variants throughout for a premium, consistent line-icon look — no emojis.
 export const CATEGORY_ORDER: { key: LifeCategory; icon: string; description: string }[] = [
-  { key: "Faith",      icon: "book-outline",            description: "Grow closer to God together." },
+  { key: "Faith",      icon: "book-outline",            description: "Grow closer to God." },
   { key: "Marriage",   icon: "heart-outline",           description: "Strengthen your relationship intentionally." },
-  { key: "Fitness",    icon: "barbell-outline",         description: "Build healthy habits together." },
+  { key: "Fitness",    icon: "barbell-outline",         description: "Build healthy habits." },
   { key: "Date Night", icon: "wine-outline",            description: "Make time for each other, on repeat." },
   { key: "Home",       icon: "home-outline",            description: "Create a home you're both proud of." },
   { key: "Money",      icon: "wallet-outline",          description: "Build financial confidence together." },
@@ -102,13 +102,12 @@ export const CREATION_OPTIONS: CreationOption[] = [
 ];
 
 // A few wishlist items map to a *different*, already-built Us+ feature
-// rather than a Grow Together journey — these link straight there instead
+// rather than a Grow journey — these link straight there instead
 // of going through the creation flow.
 export type ExternalRealItem = { id: string; label: string; icon: string; description: string; category: LifeCategory; route: string };
 
 export const EXTERNAL_REAL_ITEMS: ExternalRealItem[] = [
-  { id: "ext_workout",   label: "Workout Together",   icon: "barbell-outline", description: "Your AI-generated daily workout.",       category: "Fitness",    route: "/fitness" },
-  { id: "ext_tasks",     label: "Shared Tasks",       icon: "checkbox-outline",description: "See what needs to get done together.",    category: "Home",       route: "/workload" },
+  { id: "ext_workout",   label: "Workout",   icon: "barbell-outline", description: "Your AI-generated daily workout.",       category: "Fitness",    route: "/fitness" },
 ];
 
 // Per-growActivity display metadata for the Featured Journey card. Keyed by

@@ -31,8 +31,8 @@ export default function ReflectionSessionScreen() {
   const { user, partner, mode } = useUser();
   const S = useMemo(() => makeStyles(colors), [colors]);
 
-  const coupleId = user?.inviteCode
-    ? (partner?.inviteCode ? [user.inviteCode, partner.inviteCode].sort().join("_") : user.inviteCode)
+  const accountId = user?.accountId
+    ? (partner?.accountId ? [user.accountId, partner.accountId].sort().join("_") : user.accountId)
     : null;
 
   const [sessionKey, setSessionKey] = useState(0);
@@ -115,14 +115,14 @@ export default function ReflectionSessionScreen() {
   };
 
   const handleMarkComplete = async () => {
-    if (!user?.inviteCode || saving || !canComplete) return;
+    if (!user?.accountId || saving || !canComplete) return;
     haptic("success");
     setSaving(true);
     try {
-      const id = await saveReflectionEntry(user.inviteCode, current, notes);
+      const id = await saveReflectionEntry(user.accountId, current, notes);
       hasWrittenRef.current = true;
       setWritten(w => [...w, {
-        id, userId: user.inviteCode!, promptId: current.id, promptText: current.text,
+        id, userId: user.accountId!, promptId: current.id, promptText: current.text,
         notes: notes.trim(), createdAt: new Date().toISOString(), shared: false,
       }]);
     } catch {}
@@ -131,10 +131,10 @@ export default function ReflectionSessionScreen() {
   };
 
   const toggleShare = async (entry: ReflectionEntry) => {
-    if (!user?.inviteCode || !coupleId || mode !== "paired") return;
+    if (!user?.accountId || !accountId || mode !== "paired") return;
     haptic("light");
     setSharedIds(s => ({ ...s, [entry.id]: true }));
-    await shareReflectionEntry(user.inviteCode, coupleId, entry, user?.name ?? "Your partner").catch(() => {});
+    await shareReflectionEntry(user.accountId, accountId, entry, user?.name ?? "Your partner").catch(() => {});
   };
 
   const anotherReflection = () => {

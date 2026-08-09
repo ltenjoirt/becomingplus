@@ -37,12 +37,12 @@ function normalize(raw: any, today: string): PriorityOrder {
   return raw && raw.date === today ? { date: today, stamps: raw.stamps ?? {} } : { date: today, stamps: {} };
 }
 
-function orderRef(coupleId: string) {
-  return doc(db, "couples", coupleId, "home", "priorityOrder");
+function orderRef(accountId: string) {
+  return doc(db, "users", accountId, "home", "priorityOrder");
 }
 
 // Couple-shared (paired) completion-order log with a local fallback (solo).
-export function useSharedPriorityOrder(coupleId: string | null, completedIds: string[]): PriorityOrder {
+export function useSharedPriorityOrder(accountId: string | null, completedIds: string[]): PriorityOrder {
   const [order, setOrder] = useState<PriorityOrder>(() => ({ date: devTodayStr(), stamps: {} }));
   const [loaded, setLoaded] = useState(false);
   const orderRefLocal = useRef(order);
@@ -51,9 +51,9 @@ export function useSharedPriorityOrder(coupleId: string | null, completedIds: st
   // Subscribe (paired) / load once (solo).
   useEffect(() => {
     let cancelled = false;
-    if (coupleId) {
+    if (accountId) {
       const unsub = onSnapshot(
-        orderRef(coupleId),
+        orderRef(accountId),
         snap => { if (!cancelled) { setOrder(normalize(snap.exists() ? snap.data() : null, devTodayStr())); setLoaded(true); } },
         () => { if (!cancelled) setLoaded(true); },
       );
@@ -67,7 +67,7 @@ export function useSharedPriorityOrder(coupleId: string | null, completedIds: st
       if (!cancelled) setLoaded(true);
     })();
     return () => { cancelled = true; };
-  }, [coupleId]);
+  }, [accountId]);
 
   const completedKey = completedIds.slice().sort().join("|");
 
@@ -76,11 +76,11 @@ export function useSharedPriorityOrder(coupleId: string | null, completedIds: st
     if (!loaded) return;
     const today = devTodayStr();
     const nowIso = getAppNow().toISOString();
-    if (coupleId) {
+    if (accountId) {
       // Transaction reconciles against the SERVER doc so two partners writing at
       // once never clobber each other; the listener then syncs `order` on both.
       runTransaction(db, async tx => {
-        const ref = orderRef(coupleId);
+        const ref = orderRef(accountId);
         const snap = await tx.get(ref);
         const cur = normalize(snap.exists() ? snap.data() : null, today);
         const next = reconcileOrder(cur, completedIds, today, nowIso);
@@ -91,7 +91,7 @@ export function useSharedPriorityOrder(coupleId: string | null, completedIds: st
       if (next) { setOrder(next); AsyncStorage.setItem(LOCAL_KEY, JSON.stringify(next)).catch(() => {}); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [coupleId, completedKey, loaded]);
+  }, [accountId, completedKey, loaded]);
 
   return order;
 }

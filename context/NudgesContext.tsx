@@ -14,7 +14,7 @@ export type Nudge = {
   fromUserId:  string;
   fromName:    string;
   toUserId:    string;
-  coupleId:    string;
+  accountId:    string;
   message:     string;
   sentAt:      string;
   read:        boolean;
@@ -41,9 +41,9 @@ export function NudgesProvider({ children }: { children: React.ReactNode }) {
   const [unreadNudges, setUnreadNudges] = useState<Nudge[]>([]);
   const [sentTodayGoals, setSentTodayGoals] = useState<Set<string>>(new Set());
 
-  const userId    = user?.inviteCode    ?? "";
-  const partnerId = partner?.inviteCode ?? "";
-  const coupleId  = userId
+  const userId    = user?.accountId    ?? "";
+  const partnerId = partner?.accountId ?? "";
+  const accountId  = userId
     ? partnerId
       ? [userId, partnerId].sort().join("_")
       : userId
@@ -51,8 +51,8 @@ export function NudgesProvider({ children }: { children: React.ReactNode }) {
 
   // One subscription covers both sent and received — no compound index needed
   useEffect(() => {
-    if (!coupleId || !userId) return;
-    const q = query(collection(db, "nudges"), where("coupleId", "==", coupleId));
+    if (!accountId || !userId) return;
+    const q = query(collection(db, "nudges"), where("accountId", "==", accountId));
     const unsub = onSnapshot(q, snap => {
       const today = TODAY();
       const allNudges = snap.docs.map(d => ({ id: d.id, ...d.data() } as Nudge));
@@ -72,7 +72,7 @@ export function NudgesProvider({ children }: { children: React.ReactNode }) {
       setSentTodayGoals(sentGoalIds);
     }, () => {});
     return () => unsub();
-  }, [coupleId, userId]);
+  }, [accountId, userId]);
 
   const sendNudge = async (
     goalId: string,
@@ -80,14 +80,14 @@ export function NudgesProvider({ children }: { children: React.ReactNode }) {
     goalEmoji: string,
     message: string,
   ): Promise<void> => {
-    if (!userId || !partnerId || !coupleId) return;
+    if (!userId || !partnerId || !accountId) return;
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     await setDoc(doc(db, "nudges", id), {
       goalId, goalTitle, goalEmoji,
       fromUserId: userId,
       fromName:   user?.name ?? "Your partner",
       toUserId:   partnerId,
-      coupleId,
+      accountId,
       message,
       sentAt: new Date().toISOString(),
       read:   false,

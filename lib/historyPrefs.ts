@@ -7,19 +7,19 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 // these to shared/pinned; for now they're a lightweight local star.
 // ──────────────────────────────────────────────────────────────────────────────
 
-const favKey = (coupleId: string) => `playHistoryFavorites:${coupleId}`;
+const favKey = (accountId: string) => `playHistoryFavorites:${accountId}`;
 const FILTER_KEY = "playHistoryFilter:v1";
 
-export async function loadFavorites(coupleId: string): Promise<Set<string>> {
+export async function loadFavorites(accountId: string): Promise<Set<string>> {
   try {
-    const raw = await AsyncStorage.getItem(favKey(coupleId));
+    const raw = await AsyncStorage.getItem(favKey(accountId));
     const arr = raw ? JSON.parse(raw) : [];
     return new Set(Array.isArray(arr) ? arr : []);
   } catch { return new Set(); }
 }
 
-export async function saveFavorites(coupleId: string, favorites: Set<string>): Promise<void> {
-  try { await AsyncStorage.setItem(favKey(coupleId), JSON.stringify([...favorites])); } catch {}
+export async function saveFavorites(accountId: string, favorites: Set<string>): Promise<void> {
+  try { await AsyncStorage.setItem(favKey(accountId), JSON.stringify([...favorites])); } catch {}
 }
 
 export async function loadHistoryFilter(): Promise<string | null> {

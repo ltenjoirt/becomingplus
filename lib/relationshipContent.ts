@@ -1,11 +1,13 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Relationship-status personalization — the single source of truth for how Grow
-// content changes for Dating vs Engaged vs Married couples.
+// content changes for someone who is Single vs Dating vs Engaged.
 //
-// Relationship status already comes from onboarding (UserContext.relationshipType);
-// nothing new is collected here. `effectiveRelStatus` normalizes the broader
-// RelationshipType down to the three the Grow experience personalizes for,
-// defaulting the general/committed cases to "married" (the broadest content set).
+// Every set is written for ONE person preparing themselves. Nothing here assumes
+// a partner is present, reading along, or has an account. Relationship status
+// comes from onboarding (UserContext.relationshipType); nothing new is collected
+// here. `effectiveRelStatus` normalizes the broader RelationshipType down to the
+// three the Grow experience personalizes for, defaulting to "single" (the
+// broadest preparation-focused set).
 //
 // Navigation is identical across statuses — ONLY the content (journey names +
 // emphasis) changes. Consumed by the Grow tab now (the recommended flagship
@@ -15,12 +17,12 @@
 
 import type { RelationshipType } from "../context/UserContext";
 
-export type RelStatus = "dating" | "engaged" | "married";
+export type RelStatus = "single" | "dating" | "engaged";
 
 export function effectiveRelStatus(t?: RelationshipType | null): RelStatus {
-  if (t === "dating" || t === "engaged" || t === "married") return t;
-  // solo / couple / friends / family / other → the broad marriage/committed set.
-  return "married";
+  if (t === "dating" || t === "engaged" || t === "single") return t;
+  // solo / other / unset → the broad self-preparation set.
+  return "single";
 }
 
 export type FlagshipJourney = { title: string; blurb: string };
@@ -38,6 +40,20 @@ export type RelContent = {
 };
 
 export const RELATIONSHIP_CONTENT: Record<RelStatus, RelContent> = {
+  single: {
+    flagship: {
+      title: "Becoming Ready",
+      blurb: "Do the work now — character, clarity, and healing — so you're ready when it matters.",
+    },
+    faithEmphasis: [
+      "Identity in Christ", "Contentment While Waiting", "Purity",
+      "Healing from the Past", "Becoming the Right Person",
+    ],
+    relationshipTopics: [
+      "Knowing Yourself", "Emotional Maturity", "Boundaries", "Standards & Expectations",
+      "Family & Background", "Financial Readiness", "Becoming Ready",
+    ],
+  },
   dating: {
     flagship: {
       title: "Preparing for Marriage",
@@ -62,19 +78,6 @@ export const RELATIONSHIP_CONTENT: Record<RelStatus, RelContent> = {
     relationshipTopics: [
       "Marriage Preparation", "Finances Before Marriage", "Expectations",
       "Conflict", "Communication", "Building Rhythms",
-    ],
-  },
-  married: {
-    flagship: {
-      title: "Marriage Foundations",
-      blurb: "Strengthen the foundation of your marriage, one day at a time.",
-    },
-    faithEmphasis: [
-      "Marriage Foundations", "Strengthening Your Marriage", "Serving Together",
-    ],
-    relationshipTopics: [
-      "Communication", "Conflict Resolution", "Trust", "Love Languages",
-      "Marriage Foundations", "Serving Together",
     ],
   },
 };

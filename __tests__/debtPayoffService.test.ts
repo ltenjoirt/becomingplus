@@ -37,7 +37,7 @@ import { markDebtPaid, addExtraPayment, recalcDebtPlan, setDebtStrategy } from "
 const tl = require("../lib/trackedListeners");
 
 const C = "AAAA_BBBB";
-const path = `couples/${C}/debtPayoff/plan`;
+const path = `users/${C}/debtPayoff/plan`;
 const plan = () => tl.__store.get(path);
 const seed = () => tl.__store.set(path, {
   strategy: "snowball", monthlyIncome: 5000, monthlyBills: 3500,

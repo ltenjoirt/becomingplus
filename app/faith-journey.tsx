@@ -10,7 +10,7 @@ import { useFaithJourney } from "../context/FaithJourneyContext";
 import { getCategoryColor } from "../lib/growTogetherCategories";
 import {
   currentDay, currentDayNumber, totalDays, faithProgressPercent,
-  isFaithJourneyComplete, myDayDone,
+  isFaithJourneyComplete,
 } from "../lib/faithJourneyService";
 import { FadeInView } from "../components/FadeInView";
 
@@ -25,8 +25,7 @@ export default function FaithJourneyScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { colors } = useTheme();
-  const { partner } = useUser();
-  const { progress, journey, isP1, hasPartner, startFaithJourney, completeCurrentDay } = useFaithJourney();
+  const { progress, journey, startFaithJourney, completeCurrentDay } = useFaithJourney();
   const S = makeStyles(colors);
   const tint = getCategoryColor("Faith", colors);
 
@@ -36,8 +35,6 @@ export default function FaithJourneyScreen() {
   const dayNum   = progress ? currentDayNumber(progress, journey) : 1;
   const day      = progress ? currentDay(progress, journey) : journey.days[0];
   const pct      = progress ? faithProgressPercent(progress, journey) : 0;
-  const waiting  = !!progress && hasPartner && myDayDone(progress, isP1);
-  const partnerName = partner?.name ?? "your partner";
 
   return (
     <View style={[S.root, { backgroundColor: colors.background }]}>
@@ -124,19 +121,12 @@ export default function FaithJourneyScreen() {
                 <Text style={[S.prayer, { color: colors.mutedForeground }]}>{day.prayer}</Text>
               </View>
 
-              {waiting ? (
-                <View style={[S.waiting, { backgroundColor: tint + "12", borderColor: tint + "2A" }]}>
-                  <Ionicons name="hourglass-outline" size={18} color={tint} />
-                  <Text style={[S.waitingText, { color: colors.foreground }]}>Done — waiting for {partnerName} to finish Day {dayNum}.</Text>
-                </View>
-              ) : (
-                <Pressable style={{ borderRadius: 16, overflow: "hidden", marginTop: 6 }} onPress={completeCurrentDay} accessibilityRole="button" accessibilityLabel={`Mark Day ${dayNum} complete`}>
-                  <LinearGradient colors={[tint, colors.purple]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.cta}>
-                    <Text style={S.ctaText}>Mark Day {dayNum} Complete</Text>
-                    <Ionicons name="checkmark" size={18} color="#fff" />
-                  </LinearGradient>
-                </Pressable>
-              )}
+              <Pressable style={{ borderRadius: 16, overflow: "hidden", marginTop: 6 }} onPress={completeCurrentDay} accessibilityRole="button" accessibilityLabel={`Mark Day ${dayNum} complete`}>
+                <LinearGradient colors={[tint, colors.purple]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={S.cta}>
+                  <Text style={S.ctaText}>Mark Day {dayNum} Complete</Text>
+                  <Ionicons name="checkmark" size={18} color="#fff" />
+                </LinearGradient>
+              </Pressable>
             </>
           )}
         </FadeInView>

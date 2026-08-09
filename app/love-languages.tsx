@@ -46,15 +46,15 @@ export default function LoveLanguagesScreen() {
   const S = useMemo(() => makeStyles(colors), [colors]);
 
   const isPaired = mode === "paired";
-  const myId = user?.inviteCode ?? "";
-  const coupleId = myId
-    ? (partner?.inviteCode ? [myId, partner.inviteCode].sort().join("_") : myId)
+  const myId = user?.accountId ?? "";
+  const accountId = myId
+    ? (partner?.accountId ? [myId, partner.accountId].sort().join("_") : myId)
     : null;
 
-  const { results } = useLoveLanguageResults(coupleId);
+  const { results } = useLoveLanguageResults(accountId);
   const myResult      = results[myId];
-  const partnerResult = partner?.inviteCode ? results[partner.inviteCode] : undefined;
-  const doneMap = useDailyActs(coupleId);
+  const partnerResult = partner?.accountId ? results[partner.accountId] : undefined;
+  const doneMap = useDailyActs(accountId);
 
   // Prefer suggesting what to do FOR your partner (the whole point of
   // knowing their language); fall back to your own for solo/self-awareness.
@@ -65,9 +65,9 @@ export default function LoveLanguagesScreen() {
   const suggestFrame = partnerResult ? `For ${partner?.name ?? "your partner"} today` : "For you today";
 
   const toggleAct = (key: string, next: boolean) => {
-    if (!coupleId || !myId) return;
+    if (!accountId || !myId) return;
     haptic();
-    markDailyActDone(coupleId, myId, key, next);
+    markDailyActDone(accountId, myId, key, next);
   };
 
   return (

@@ -10,8 +10,8 @@ import { Mission } from "./missions";
 
 // ── Living Your Faith — Firestore service ─────────────────────────────────────
 // ONE shared record per couple + month, stored at
-//   couples/{coupleId}/livingFaith/{monthKey}
-// (covered by the existing couples/{coupleId}/** wildcard rule — no new rule
+//   couples/{accountId}/livingFaith/{monthKey}
+// (covered by the existing couples/{accountId}/** wildcard rule — no new rule
 // needed). Writes go through a transaction so two devices can never create
 // conflicting records or double-start a mission. Failures are swallowed and
 // logged in dev only; a technical Firebase error is never surfaced to the user.
@@ -19,13 +19,13 @@ import { Mission } from "./missions";
 
 const log = (...a: any[]) => { if (__DEV__) console.log("[LivingFaith]", ...a); };
 
-export function missionRef(coupleId: string, monthKey: string) {
-  return doc(db, "couples", coupleId, "livingFaith", monthKey);
+export function missionRef(accountId: string, monthKey: string) {
+  return doc(db, "users", accountId, "livingFaith", monthKey);
 }
 
 // The ONE shared Memory for a completed mission (deterministic id → never a dupe).
-export function memoryRef(coupleId: string, monthKey: string) {
-  return doc(db, "coupleMemories", memoryIdFor(coupleId, monthKey));
+export function memoryRef(accountId: string, monthKey: string) {
+  return doc(db, "coupleMemories", memoryIdFor(accountId, monthKey));
 }
 
 export type LivingFaithResult = { ok: boolean; reason?: string };
@@ -33,10 +33,10 @@ export type LivingFaithResult = { ok: boolean; reason?: string };
 // Live listener on the current month's shared record. Calls back with the record
 // (or null if the mission hasn't been started yet). Returns an unsubscribe fn.
 export function listenToMission(
-  coupleId: string, monthKey: string, cb: (record: LivingFaithRecord | null) => void,
+  accountId: string, monthKey: string, cb: (record: LivingFaithRecord | null) => void,
 ): Unsubscribe {
   return onSnapshot(
-    missionRef(coupleId, monthKey),
+    missionRef(accountId, monthKey),
     snap => cb(snap.exists() ? (snap.data() as LivingFaithRecord) : null),
     err => { log("listen error", err); cb(null); },
   );
@@ -45,24 +45,24 @@ export function listenToMission(
 // Live listener on ALL of the couple's mission records (for the badge
 // collection). The subcollection holds at most a handful of docs per year, so
 // reading the whole thing is cheap. Failure-safe: [] on any error.
-export function listenToAllMissions(coupleId: string, cb: (records: LivingFaithRecord[]) => void): Unsubscribe {
+export function listenToAllMissions(accountId: string, cb: (records: LivingFaithRecord[]) => void): Unsubscribe {
   return onSnapshot(
-    collection(db, "couples", coupleId, "livingFaith"),
+    collection(db, "users", accountId, "livingFaith"),
     (snap: any) => cb(snap.docs.map((d: any) => d.data() as LivingFaithRecord)),
     (err: any) => { log("listenAll error", err); cb([]); },
   );
 }
 
 // Hook wrapper for screens (e.g. the badge collection).
-export function useCoupleMissions(coupleId: string | null): { records: LivingFaithRecord[]; loading: boolean } {
+export function useCoupleMissions(accountId: string | null): { records: LivingFaithRecord[]; loading: boolean } {
   const [records, setRecords] = useState<LivingFaithRecord[]>([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    if (!coupleId) { setRecords([]); setLoading(false); return; }
+    if (!accountId) { setRecords([]); setLoading(false); return; }
     setLoading(true);
-    const unsub = listenToAllMissions(coupleId, r => { setRecords(r); setLoading(false); });
+    const unsub = listenToAllMissions(accountId, r => { setRecords(r); setLoading(false); });
     return () => unsub();
-  }, [coupleId]);
+  }, [accountId]);
   return { records, loading };
 }
 
@@ -71,12 +71,12 @@ export function useCoupleMissions(coupleId: string | null): { records: LivingFai
 // duplicate tap or a race between both partners can never overwrite progress or
 // create a second record.
 export async function startMission(
-  coupleId: string, monthKey: string, mission: Mission, updatedBy: string | null, nowIso: string,
+  accountId: string, monthKey: string, mission: Mission, updatedBy: string | null, nowIso: string,
 ): Promise<LivingFaithResult> {
   try {
     let result: LivingFaithResult = { ok: false, reason: "unknown" };
     await runTransaction(db, async tx => {
-      const ref = missionRef(coupleId, monthKey);
+      const ref = missionRef(accountId, monthKey);
       const snap = await tx.get(ref);
       if (snap.exists()) {
         const cur = snap.data() as LivingFaithRecord;
@@ -97,12 +97,12 @@ export async function startMission(
 // partners. Never downgrades a completed mission. Creates the record first if the
 // couple somehow saves a draft before the record exists.
 export async function saveDraft(
-  coupleId: string, monthKey: string, mission: Mission, draft: MissionDraft, updatedBy: string | null, nowIso: string,
+  accountId: string, monthKey: string, mission: Mission, draft: MissionDraft, updatedBy: string | null, nowIso: string,
 ): Promise<LivingFaithResult> {
   try {
     let result: LivingFaithResult = { ok: false, reason: "unknown" };
     await runTransaction(db, async tx => {
-      const ref = missionRef(coupleId, monthKey);
+      const ref = missionRef(accountId, monthKey);
       const snap = await tx.get(ref);
       if (snap.exists()) {
         const cur = snap.data() as LivingFaithRecord;
@@ -124,23 +124,23 @@ export async function saveDraft(
 // a no-op, so there is never a duplicate completion, Memory, or badge.
 // Requires the minimum fields; returns { ok:false, reason:"incomplete" } otherwise.
 export async function completeMission(
-  coupleId: string, monthKey: string, mission: Mission, draft: MissionDraft, names: MemoryNames, updatedBy: string | null, nowIso: string,
+  accountId: string, monthKey: string, mission: Mission, draft: MissionDraft, names: MemoryNames, updatedBy: string | null, nowIso: string,
 ): Promise<LivingFaithResult> {
   if (!hasRequiredForComplete(draft)) return { ok: false, reason: "incomplete" };
   try {
     let result: LivingFaithResult = { ok: false, reason: "unknown" };
     await runTransaction(db, async tx => {
-      const ref = missionRef(coupleId, monthKey);
-      const memRef = memoryRef(coupleId, monthKey);
+      const ref = missionRef(accountId, monthKey);
+      const memRef = memoryRef(accountId, monthKey);
       const snap = await tx.get(ref);
       if (snap.exists() && (snap.data() as LivingFaithRecord).status === "completed") {
         result = { ok: true, reason: "already_completed" }; return;   // no dup completion/Memory/badge
       }
-      const memId = memoryIdFor(coupleId, monthKey);
+      const memId = memoryIdFor(accountId, monthKey);
       const patch = { ...completePatch(draft, mission.badgeId, updatedBy, nowIso), memoryId: memId };
       if (snap.exists()) tx.update(ref, patch);
       else tx.set(ref, { ...newStartedRecord(monthKey, mission, nowIso, updatedBy), ...patch });
-      tx.set(memRef, buildMemoryDoc(coupleId, monthKey, mission, draft, names, updatedBy, nowIso));
+      tx.set(memRef, buildMemoryDoc(accountId, monthKey, mission, draft, names, updatedBy, nowIso));
       result = { ok: true };
     });
     log("completeMission", { monthKey, result });
@@ -153,14 +153,14 @@ export async function completeMission(
 // transaction, so the two never drift and no duplicate Memory is created. The
 // original completion date + completedAt are preserved.
 export async function updateCompletedDocumentation(
-  coupleId: string, monthKey: string, mission: Mission, draft: MissionDraft, names: MemoryNames, updatedBy: string | null, nowIso: string,
+  accountId: string, monthKey: string, mission: Mission, draft: MissionDraft, names: MemoryNames, updatedBy: string | null, nowIso: string,
 ): Promise<LivingFaithResult> {
   if (!hasRequiredForComplete(draft)) return { ok: false, reason: "incomplete" };
   try {
     let result: LivingFaithResult = { ok: false, reason: "unknown" };
     await runTransaction(db, async tx => {
-      const ref = missionRef(coupleId, monthKey);
-      const memRef = memoryRef(coupleId, monthKey);
+      const ref = missionRef(accountId, monthKey);
+      const memRef = memoryRef(accountId, monthKey);
       const snap = await tx.get(ref);
       if (!snap.exists() || (snap.data() as LivingFaithRecord).status !== "completed") {
         result = { ok: false, reason: "not_completed" }; return;      // only completed missions have a Memory to edit

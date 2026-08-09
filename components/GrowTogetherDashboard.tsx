@@ -10,13 +10,12 @@ import Svg, { Circle } from "react-native-svg";
 import { Challenge, LogEntry, CHALLENGE_CATEGORIES, useChallenges } from "../context/ChallengesContext";
 import { FullThemeColors, useTheme } from "../context/ThemeContext";
 import { CardScene } from "./CardScene";
-import { usePlannedDates, PlannedDate } from "../context/PlannedDatesContext";
 import { useDevotional } from "../context/DevotionalContext";
 import { useUser } from "../context/UserContext";
 import { getWalkPromptForToday } from "../constants/walkConversationPrompts";
 
-// ── Universal Grow Together Dashboard ─────────────────────────────────────────
-// This is the ONE screen every Grow Together activity opens into — deliberately
+// ── Universal Grow Dashboard ─────────────────────────────────────────
+// This is the ONE screen every Grow activity opens into — deliberately
 // built with no VS badge, no race track, no "declare winner." Competitive
 // Challenges is Me vs You; this is Us vs Our Goal. Built generic-first so each
 // activity's bespoke setup flow (coming next) can feed it richer data later —
@@ -79,7 +78,7 @@ function buildTimeline(logs: LogEntry[]): TimelineDay[] {
 }
 
 // ── Date Night Quest: bridges the real PlannedDatesContext data into the same
-// streak/progress shell every other Grow Together activity uses, instead of a
+// streak/progress shell every other Grow activity uses, instead of a
 // separate invented progress model.
 const DATE_NIGHT_CADENCE_DAYS: Record<string, number> = { weekly: 7, biweekly: 14, monthly: 30, custom: 14 };
 
@@ -89,7 +88,7 @@ function plannedDateToISO(dateStr: string): string {
   return dt.toISOString().split("T")[0];
 }
 
-function completedDatesToLogs(dates: PlannedDate[]): LogEntry[] {
+function completedDatesToLogs(dates: any[]): LogEntry[] {
   return dates.map(d => ({ player: "p1" as const, date: plannedDateToISO(d.dateStr), amount: 1 }));
 }
 
@@ -147,7 +146,12 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
   const isSave       = c.growActivity === "save";
   const isWalk       = c.growActivity === "walk";
   const walkPrompt   = useMemo(() => (isWalk && c.walkConversationPrompts ? getWalkPromptForToday() : null), [isWalk, c.walkConversationPrompts]);
-  const { nextDate, completedDates } = usePlannedDates();
+  // Date Night Quest was deleted in Phase 2 along with every date feature.
+  // `growActivity` can never be "datenight" any more, so every isDateNight
+  // branch below is unreachable; these keep those branches compiling until
+  // Phase 3 removes them outright.
+  const nextDate: any = null;
+  const completedDates: any[] = [];
   const { devotional, myProgress, bothComplete: devBothComplete } = useDevotional();
   const { logGrowTogether } = useChallenges();
   const { partner } = useUser();
@@ -162,7 +166,7 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
 
   // Bridge: once both partners finish today's devotional, log it into this
   // challenge's own history so the universal streak/timeline machinery
-  // (built for every other Grow Together activity) just works here too.
+  // (built for every other Grow activity) just works here too.
   useEffect(() => {
     if (!isDevotional || !devBothComplete) return;
     const today = new Date().toISOString().split("T")[0];
@@ -217,7 +221,7 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
         {/* ── Hero ── */}
         <View style={[S.heroCard, { overflow: "hidden", paddingBottom: 72 }]}>
           <LinearGradient colors={[colors.primary + "22", colors.purple + "12", "transparent"]} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
-          {/* Premium edge-to-edge scene fading into the card (per Grow Together journey) */}
+          {/* Premium edge-to-edge scene fading into the card (per Grow journey) */}
           <CardScene darkMode={darkMode} surface={colors.background} seed={c.id} height={96} />
           <View style={[S.heroIconTile, { backgroundColor: colors.primary + "18" }]}>
             <Ionicons name={(catMeta?.icon as any) ?? "heart-outline"} size={30} color={colors.primary} />
@@ -289,7 +293,7 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
 
         {/* ── Home Project: AI roadmap lives on its own dedicated screen ── */}
         {isHome && (
-          <Pressable style={[S.card, { gap: 10 }]} onPress={() => { onClose(); router.push({ pathname: "/home-project", params: { challengeId: c.id } } as any); }}>
+          <Pressable style={[S.card, { gap: 10 }]} onPress={() => { onClose(); }}>
             <Text style={[S.sectionLabel, { color: colors.mutedForeground }]}>PROJECT PLAN</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
               <View style={[S.heroIconTile, { width: 46, height: 46, borderRadius: 14, backgroundColor: colors.primary + "18" }]}>
@@ -309,7 +313,7 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
         {/* ── Date Night: Next planned date ── */}
         {isDateNight && (
           nextDate ? (
-            <Pressable style={[S.card, { gap: 10 }]} onPress={() => { onClose(); router.push("/date-history" as any); }}>
+            <Pressable style={[S.card, { gap: 10 }]} onPress={() => { onClose(); }}>
               <Text style={[S.sectionLabel, { color: colors.mutedForeground }]}>NEXT PLANNED DATE</Text>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
                 <View style={[S.heroIconTile, { width: 46, height: 46, borderRadius: 14, backgroundColor: colors.primary + "18" }]}>
@@ -326,7 +330,7 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
             <View style={[S.card, { gap: 10, alignItems: "center" }]}>
               <Ionicons name="calendar-outline" size={22} color={colors.mutedForeground} />
               <Text style={[S.emptyText, { color: colors.mutedForeground }]}>No date night on the calendar yet</Text>
-              <Pressable style={[S.miniBtn, { backgroundColor: colors.primary + "18" }]} onPress={() => { onClose(); router.push("/date-wheel" as any); }}>
+              <Pressable style={[S.miniBtn, { backgroundColor: colors.primary + "18" }]} onPress={() => { onClose(); }}>
                 <Text style={[S.miniBtnText, { color: colors.primary }]}>Plan a Date Night</Text>
               </Pressable>
             </View>
@@ -396,7 +400,7 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
         {isDevotional && !devBothComplete && devSectionsDone === devSectionsTotal && isPairedDevotional && (
           <View style={[S.milestoneBanner, { backgroundColor: colors.primary + "0F", borderColor: colors.primary + "30" }]}>
             <Ionicons name="hourglass-outline" size={16} color={colors.primary} />
-            <Text style={[S.milestoneText, { color: colors.foreground }]}>Waiting on your partner to finish today's devotional</Text>
+            <Text style={[S.milestoneText, { color: colors.foreground }]}>Today's devotional is ready</Text>
           </View>
         )}
         {isDevotional && !devBothComplete && devSectionsDone > 0 && devSectionsDone < devSectionsTotal && (
@@ -446,7 +450,7 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text style={[S.sectionLabel, { color: colors.mutedForeground }]}>{isDateNight ? "SAVED MEMORIES" : "MEMORIES"}</Text>
             {isDateNight && dateMemories.length > 0 && (
-              <Pressable onPress={() => { onClose(); router.push("/date-history" as any); }}>
+              <Pressable onPress={() => { onClose(); }}>
                 <Text style={[S.viewAllText, { color: colors.primary }]}>View All</Text>
               </Pressable>
             )}
@@ -496,9 +500,9 @@ function DashboardContent({ challenge: c, colors, onClose, onLog, onMenu }: Cont
           <Pressable
             style={S.logBtnWrap}
             onPress={
-              isDateNight       ? () => { onClose(); router.push("/date-wheel" as any); } :
+              isDateNight       ? () => { onClose(); } :
               isDevotional      ? () => { onClose(); router.push("/devotional" as any); } :
-              isMarriageJourney ? () => { onClose(); router.push("/marriage-journey" as any); } :
+              isMarriageJourney ? () => { onClose(); } :
               onLog
             }
           >

@@ -59,12 +59,12 @@ export function OnboardingPageThree({ insets, onNext }: Props) {
       <Animated.View style={{ marginTop: HEADER_MARGIN_TOP, minHeight: HEADER_BLOCK_HEIGHT, opacity: textOp, transform: [{ translateY: textTy }] }}>
         <Text style={s.headline}>
           It's not because{"\n"}
-          you stopped{"\n"}
+          you didn't{"\n"}
           <Text style={{ color: colors.primary }}>loving each other...</Text>
         </Text>
         <Text style={s.body}>
-          Life simply gets in the way{"\n"}
-          of what matters most.
+          Nobody teaches you how to{"\n"}
+          get ready for a whole person.
         </Text>
       </Animated.View>
 

@@ -60,11 +60,11 @@ export function OnboardingPageEight({ insets, onNext, onSignIn }: Props) {
       />
 
       <Animated.Text style={[s.headline, { opacity: textOp, transform: [{ translateY: textTy }], marginTop: 28 }]}>
-        Let's start growing together.
+        Let's start with you.
       </Animated.Text>
 
       <Animated.Text style={[s.body, { opacity: textOp, transform: [{ translateY: textTy }], marginTop: 48 }]}>
-        Small moments.{"\n"}Stronger habits.{"\n"}A healthier relationship.
+        Small moments.{"\n"}Stronger habits.{"\n"}A life you're ready to share.
       </Animated.Text>
 
       {/* The illustration used to sit here — removed, not replaced. All the

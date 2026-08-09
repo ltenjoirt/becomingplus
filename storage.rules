@@ -1,21 +1,25 @@
 rules_version = '2';
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  Us+ — HARDENED Firebase Storage Rules  (TARGET STATE)
+//  Before+ — HARDENED Firebase Storage Rules
 // ══════════════════════════════════════════════════════════════════════════════
 //
 //  Replaces the beta rules (`allow read, write: if true`) in FIREBASE_RULES.md,
-//  which let ANY client read/overwrite/delete every couple's profile photos.
+//  which let ANY client read/overwrite/delete every profile photo.
 //  See SECURITY_AUDIT.md finding C2.
 //
-//  Prerequisites (same identity migration as firestore.rules):
-//    • Firebase Auth identity is bound to the couple (memberUids on the couple
-//      doc) so `firestore.get(...)` membership checks work here too.
+//  Before+ conversion: every rule here used to resolve access through couple
+//  membership (memberUids on a couples/{coupleId} document). There are no
+//  couples any more — each object belongs to exactly one account, and access is
+//  a single ownership check against the uid→accountId reverse index.
+//
+//  Prerequisites:
+//    • userCodes/{uid} reverse index is written at every app start
+//      (lib/accountService.ts upsertUserCodeIndex).
 //    • Enable App Check enforcement for Storage (Console → App Check).
 //
-//  Photo path used by the app: profilePhotos/{coupleId}/{userId}/profile.jpg
-//  (solo: profilePhotos/{userId}/profile.jpg) — see lib/pairingService.ts
-//  uploadProfilePhotoToStorage().
+//  Photo path used by the app: profilePhotos/{accountId}/profile.jpg
+//  — see lib/accountService.ts uploadProfilePhotoToStorage().
 // ══════════════════════════════════════════════════════════════════════════════
 
 service firebase.storage {
@@ -23,57 +27,45 @@ service firebase.storage {
 
     function signedIn() { return request.auth != null; }
 
-    function isCoupleMember(coupleId) {
+    // Resolve the caller's own account id from the reverse index, then compare.
+    // Mirrors ownsAccount() in firestore.rules.
+    function ownsAccount(accountId) {
       return signedIn()
-        && firestore.exists(/databases/(default)/documents/couples/$(coupleId))
-        && (request.auth.uid in firestore.get(/databases/(default)/documents/couples/$(coupleId)).data.memberUids);
+        && accountId != null
+        && firestore.exists(/databases/(default)/documents/userCodes/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/userCodes/$(request.auth.uid)).data.accountId == accountId;
     }
 
-    // Only JPEG/PNG images, max 5 MB.
+    // Only JPEG/PNG/WebP images, max 5 MB.
     function validImage() {
       return request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
     }
 
-    // Couple-scoped profile photos — readable/writable by couple members only.
-    match /profilePhotos/{coupleId}/{userId}/{file} {
-      allow read:  if isCoupleMember(coupleId);
-      allow write: if isCoupleMember(coupleId) && validImage();
-    }
-
-    // Solo (pre-pairing) photos — owner only. `userId` here should equal the
-    // owner's auth uid once identity is bound (F1); adjust if you key by code.
-    match /profilePhotos/{userId}/{file} {
-      allow read, write: if signedIn() && request.auth.uid == userId && validImage();
-    }
-
-    // Play Together creative submissions (Draw Together now; Photo Prompt
-    // later). Path:
-    //   creative-games/couples/{coupleId}/draw-together/{sessionId}/{userId}.png
-    // Readable and writable ONLY by members of that couple, images only.
-    // Narrowly scoped; completed sessions' drawings are never deleted (no delete
-    // rule granted). {gameType} and {file} wildcards keep it reusable for future
-    // creative games (Photo Prompt) without widening access.
-    match /creative-games/couples/{coupleId}/{gameType}/{sessionId}/{file} {
-      allow read:  if isCoupleMember(coupleId);
-      allow write: if isCoupleMember(coupleId) && validImage();
+    // Profile photo — owner only.
+    match /profilePhotos/{accountId}/{file} {
+      allow read:  if ownsAccount(accountId);
+      allow write: if ownsAccount(accountId) && validImage();
     }
 
     // Living Your Faith — Monthly Mission documentation photos. Path:
-    //   livingFaith/{coupleId}/{monthKey}/{file}
-    // Readable and writable ONLY by members of that couple, images only.
-    match /livingFaith/{coupleId}/{monthKey}/{file} {
-      allow read:  if isCoupleMember(coupleId);
-      allow write: if isCoupleMember(coupleId) && validImage();
+    //   livingFaith/{accountId}/{monthKey}/{file}
+    match /livingFaith/{accountId}/{monthKey}/{file} {
+      allow read:  if ownsAccount(accountId);
+      allow write: if ownsAccount(accountId) && validImage();
     }
 
-    // Fitness Challenge — workout proof photos (surroundings + selfie). Path:
-    //   workoutProofs/{coupleId}/{challengeId}/{userCode}/{file}
-    // Readable/writable ONLY by members of that couple, images only.
-    match /workoutProofs/{coupleId}/{rest=**} {
-      allow read:  if isCoupleMember(coupleId);
-      allow write: if isCoupleMember(coupleId) && validImage();
+    // Workout proof photos belonged to the couple's Fitness Challenge (a
+    // head-to-head challenge verified by photo), deleted in Phase 2. Denied
+    // rather than carried forward; existing objects are untouched.
+    match /workoutProofs/{accountId}/{rest=**} {
+      allow read, write: if false;
     }
+
+    // Play Together creative submissions (Draw Together / Photo Prompt) wrote to
+    // creative-games/couples/{coupleId}/… Every one of those games needed two
+    // players and was deleted in Phase 2, so the path falls through to the
+    // default deny below. Existing objects are untouched.
 
     // Default deny.
     match /{allPaths=**} {

@@ -17,7 +17,7 @@ import { uploadMissionPhoto } from "../lib/livingFaith/photos";
 import { completionMessage, nextMissionCountdownLabel } from "../lib/livingFaith/reminders";
 import { devTodayStr, getAppNow } from "../lib/devClock";
 import { CalendarPickerModal, fmtDateFull } from "../components/CalendarPickerModal";
-import { haptic } from "../lib/playTogetherHaptics";
+import { haptic } from "../lib/haptics";
 
 // ── Living Your Faith — Monthly Mission screen ────────────────────────────────
 // ONE route for the whole feature. What it shows is derived from the shared
@@ -245,8 +245,8 @@ function DocumentationForm({ mode, lf, S, colors, insets, header, onDone, onCanc
   const uploadsFailed  = photos.some(p => p.status === "error");
 
   const doUpload = async (item: PhotoItem) => {
-    if (!lf.coupleId) { setPhotos(p => p.map(x => x.id === item.id ? { ...x, status: "error" } : x)); return; }
-    const url = await uploadMissionPhoto(lf.coupleId, lf.monthKey, item.localUri, `${Date.now()}_${item.id}`);
+    if (!lf.accountId) { setPhotos(p => p.map(x => x.id === item.id ? { ...x, status: "error" } : x)); return; }
+    const url = await uploadMissionPhoto(lf.accountId, lf.monthKey, item.localUri, `${Date.now()}_${item.id}`);
     setPhotos(p => p.map(x => x.id === item.id ? { ...x, url, status: url ? "done" : "error" } : x));
   };
 
@@ -413,7 +413,7 @@ function CompletedView({ lf, S, colors, insets, header, celebrate, onDone, onEdi
   const dateLabel = r?.completionDate ? fmtDateFull(r.completionDate) : "";
 
   // Whether this completion also finished all 12 missions this year.
-  const { records } = useCoupleMissions(lf.coupleId);
+  const { records } = useCoupleMissions(lf.accountId);
   const yearlyEarned = useMemo(() => badgeCollectionForYear(records, lf.year).yearlyEarned, [records, lf.year]);
 
   // Simple badge reveal — the badge scales + fades in when the memory opens.

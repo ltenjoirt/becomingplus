@@ -31,7 +31,7 @@ function isFaithUser(pref: string | undefined): boolean {
 }
 
 type LivingFaithValue = {
-  available:    boolean;               // paired + faith + coupleId → the card shows
+  available:    boolean;               // paired + faith + accountId → the card shows
   loading:      boolean;
   monthKey:     string;                // "YYYY-MM"
   month:        number;                // 1–12
@@ -41,7 +41,7 @@ type LivingFaithValue = {
   record:       LivingFaithRecord | null;
   status:       MissionStatus;
   statusLabel:  string;
-  coupleId:     string | null;
+  accountId:     string | null;
   startMission: () => Promise<boolean>;
   saveDraft:    (draft: MissionDraft) => Promise<boolean>;
   completeMission: (draft: MissionDraft) => Promise<{ ok: boolean; reason?: string }>;
@@ -51,12 +51,12 @@ type LivingFaithValue = {
 const Ctx = createContext<LivingFaithValue | null>(null);
 
 export function LivingFaithProvider({ children }: { children: React.ReactNode }) {
-  const { coupleId, user, partner, mode } = useUser();
+  const { accountId, user, partner, mode } = useUser();
   const { addNotification, preferences } = useNotifications();
   useDevClock(); // re-derive the month key when a dev time-travel shifts the clock
 
   const faith = isFaithUser(user?.faithPreference);
-  const available = mode === "paired" && faith && !!coupleId;
+  const available = mode === "paired" && faith && !!accountId;
 
   const monthKey = monthKeyOf(getAppNow());
   const { year, month } = parseMonthKey(monthKey);
@@ -66,11 +66,11 @@ export function LivingFaithProvider({ children }: { children: React.ReactNode })
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!available || !coupleId) { setRecord(null); setLoading(false); return; }
+    if (!available || !accountId) { setRecord(null); setLoading(false); return; }
     setLoading(true);
-    const unsub = listenToMission(coupleId, monthKey, r => { setRecord(r); setLoading(false); });
+    const unsub = listenToMission(accountId, monthKey, r => { setRecord(r); setLoading(false); });
     return () => unsub();
-  }, [available, coupleId, monthKey]);
+  }, [available, accountId, monthKey]);
 
   const status = statusOf(record);
 
@@ -95,31 +95,31 @@ export function LivingFaithProvider({ children }: { children: React.ReactNode })
   }, [available, loading, status, monthKey, month, preferences.enabled]);
 
   const value = useMemo<LivingFaithValue>(() => {
-    const by = user?.inviteCode ?? null;
+    const by = user?.accountId ?? null;
     const names = { p1Name: user?.name ?? "You", p2Name: partner?.name ?? "Your partner" };
     return {
       available, loading, monthKey, month, year, monthLabel: monthLabelOf(month),
-      mission, record, status, statusLabel: statusLabel(status), coupleId,
+      mission, record, status, statusLabel: statusLabel(status), accountId,
       startMission: async () => {
-        if (!coupleId) return false;
-        const res = await startMissionSvc(coupleId, monthKey, mission, by, getAppNow().toISOString());
+        if (!accountId) return false;
+        const res = await startMissionSvc(accountId, monthKey, mission, by, getAppNow().toISOString());
         return res.ok;
       },
       saveDraft: async (draft) => {
-        if (!coupleId) return false;
-        const res = await saveDraftSvc(coupleId, monthKey, mission, draft, by, getAppNow().toISOString());
+        if (!accountId) return false;
+        const res = await saveDraftSvc(accountId, monthKey, mission, draft, by, getAppNow().toISOString());
         return res.ok;
       },
       completeMission: async (draft) => {
-        if (!coupleId) return { ok: false, reason: "no_couple" };
-        return completeMissionSvc(coupleId, monthKey, mission, draft, names, by, getAppNow().toISOString());
+        if (!accountId) return { ok: false, reason: "no_couple" };
+        return completeMissionSvc(accountId, monthKey, mission, draft, names, by, getAppNow().toISOString());
       },
       updateDocumentation: async (draft) => {
-        if (!coupleId) return { ok: false, reason: "no_couple" };
-        return updateDocSvc(coupleId, monthKey, mission, draft, names, by, getAppNow().toISOString());
+        if (!accountId) return { ok: false, reason: "no_couple" };
+        return updateDocSvc(accountId, monthKey, mission, draft, names, by, getAppNow().toISOString());
       },
     };
-  }, [available, loading, monthKey, month, year, mission, record, status, coupleId, user?.inviteCode, user?.name, partner?.name]);
+  }, [available, loading, monthKey, month, year, mission, record, status, accountId, user?.accountId, user?.name, partner?.name]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

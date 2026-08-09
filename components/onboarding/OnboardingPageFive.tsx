@@ -89,12 +89,12 @@ export function OnboardingPageFive({ insets, onNext }: Props) {
 
       <Animated.View style={{ marginTop: HEADER_MARGIN_TOP, minHeight: HEADER_BLOCK_HEIGHT, opacity: textOp, transform: [{ translateY: textTy }] }}>
         <Text style={s.headline}>
-          <Text style={{ color: colors.primary }}>Choose each other.</Text>{"\n"}
-          Every day.
+          <Text style={{ color: colors.primary }}>Start with you.</Text>{"\n"}
+          Starting today.
         </Text>
         <Text style={s.body}>
-          Great relationships don't happen by chance.{"\n\n"}
-          They're built through the choices you make every day.
+          Great marriages don't start at the altar.{"\n\n"}
+          They start with who each person became before it.
         </Text>
       </Animated.View>
 

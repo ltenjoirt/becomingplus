@@ -12,24 +12,24 @@ export type LoveLanguageResult = {
   completedAt: string;
 };
 
-// couples/{coupleId}/loveLanguageResults/{userId} — one doc per partner, both
+// couples/{accountId}/loveLanguageResults/{userId} — one doc per partner, both
 // readable by the couple (unlike Reflection, the whole point here is seeing
 // both results side by side).
-export async function saveLoveLanguageResult(coupleId: string, result: LoveLanguageResult): Promise<void> {
-  await setDoc(doc(db, "couples", coupleId, "loveLanguageResults", result.userId), result);
+export async function saveLoveLanguageResult(accountId: string, result: LoveLanguageResult): Promise<void> {
+  await setDoc(doc(db, "users", accountId, "loveLanguageResults", result.userId), result);
 }
 
-export function useLoveLanguageResults(coupleId: string | null) {
+export function useLoveLanguageResults(accountId: string | null) {
   const [results, setResults] = useState<Record<string, LoveLanguageResult>>({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!coupleId) { setResults({}); setLoading(false); return; }
+    if (!accountId) { setResults({}); setLoading(false); return; }
     setLoading(true);
     let unsub: (() => void) | undefined;
     try {
       unsub = onSnapshot(
-        collection(db, "couples", coupleId, "loveLanguageResults"),
+        collection(db, "users", accountId, "loveLanguageResults"),
         snap => {
           const map: Record<string, LoveLanguageResult> = {};
           snap.docs.forEach(d => { map[d.id] = d.data() as LoveLanguageResult; });
@@ -42,7 +42,7 @@ export function useLoveLanguageResults(coupleId: string | null) {
       setLoading(false);
     }
     return () => unsub?.();
-  }, [coupleId]);
+  }, [accountId]);
 
   return { results, loading };
 }
@@ -55,24 +55,24 @@ function todayKey(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-export async function markDailyActDone(coupleId: string, userId: string, suggestionKey: string, done: boolean): Promise<void> {
-  const ref = doc(db, "couples", coupleId, "loveLanguageActs", todayKey());
+export async function markDailyActDone(accountId: string, userId: string, suggestionKey: string, done: boolean): Promise<void> {
+  const ref = doc(db, "users", accountId, "loveLanguageActs", todayKey());
   await setDoc(ref, { [`${userId}_${suggestionKey}`]: done }, { merge: true }).catch(() => {});
 }
 
-export function useDailyActs(coupleId: string | null) {
+export function useDailyActs(accountId: string | null) {
   const [done, setDone] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    if (!coupleId) { setDone({}); return; }
+    if (!accountId) { setDone({}); return; }
     let unsub: (() => void) | undefined;
     try {
-      unsub = onSnapshot(doc(db, "couples", coupleId, "loveLanguageActs", todayKey()), snap => {
+      unsub = onSnapshot(doc(db, "users", accountId, "loveLanguageActs", todayKey()), snap => {
         setDone((snap.data() as Record<string, boolean>) ?? {});
       }, () => {});
     } catch {}
     return () => unsub?.();
-  }, [coupleId]);
+  }, [accountId]);
 
   return done;
 }

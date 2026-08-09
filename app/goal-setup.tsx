@@ -59,7 +59,7 @@ const GOAL_CONTENT: Record<string, GoalContent> = {
     partnerNote: "This works best when both partners commit equally — no exceptions for 'quick checks.'",
   },
   "Daily Appreciation Notes": {
-    subtitle:    "One small message that makes your partner feel seen every day.",
+    subtitle:    "One small practice that keeps you honest with yourself every day.",
     why:         "Expressing daily appreciation is one of the most powerful predictors of relationship satisfaction. It doesn't have to be long — two specific sentences create a lasting impact.",
     coachNote:   "Set a 9 AM reminder. Before your day starts, send one specific thing you appreciate. Specific beats generic every time — 'I noticed how patient you were this morning' lands differently than 'thanks for everything.'",
     steps: [
@@ -156,7 +156,7 @@ const GOAL_CONTENT: Record<string, GoalContent> = {
     partnerNote: "Be honest in your answers — the vulnerability is the point. This isn't a performance.",
   },
   "Attend Church Weekly": {
-    subtitle:    "A consistent place to worship, grow, and connect together.",
+    subtitle:    "A consistent place to worship, grow, and connect.",
     why:         "Shared community and worship provides spiritual accountability, meaningful friendships, and a weekly rhythm that anchors everything else. Church attendance strengthens both individual faith and your relationship.",
     coachNote:   "Commit to the same service time every week. Arrive together. Sit together. If one partner finds it harder right now — show up anyway. Community grows over time, not overnight.",
     steps: [
@@ -189,7 +189,7 @@ const GOAL_CONTENT: Record<string, GoalContent> = {
   },
   // ── Fitness ────────────────────────────────────────────────────────────────
   "Daily Walk Together": {
-    subtitle:    "Move your bodies and clear your minds — together.",
+    subtitle:    "Move your body and clear your mind.",
     why:         "Walking side-by-side naturally lowers defensiveness and makes difficult conversations easier. It's exercise and connection at the same time — a rare combination.",
     coachNote:   "Aim for 20-30 minutes. Leave your phones in your pockets or at home. Walk at a pace where you can talk comfortably.",
     steps: [
@@ -205,7 +205,7 @@ const GOAL_CONTENT: Record<string, GoalContent> = {
     partnerNote: "This counts even if it's just 15 minutes around the block. Showing up is what builds the habit.",
   },
   "Morning Stretch Routine": {
-    subtitle:    "Start each day grounded and present — in your bodies together.",
+    subtitle:    "Start each day grounded and present.",
     why:         "A shared morning routine creates a positive tone for the entire day. Stretching together reduces cortisol and creates a moment of presence before the demands of the day pull you apart.",
     coachNote:   "Start with 10 minutes. Find a YouTube routine you both like and do it 3x per week before going daily. Consistency comes before perfection.",
     steps: [
@@ -237,7 +237,7 @@ const GOAL_CONTENT: Record<string, GoalContent> = {
     partnerNote: "The faster runner supports the slower runner. You finish together, or not at all.",
   },
   "Weekend Bike Rides": {
-    subtitle:    "Explore your world on two wheels together.",
+    subtitle:    "Explore your world on two wheels.",
     why:         "Bike rides combine exercise, adventure, and easy conversation. Exploring new places together creates shared memories and keeps the relationship fresh in a way that routine can't.",
     coachNote:   "Start with a flat, easy route under 10 miles. Pick a destination — a coffee shop, a park, a scenic viewpoint — so the ride has a purpose beyond the exercise.",
     steps: [
@@ -253,7 +253,7 @@ const GOAL_CONTENT: Record<string, GoalContent> = {
     partnerNote: "The stronger cyclist sets the slower pace. This is a ride together — not a workout where one person is waiting.",
   },
   "Drink More Water Daily": {
-    subtitle:    "A small habit that improves everything — hydrate together.",
+    subtitle:    "A small habit that improves everything — hydrate.",
     why:         "Dehydration affects mood, focus, and energy — all of which impact how we show up in our relationships. Making this a shared goal creates accountability that makes a boring habit stick.",
     coachNote:   "Get matching water bottles. Set an alarm to check in with each other at lunch: 'How much have you had?' The social accountability is what makes it work.",
     steps: [
@@ -270,7 +270,7 @@ const GOAL_CONTENT: Record<string, GoalContent> = {
   },
   // ── Finances ───────────────────────────────────────────────────────────────
   "Build an Emergency Fund": {
-    subtitle:    "Build financial peace together — one week at a time.",
+    subtitle:    "Build financial peace — one week at a time.",
     why:         "Financial stress is one of the top causes of relationship strain. An emergency fund removes the constant anxiety of 'what if something goes wrong' and gives both partners genuine security.",
     coachNote:   "Start with a target of $1,000 — your starter emergency fund. Then build to 3-6 months of expenses. Automate the transfer on payday so you never have to decide — it just happens.",
     steps: [
@@ -318,7 +318,7 @@ const GOAL_CONTENT: Record<string, GoalContent> = {
     partnerNote: "No blame, no judgment. This is a team meeting — you're on the same side trying to solve the same problem.",
   },
   "House Down Payment Fund": {
-    subtitle:    "Build toward the home you'll share together.",
+    subtitle:    "Build toward the home you want one day.",
     why:         "Saving for a home is one of the most significant goals a couple can work toward together. It requires alignment, sacrifice, and shared vision — and the result changes your life.",
     coachNote:   "Start by calculating your target: 10-20% of the home price you're aiming for. Then reverse-engineer your monthly savings. Use a high-yield savings account to let the money grow while you save.",
     steps: [
@@ -367,7 +367,7 @@ const GOAL_CONTENT: Record<string, GoalContent> = {
     partnerNote: "The partner who didn't plan the meal should still show up in the kitchen — even just to keep company.",
   },
   "Sunday Cleaning Routine": {
-    subtitle:    "Start every week in a clean space you both created together.",
+    subtitle:    "Start every week in a space you've reset.",
     why:         "A clean home reduces ambient stress and prevents the resentment that builds when one person carries the cleaning load alone. Sharing the work changes the dynamic.",
     coachNote:   "Set a 90-minute Sunday cleaning block. Divide zones: one takes bathrooms and floors, the other takes kitchen and living areas. Put on a playlist you both like.",
     steps: [
@@ -383,7 +383,7 @@ const GOAL_CONTENT: Record<string, GoalContent> = {
     partnerNote: "Agree in advance on what 'clean enough' means. The goal is a shared standard, not a perfect result.",
   },
   "Start a Home Garden": {
-    subtitle:    "Grow something together — from seed to table.",
+    subtitle:    "Grow something — from seed to table.",
     why:         "Gardening builds patience, shared responsibility, and the deep satisfaction of creating something living. Eating what you grew together is one of the most grounding experiences a couple can share.",
     coachNote:   "Start small — a 4x4 raised bed or a few containers on the patio. Pick 3-4 plants you both love to eat. Don't overthink it; the learning is part of the fun.",
     steps: [
@@ -480,7 +480,7 @@ const GOAL_CONTENT: Record<string, GoalContent> = {
     partnerNote: "If one parent travels, video call for read-aloud. Maintain the ritual across distance — it matters that much.",
   },
   "Weekend Outdoor Adventures": {
-    subtitle:    "Explore the outdoors together — every single weekend.",
+    subtitle:    "Explore the outdoors — every single weekend.",
     why:         "Time in nature reduces cortisol, increases connection, and creates shared memories. For families with children, consistent outdoor time builds confidence, curiosity, and a love of the world.",
     coachNote:   "Keep it simple. A neighborhood park, a short trail, or a creek nearby counts. The goal is consistent time outside together — not epic destinations.",
     steps: [
@@ -638,7 +638,7 @@ export default function GoalSetupScreen() {
             <View style={[S.coachCard, { backgroundColor: colors.primary + "10", borderColor: colors.primary + "28" }]}>
               <View style={S.coachHeader}>
                 <Text style={{ fontSize: 20 }}>✨</Text>
-                <Text style={[S.coachLabel, { color: colors.primary }]}>Us+ Coach Suggests</Text>
+                <Text style={[S.coachLabel, { color: colors.primary }]}>Before+ Coach Suggests</Text>
               </View>
               <Text style={[S.coachText, { color: colors.foreground }]}>{content.coachNote}</Text>
             </View>
@@ -696,11 +696,11 @@ export default function GoalSetupScreen() {
               ))}
             </View>
 
-            {/* ── Partner Expectations ── */}
+            {/* ── Marriage Expectations ── */}
             <View style={S.partnerCard}>
               <View style={S.cardHeader}>
                 <Text style={{ fontSize: 18 }}>👥</Text>
-                <Text style={[S.cardTitle, { color: "#F4724A" }]}>Partner Expectations</Text>
+                <Text style={[S.cardTitle, { color: "#F4724A" }]}>Marriage Expectations</Text>
               </View>
               <Text style={[S.cardBody, { color: colors.mutedForeground }]}>{content.partnerNote}</Text>
             </View>

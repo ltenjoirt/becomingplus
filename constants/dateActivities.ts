@@ -32,7 +32,7 @@ export type KidsPref       = "with" | "without" | "both";
 export type StylePref      = "home" | "out" | "surprise";
 
 // The complete shared "Date Preferences" blob, stored under
-// couples/{coupleId}.datePreferences. Every field is optional so a couple can
+// couples/{accountId}.datePreferences. Every field is optional so a couple can
 // fill in as little or as much as they like — the engine degrades gracefully.
 export type DatePreferences = {
   restaurants?:    FavoriteRestaurant[];   // up to MAX_RESTAURANTS

@@ -58,14 +58,14 @@ export function OnboardingPageSix({ insets, onNext }: Props) {
 
       <Animated.View style={{ marginTop: HEADER_MARGIN_TOP, minHeight: HEADER_BLOCK_HEIGHT, opacity: textOp, transform: [{ translateY: textTy }] }}>
         <Text style={s.headline}>
-          Us+ makes{"\n"}
+          Before+ makes{"\n"}
           <Text style={{ color: colors.primary }}>growing together</Text>{"\n"}
           simple.
         </Text>
         <Text style={s.body}>
           Small habits.{"\n"}
-          Shared moments.{"\n"}
-          One stronger relationship.
+          Honest reflection.{"\n"}
+          One person, ready.
         </Text>
       </Animated.View>
 

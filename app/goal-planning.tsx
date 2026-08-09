@@ -264,7 +264,7 @@ export default function GoalPlanningScreen() {
         {/* ── COUPLE BRAINSTORM ─────────────────────────────────────────────── */}
         {phase === "couple-brainstorm" && (
           <View style={S.phaseWrap}>
-            <Text style={[S.brainstormTitle, { color: colors.foreground }]}>Build This Together</Text>
+            <Text style={[S.brainstormTitle, { color: colors.foreground }]}>Build This</Text>
             <Text style={[S.brainstormSub, { color: colors.mutedForeground }]}>
               Share your ideas for how to accomplish this goal. Your AI coach will combine them into a shared plan.
             </Text>

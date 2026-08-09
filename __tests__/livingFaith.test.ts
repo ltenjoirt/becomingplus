@@ -185,7 +185,7 @@ describe("memory helpers", () => {
   it("buildMemoryDoc produces a self-contained Living Your Faith memory", () => {
     const doc = buildMemoryDoc("AAAA_BBBB", "2026-08", missionForMonth(8), filled, { p1Name: "Al", p2Name: "Bo" }, "AAAA", "2026-08-10T12:00:00.000Z");
     expect(doc).toMatchObject({
-      id: "lyf_AAAA_BBBB_2026-08", coupleId: "AAAA_BBBB", source: "living_faith", category: "living_faith",
+      id: "lyf_AAAA_BBBB_2026-08", accountId: "AAAA_BBBB", source: "living_faith", category: "living_faith",
       emoji: "", title: "Financial Generosity", note: "We served a family",
       photoUrls: ["u1", "u2"], date: "2026-08-10", dateLabel: "August 10, 2026",
       missionId: "lyf-08", month: 8, year: 2026, monthLabel: "August",

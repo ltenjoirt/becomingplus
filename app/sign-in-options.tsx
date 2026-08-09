@@ -84,7 +84,7 @@ export default function SignInOptionsScreen({ showBack, onBack }: {
 
         <Text style={[styles.heading, { color: colors.foreground }]}>Welcome back</Text>
         <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-          Sign in to continue to Us+.
+          Sign in to continue to Before+.
         </Text>
 
         <View style={styles.buttons}>

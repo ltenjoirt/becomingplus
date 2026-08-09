@@ -125,7 +125,7 @@ export default function CreateAccountScreen({ onBack, onNavigate }: {
           keyboardShouldPersistTaps="handled"
         >
           <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-            Optional — back up your progress with an email and password. You can keep using Us+ without one.
+            Optional — back up your progress with an email and password. You can keep using Before+ without one.
           </Text>
 
           <View style={styles.form}>

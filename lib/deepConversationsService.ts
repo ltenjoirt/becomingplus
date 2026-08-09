@@ -5,19 +5,19 @@ import {
 import { db } from "./firebase";
 import type { ConversationQuestion } from "./deepConversationsContent";
 
-// couples/{coupleId}/favoriteConversations/{questionId} — mirrors the
-// couples/{coupleId}/{subcollection} pattern used by CalendarContext /
+// couples/{accountId}/favoriteConversations/{questionId} — mirrors the
+// couples/{accountId}/{subcollection} pattern used by CalendarContext /
 // gameHistoryService, so favorited questions sync instantly between
-// partners the same way everything else in Grow Together does.
+// partners the same way everything else in Grow does.
 
 export type FavoriteConversationQuestion = ConversationQuestion & { favoritedAt: string };
 
 export async function setFavoriteQuestion(
-  coupleId: string,
+  accountId: string,
   question: ConversationQuestion,
   favorited: boolean,
 ): Promise<void> {
-  const ref = doc(db, "couples", coupleId, "favoriteConversations", question.id);
+  const ref = doc(db, "users", accountId, "favoriteConversations", question.id);
   if (favorited) {
     await setDoc(ref, { ...question, favoritedAt: new Date().toISOString() });
   } else {
@@ -25,17 +25,17 @@ export async function setFavoriteQuestion(
   }
 }
 
-export function useFavoriteConversationQuestions(coupleId: string | null) {
+export function useFavoriteConversationQuestions(accountId: string | null) {
   const [favorites, setFavorites] = useState<Record<string, FavoriteConversationQuestion>>({});
   const [loading, setLoading]     = useState(true);
 
   useEffect(() => {
-    if (!coupleId) { setFavorites({}); setLoading(false); return; }
+    if (!accountId) { setFavorites({}); setLoading(false); return; }
     setLoading(true);
     let unsub: (() => void) | undefined;
     try {
       unsub = onSnapshot(
-        collection(db, "couples", coupleId, "favoriteConversations"),
+        collection(db, "users", accountId, "favoriteConversations"),
         snap => {
           const map: Record<string, FavoriteConversationQuestion> = {};
           snap.docs.forEach(d => { map[d.id] = d.data() as FavoriteConversationQuestion; });
@@ -48,7 +48,7 @@ export function useFavoriteConversationQuestions(coupleId: string | null) {
       setLoading(false);
     }
     return () => unsub?.();
-  }, [coupleId]);
+  }, [accountId]);
 
   return { favorites, loading };
 }

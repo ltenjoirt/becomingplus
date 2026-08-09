@@ -12,7 +12,6 @@ import { useTheme } from "../context/ThemeContext";
 import { useChallenges } from "../context/ChallengesContext";
 import { useUser } from "../context/UserContext";
 import { useStreak } from "../context/StreakContext";
-import { sendConnectionPush } from "../lib/pairingService";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Custom Challenge — a deliberately minimal creation flow:
@@ -22,7 +21,7 @@ import { sendConnectionPush } from "../lib/pairingService";
 // that ends a custom challenge automatically (totals decide the winner at the
 // deadline); otherwise it stays active until manually ended. On send it saves
 // through the existing `addChallenge` architecture (pairing acceptance +
-// Firestore sync) and pushes the invite to the partner.
+// Firestore sync).
 // ─────────────────────────────────────────────────────────────────────────────
 
 type Step = 1 | 2 | 3 | 4 | 5 | 6;
@@ -89,14 +88,8 @@ export default function CustomChallengeScreen() {
     });
     if (!newId) { setSending(false); return; }
     recordActivity();
-    if (isPaired && partner?.inviteCode) {
-      sendConnectionPush(
-        partner.inviteCode,
-        `${user?.name ?? "Your partner"} challenged you!`,
-        `"${challenge.trim()}" — do you accept?`,
-        { type: "challenge_invite", challengeId: newId },
-      ).catch(() => {});
-    }
+    // Us+ pushed an invite to the partner here. Before+ is solo — a custom
+    // challenge is created for and completed by the one user.
     router.back();
   };
 

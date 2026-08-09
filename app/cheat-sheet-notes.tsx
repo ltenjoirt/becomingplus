@@ -118,7 +118,7 @@ export default function CheatSheetNotesScreen() {
           <View style={S.empty}>
             <View style={[S.emptyIcon, { backgroundColor: ACCENT + "14" }]}><Text style={{ fontSize: 34 }}>📝</Text></View>
             <Text style={S.emptyTitle}>Nothing noted yet</Text>
-            <Text style={S.emptySub}>Jot down anything you'd want your partner to know — a funny story, a future plan, a heads-up.</Text>
+            <Text style={S.emptySub}>Jot down anything worth remembering about yourself — a story, a value, a line you don't want to lose.</Text>
             <View style={S.promptWrap}>
               {NOTE_PROMPTS.map(p => (
                 <Pressable key={p} style={[S.promptChip, { borderColor: colors.border + "70" }]} onPress={() => openNew(p)}>

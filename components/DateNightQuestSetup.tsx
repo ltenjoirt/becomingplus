@@ -9,7 +9,7 @@ import { FullThemeColors } from "../context/ThemeContext";
 
 // Date Night Quest's bespoke setup flow — no generic "What's the goal?" page.
 // Three quick taps (frequency → budget → style) instead of a quantity picker,
-// per the Grow Together redesign: intentional date nights, not an arbitrary
+// per the Grow redesign: intentional date nights, not an arbitrary
 // counter to grind toward.
 
 export type DateNightFrequency = "weekly" | "biweekly" | "monthly" | "custom";

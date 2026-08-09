@@ -524,7 +524,7 @@ export default function InspirationCard() {
                 <Ionicons name="share-social-outline" size={20} color={colors.foreground} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.sheetActionLabel, { color: colors.foreground }]}>Share With Partner</Text>
+                <Text style={[styles.sheetActionLabel, { color: colors.foreground }]}>Share</Text>
                 <Text style={[styles.sheetActionSub, { color: colors.mutedForeground }]}>Send today's inspiration</Text>
               </View>
             </TouchableOpacity>

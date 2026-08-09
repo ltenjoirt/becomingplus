@@ -37,8 +37,8 @@ export type InspirationRecord = {
 
 const todayStr = localDateKey;
 
-function coupleRef(coupleId: string, date: string) {
-  return doc(db, "couples", coupleId, "dailyInspiration", date);
+function coupleRef(accountId: string, date: string) {
+  return doc(db, "users", accountId, "dailyInspiration", date);
 }
 
 /**
@@ -47,12 +47,12 @@ function coupleRef(coupleId: string, date: string) {
  * leave it unchanged via { merge: true } guard logic.
  */
 export async function ensureTodayInspiration(
-  coupleId: string,
+  accountId: string,
   faithCouple: boolean,
   priorities: string[] = [],
 ): Promise<InspirationRecord> {
   const date  = todayStr();
-  const ref   = coupleRef(coupleId, date);
+  const ref   = coupleRef(accountId, date);
   const snap  = await getDoc(ref);
 
   if (snap.exists()) return sanitizeRecord(snap.data() as InspirationRecord);
@@ -79,12 +79,12 @@ export async function ensureTodayInspiration(
  * already used; the card should treat that as "not allowed right now."
  */
 export async function refreshTodayInspiration(
-  coupleId: string,
+  accountId: string,
   faithCouple: boolean,
   priorities: string[],
   currentType: InspirationItem["type"],
 ): Promise<boolean> {
-  const ref  = coupleRef(coupleId, todayStr());
+  const ref  = coupleRef(accountId, todayStr());
   const snap = await getDoc(ref);
   const current = snap.exists() ? (snap.data() as InspirationRecord) : null;
   if (current?.manualRefreshUsed) return false;
@@ -103,44 +103,44 @@ export async function refreshTodayInspiration(
 
 /** Subscribe to today's inspiration record. Returns an unsubscribe fn. */
 export function listenToTodayInspiration(
-  coupleId: string,
+  accountId: string,
   onUpdate: (record: InspirationRecord | null) => void,
 ): Unsubscribe {
-  const ref = coupleRef(coupleId, todayStr());
+  const ref = coupleRef(accountId, todayStr());
   return onSnapshot(ref, snap => {
     onUpdate(snap.exists() ? sanitizeRecord(snap.data() as InspirationRecord) : null);
   });
 }
 
-export async function markRead(coupleId: string, userId: string): Promise<void> {
-  await updateDoc(coupleRef(coupleId, todayStr()), {
+export async function markRead(accountId: string, userId: string): Promise<void> {
+  await updateDoc(coupleRef(accountId, todayStr()), {
     readBy: arrayUnion(userId),
   }).catch(() => {});
 }
 
 export async function saveReaction(
-  coupleId:  string,
+  accountId:  string,
   userId:    string,
   reaction:  InspirationReaction,
 ): Promise<void> {
-  await updateDoc(coupleRef(coupleId, todayStr()), {
+  await updateDoc(coupleRef(accountId, todayStr()), {
     [`reactions.${userId}`]: reaction,
   }).catch(() => {});
 }
 
-export async function saveInspiration(coupleId: string, userId: string): Promise<void> {
-  await updateDoc(coupleRef(coupleId, todayStr()), {
+export async function saveInspiration(accountId: string, userId: string): Promise<void> {
+  await updateDoc(coupleRef(accountId, todayStr()), {
     savedBy: arrayUnion(userId),
   }).catch(() => {});
 }
 
-export async function markShared(coupleId: string, userId: string): Promise<void> {
-  await updateDoc(coupleRef(coupleId, todayStr()), {
+export async function markShared(accountId: string, userId: string): Promise<void> {
+  await updateDoc(coupleRef(accountId, todayStr()), {
     [`sharedAt.${userId}`]: Date.now(),
   }).catch(() => {});
 }
 
-/** Deterministic solo-mode selection (no Firestore, no coupleId needed). */
+/** Deterministic solo-mode selection (no Firestore, no accountId needed). */
 export function getSoloInspiration(faithCouple: boolean, priorities: string[] = []): InspirationItem {
   return selectInspirationItem(localDayIndex(), faithCouple, priorities);
 }

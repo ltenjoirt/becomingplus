@@ -26,8 +26,8 @@ export default function FaithBadgesScreen() {
   const insets = useSafeAreaInsets();
   const S = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
-  const { coupleId } = useUser();
-  const { records, loading } = useCoupleMissions(coupleId);
+  const { accountId } = useUser();
+  const { records, loading } = useCoupleMissions(accountId);
 
   const currentYear = getAppNow().getFullYear();
   const [year, setYear] = useState(currentYear);
@@ -44,12 +44,12 @@ export default function FaithBadgesScreen() {
     </View>
   );
 
-  if (!coupleId) {
+  if (!accountId) {
     return (
       <View style={[S.root, { backgroundColor: colors.background }]}>{header}
         <View style={[S.center, { paddingHorizontal: 32 }]}>
           <Ionicons name="ribbon-outline" size={34} color={colors.mutedForeground} />
-          <Text style={[S.emptyTxt, { color: colors.mutedForeground }]}>Your Live Your Faith badges will appear here once you're connected with your partner.</Text>
+          <Text style={[S.emptyTxt, { color: colors.mutedForeground }]}>Your Live Your Faith badges will appear here once you complete your first mission.</Text>
         </View>
       </View>
     );

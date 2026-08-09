@@ -72,12 +72,12 @@ function getCompletionMessages(theme: string | undefined): { title: string; subt
                                        return { title: "You practiced patience together today.", subtitle: "God grows strong marriages one faithful day at a time." };
   if (t.includes("serv"))             return { title: "You served each other with love today.", subtitle: "Small acts of service build lasting marriages." };
   if (t.includes("gratitude") || t.includes("thanksgiv"))
-                                       return { title: "You gave thanks together today.", subtitle: "Grateful couples see God's hand in everything." };
+                                       return { title: "You gave thanks together today.", subtitle: "Gratitude trains you to see God's hand in everything." };
   if (t.includes("trust") || t.includes("faith"))
                                        return { title: "You chose to trust God together today.", subtitle: "Faith built in small moments becomes unshakable over time." };
   if (t.includes("love"))             return { title: "You chose love today.", subtitle: "Love practiced daily becomes the foundation of your marriage." };
   if (t.includes("strength") || t.includes("hardship"))
-                                       return { title: "You found strength together today.", subtitle: "The trials you face together only make your bond stronger." };
+                                       return { title: "You found strength together today.", subtitle: "The trials you face now are shaping who you're becoming." };
   if (t.includes("faithfulness") || t.includes("faithful"))
                                        return { title: "You reflected on God's faithfulness today.", subtitle: "He who began a good work in you will carry it through." };
   if (t.includes("unity"))            return { title: "You chose unity today.", subtitle: "Two become one — and today you lived that out." };
@@ -658,7 +658,7 @@ function LengthModal({ visible, current, colors, onSelect, onClose }: {
   const OPTIONS: { l: DevotionalLength; emoji: string; label: string; desc: string; sections: string }[] = [
     { l: "2min",  emoji: "⚡",  label: "2 Minutes",  desc: "Perfect for busy mornings",    sections: "Prayer · Scripture · Reflection · Discussion" },
     { l: "5min",  emoji: "⏱️", label: "5 Minutes",  desc: "Recommended daily experience", sections: "Prayer · Scripture · Reflection · Discussion · Closing" },
-    { l: "10min", emoji: "🌿", label: "10 Minutes", desc: "Deep dive together",            sections: "All sections + Extra Scripture & Reflection" },
+    { l: "10min", emoji: "🌿", label: "10 Minutes", desc: "Deep dive",            sections: "All sections + Extra Scripture & Reflection" },
   ];
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -885,7 +885,7 @@ export default function DevotionalScreen() {
   // active Daily Devotional journey's own history so its day-count/streak
   // keeps advancing — mirrors components/GrowTogetherDashboard.tsx's copy of
   // this same effect (kept there too, for when the dashboard is opened from
-  // Grow Together). Guarded against double-counting via recentLogs, so it's
+  // Grow). Guarded against double-counting via recentLogs, so it's
   // safe for both copies to run the same day. ───────────────────────────────
   const devotionalChallenge = activeChallenges.find(c => c.mode === "grow_together" && c.growActivity === "devotional");
   useEffect(() => {
@@ -1104,7 +1104,7 @@ export default function DevotionalScreen() {
 
   const shareVerse = useCallback(() => {
     if (!devotional) return;
-    Share.share({ message: `"${devotional.content.verse}" — ${devotional.content.reference}\n\nFrom today's Us+ devotional 💑` });
+    Share.share({ message: `"${devotional.content.verse}" — ${devotional.content.reference}\n\nFrom today's Before+ devotional` });
   }, [devotional]);
 
   const handleBack = () => {
@@ -1430,10 +1430,10 @@ export default function DevotionalScreen() {
             </Text>
 
             {/* Invitation — a gentle transition into prayer */}
-            <View accessible accessibilityRole="text" accessibilityLabel="Take a quiet moment together. Hold hands if you're together, and take one deep breath. When you're ready, pray this together." style={{ alignItems: "center", gap: 6, marginBottom: 22 }}>
-              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>Take a quiet moment together.</Text>
-              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>Hold hands if you're together, and take one deep breath.</Text>
-              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>When you're ready, pray this together.</Text>
+            <View accessible accessibilityRole="text" accessibilityLabel="Take a quiet moment. Settle in, and take one deep breath. When you're ready, pray this." style={{ alignItems: "center", gap: 6, marginBottom: 22 }}>
+              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>Take a quiet moment.</Text>
+              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>Settle in, and take one deep breath.</Text>
+              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>When you're ready, pray this.</Text>
             </View>
 
             {/* The prayer — a softly elevated floating card */}
@@ -1671,7 +1671,7 @@ export default function DevotionalScreen() {
                     </View>
                     <View style={{ height: 1, backgroundColor: colors.border + "55" }} />
                     <View style={{ gap: 4 }}>
-                      <Text style={{ fontSize: 14, fontWeight: "800", color: colors.foreground }}>Reflection Together</Text>
+                      <Text style={{ fontSize: 14, fontWeight: "800", color: colors.foreground }}>Reflection</Text>
                       <Text style={{ fontSize: 13.5, lineHeight: 20, color: colors.mutedForeground }}>
                         Spend a few minutes talking through each other's answers before continuing.
                       </Text>
@@ -1897,9 +1897,9 @@ export default function DevotionalScreen() {
             </Text>
 
             {/* Closing thought — a calm transition into the final prayer */}
-            <View accessible accessibilityRole="text" accessibilityLabel="Let's end today's devotional in prayer. Take one final quiet moment together before finishing today's journey." style={{ alignItems: "center", gap: 6, marginBottom: 22 }}>
+            <View accessible accessibilityRole="text" accessibilityLabel="Let's end today's devotional in prayer. Take one final quiet moment before finishing today's journey." style={{ alignItems: "center", gap: 6, marginBottom: 22 }}>
               <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>Let's end today's devotional in prayer.</Text>
-              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>Take one final quiet moment together before finishing today's journey.</Text>
+              <Text style={[{ fontSize: 15, lineHeight: 23, fontStyle: "italic", color: onArtSoft, textAlign: "center" }, textShadow]}>Take one final quiet moment before finishing today's journey.</Text>
             </View>
 
             {/* The closing prayer — a softly elevated floating card */}

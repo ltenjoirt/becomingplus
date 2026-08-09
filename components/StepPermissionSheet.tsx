@@ -73,7 +73,7 @@ export function StepPermissionSheet({ visible, onConnected, onManual, onDismiss 
               <Text style={S.body}>
                 {needsInstall
                   ? `To automatically compete in Step Showdown, set up ${serviceName} on this device.`
-                  : "To automatically compete in Step Showdown, allow Us+ to read your step count."}
+                  : "To track your daily steps automatically, allow Before+ to read your step count."}
               </Text>
 
               <Pressable style={S.primaryWrap} onPress={onFix} accessibilityRole="button" accessibilityLabel={needsInstall ? `Get ${serviceName}` : "Open Settings"}>
@@ -92,7 +92,7 @@ export function StepPermissionSheet({ visible, onConnected, onManual, onDismiss 
             <>
               <Text style={S.title}>Connect Your Steps</Text>
               <Text style={S.body}>
-                Us+ uses your step count to keep Step Showdown updated automatically. We only read the step total needed for your challenge.
+                Before+ uses your step count to track your daily activity. We only read the step total.
                 Your partner will see your challenge progress, not your private Health information.
               </Text>
 
@@ -109,7 +109,7 @@ export function StepPermissionSheet({ visible, onConnected, onManual, onDismiss 
 
               <View style={S.privacyRow}>
                 <Ionicons name="shield-checkmark-outline" size={14} color={colors.mutedForeground} />
-                <Text style={S.privacyTxt}>Us+ will never write to or change your health information.</Text>
+                <Text style={S.privacyTxt}>Before+ will never write to or change your health information.</Text>
               </View>
             </>
           )}

@@ -51,9 +51,9 @@ export default function FaithCategoryScreen() {
   // real, independent faith experience and ships today; the multi-day guided
   // tracks are the next content build.
   const comingSoon: { title: string; blurb: string; icon: string }[] = [
-    { title: "Prayer Together",    blurb: "A guided rhythm of praying together.",        icon: "hand-left-outline" },
-    { title: "Bible Reading Plans", blurb: "Read through Scripture together, day by day.", icon: "book-outline" },
-    { title: "Scripture Memory",   blurb: "Hide God's word in your hearts, together.",   icon: "bookmark-outline" },
+    { title: "Prayer",    blurb: "A guided rhythm of prayer.",        icon: "hand-left-outline" },
+    { title: "Bible Reading Plans", blurb: "Read through Scripture, day by day.", icon: "book-outline" },
+    { title: "Scripture Memory",   blurb: "Hide God's word in your heart.",   icon: "bookmark-outline" },
   ];
 
   return (
@@ -73,7 +73,7 @@ export default function FaithCategoryScreen() {
 
       <ScrollView contentContainerStyle={{ padding: 24, paddingTop: 8 }} showsVerticalScrollIndicator={false}>
         <FadeInView style={{ gap: 12 }}>
-        <Text style={[S.sub, { color: colors.mutedForeground }]}>Grow closer to God together.</Text>
+        <Text style={[S.sub, { color: colors.mutedForeground }]}>Grow closer to God.</Text>
 
         {/* Faith Journey — the flagship, personalized. Long-term guided growth,
             with its own progress (independent of Today's Devotional). */}

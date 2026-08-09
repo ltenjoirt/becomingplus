@@ -14,21 +14,12 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useChallenges, Challenge, ChallengeCategory, TriviaDifficulty } from "../../context/ChallengesContext";
-import { useWorkload } from "../../context/WorkloadContext";
 import { OutcomeFlow } from "../../components/OutcomeFlow";
-import { ChallengeInvitationModal } from "../../components/ChallengeInvitationModal";
 import { ChallengeConfirmationScreen } from "../../components/ChallengeConfirmationScreen";
-import { TriviaGameScreen } from "../../components/TriviaGameScreen";
-import { pickTriviaQuestions } from "../../constants/triviaQuestions";
-import { VerseDuelGameScreen } from "../../components/VerseDuelGameScreen";
-import { pickRandomVerse } from "../../constants/verseDuelVerses";
-import { ChoreRaceGameScreen } from "../../components/ChoreRaceGameScreen";
-import { ChoreRelaySetup } from "../../components/ChoreRelaySetup";
 import { FitnessBaselineModal } from "../../components/FitnessBaselineModal";
-import { updateUserFitnessBaseline, fetchUserFitnessBaselines } from "../../lib/pairingService";
+import { updateUserFitnessBaseline, fetchUserFitnessBaselines } from "../../lib/accountService";
 import { FITNESS_CATEGORIES, FitnessCategoryDef, FitnessChallengeDef, fitnessCategory, fitnessChallenge } from "../../constants/fitnessBattles";
-import { sendConnectionPush } from "../../lib/pairingService";
-import { drawFromBag } from "../../lib/outcomeRandomizer";
+import { sendConnectionPush } from "../../lib/accountService";
 import {
   getEnabledPool, enabledNames, subscribeChallengeSettings,
   DEFAULT_REWARDS, DEFAULT_CONSEQUENCES,
@@ -937,8 +928,8 @@ export default function ChallengesScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { colors, darkMode } = useTheme();
-  const { user, partner, mode, coupleId, updateUser } = useUser();
-  const outcomeCoupleId = coupleId ?? user?.inviteCode ?? null;
+  const { user, partner, mode, accountId, updateUser } = useUser();
+  const outcomeAccountId = accountId ?? user?.accountId ?? null;
   const {
     pendingChallenges: allPendingChallenges, confirmingChallenges, activeChallenges: allActiveChallenges,
     completedChallenges: allCompletedChallenges, addChallenge, addProgress, setProgress, completeChallenge, completeExpiredCustomChallenges, updateChallenge,
@@ -947,8 +938,7 @@ export default function ChallengesScreen() {
   // Chore Challenge is now backed by the shared Household Chore Library + the
   // Shared Workload task records (single source of truth) — starting one is an
   // atomic batched write owned by WorkloadContext.
-  const { choreTemplates, startChoreChallenge } = useWorkload();
-  // Challenges is compete-only now — Grow Together journeys (including any
+  // Challenges is compete-only now — Grow journeys (including any
   // still lingering from before the split) surface only in the Grow
   // Together tab, never here.
   const pendingChallenges   = allPendingChallenges.filter(c => c.mode !== "grow_together");
@@ -971,13 +961,13 @@ export default function ChallengesScreen() {
   const [rewardWheelPool,      setRewardWheelPool]      = useState<string[]>([]);
   const [consequenceWheelPool, setConsequenceWheelPool] = useState<string[]>([]);
   useEffect(() => {
-    if (!outcomeCoupleId) return;
-    const unsub = subscribeChallengeSettings(outcomeCoupleId, data => {
+    if (!outcomeAccountId) return;
+    const unsub = subscribeChallengeSettings(outcomeAccountId, data => {
       setRewardWheelPool(enabledNames(data.rewards));
       setConsequenceWheelPool(enabledNames(data.consequences));
     });
     return () => unsub();
-  }, [outcomeCoupleId]);
+  }, [outcomeAccountId]);
 
   // ── Wizard state ─────────────────────────────────────────────────────────────
   const [showWizard,        setShowWizard]        = useState(false);
@@ -1000,9 +990,7 @@ export default function ChallengesScreen() {
   const [showBaselineModal, setShowBaselineModal] = useState(false);
   const [pendingVariant, setPendingVariant] = useState<{ parentExp: ChallengeExperience; variant: ChallengeVariant } | null>(null);
   // Verse Duel's only pre-launch question — difficulty picks which verse both partners get
-  const [showVerseDifficulty, setShowVerseDifficulty] = useState(false);
   // Bible Trivia's only pre-launch question — difficulty picks the question pool
-  const [showTriviaDifficulty, setShowTriviaDifficulty] = useState(false);
   // Chore Relay's bespoke setup flow — pick chore count, then build the shared checklist
   const [showChoreRelaySetup, setShowChoreRelaySetup] = useState(false);
   // NOTE: the bespoke grow-journey setup flows (Date Night / Devotional / Pray /
@@ -1028,7 +1016,7 @@ export default function ChallengesScreen() {
   const wheelHandledRef   = useRef<Set<string>>(new Set());
   const prevActiveIdsRef  = useRef<Set<string> | null>(null);
   const prevPendingIdsRef = useRef<Set<string> | null>(null);
-  const myCode = user?.inviteCode ?? "";
+  const myCode = user?.accountId ?? "";
 
   // ── Invitation state (receiving a challenge) ─────────────────────────────────
   const [invitationChallengeId, setInvitationChallengeId] = useState<string | null>(null);
@@ -1054,7 +1042,7 @@ export default function ChallengesScreen() {
     : null;
 
   // Challenger's name for the invitation screen — the person who sent the challenge
-  const invitationChallenger = invitationChallenge?.createdBy === user?.inviteCode ? null : partner;
+  const invitationChallenger = invitationChallenge?.createdBy === user?.accountId ? null : partner;
 
   // ── Trivia mini-game state ────────────────────────────────────────────────────
   const [triviaChallengeId, setTriviaChallengeId] = useState<string | null>(null);
@@ -1266,41 +1254,33 @@ export default function ChallengesScreen() {
   // somehow have nothing enabled, fall back to the seeded defaults so a draw is
   // never empty. Legacy WINNER_REWARDS/LOSER_CONSEQUENCES remain the last-resort
   // fallback if even the settings/defaults can't be read.
+  //
+  // Phase 2: these used to draw without replacement from a COUPLE-shared bag
+  // (lib/outcomeRandomizer, deleted). A reward/consequence you set for YOURSELF
+  // is still meaningful, so the pools stay and the pick is now local.
   const drawChallengeReward = async (): Promise<string> => {
-    let pool = await getEnabledPool(outcomeCoupleId, "reward");
+    let pool = await getEnabledPool(outcomeAccountId, "reward");
     if (pool.length === 0) pool = DEFAULT_REWARDS.map(r => r.name);
     if (pool.length === 0) pool = WINNER_REWARDS;
-    if (!outcomeCoupleId) return pool[Math.floor(Math.random() * pool.length)];
-    try {
-      return await drawFromBag(outcomeCoupleId, "challenge_reward", pool);
-    } catch {
-      return pool[Math.floor(Math.random() * pool.length)];
-    }
+    return pool[Math.floor(Math.random() * pool.length)];
   };
 
   const drawChallengeConsequence = async (): Promise<string> => {
-    let pool = await getEnabledPool(outcomeCoupleId, "consequence");
+    let pool = await getEnabledPool(outcomeAccountId, "consequence");
     if (pool.length === 0) pool = DEFAULT_CONSEQUENCES.map(c => c.name);
     if (pool.length === 0) pool = LOSER_CONSEQUENCES;
-    if (!outcomeCoupleId) return pool[Math.floor(Math.random() * pool.length)];
-    try {
-      return await drawFromBag(outcomeCoupleId, "challenge_consequence", pool);
-    } catch {
-      return pool[Math.floor(Math.random() * pool.length)];
-    }
+    return pool[Math.floor(Math.random() * pool.length)];
   };
 
   const openWizard = () => {
     // Challenges is compete-only now — no mode picker, straight to the
-    // experience picker (Grow Together journeys live in the Grow Together tab).
+    // experience picker (Grow journeys live in the Grow tab).
     setWizMode("compete");
     setWizStep(1); setWizName(""); setWizExperience(null);
     setWizGoalIndex(-1); setWizCustomTarget(""); setWizTarget(null);
     setBattlePickerExp(null);
     setBattlePickerCat(null);
     setWizAdaptiveTargets(null);
-    setShowVerseDifficulty(false);
-    setShowTriviaDifficulty(false);
     setWizDuration(30);
     setWizReward(""); setWizRewardInput(""); setWizRewardCustom(false);
     setWizConsq(""); setWizConsqInput(""); setWizConsqCustom(false);
@@ -1332,7 +1312,7 @@ export default function ChallengesScreen() {
   const proceedWithBaseline = async (parentExp: ChallengeExperience, variant: ChallengeVariant, myBaseline: number) => {
     setWizExperience({ ...parentExp, unit: variant.unit, goals: variant.goals });
     setWizName(`${parentExp.name}: ${variant.name}`);
-    const theirBaselines = partner?.inviteCode ? await fetchUserFitnessBaselines(partner.inviteCode).catch(() => null) : null;
+    const theirBaselines = partner?.accountId ? await fetchUserFitnessBaselines(partner.accountId).catch(() => null) : null;
     const theirBaseline = theirBaselines?.[variant.id];
     if (theirBaseline) {
       const p1Target = scaleFitnessTarget(myBaseline);
@@ -1351,9 +1331,11 @@ export default function ChallengesScreen() {
   // existing /step-showdown setup. Close the wizard first (a pushed route renders
   // behind an open Modal on RN), and pass the origin category so Step Showdown's
   // back button returns to that category (via the reopenFitnessCat effect above).
-  const openStepShowdownFromFitness = (catId: string) => {
+  // Step Showdown was a head-to-head step race and is disabled in Before+
+  // (see _disabled/app/step-showdown.tsx). Closing the wizard is all that's
+  // left to do until Phase 2 decides on a solo step goal.
+  const openStepShowdownFromFitness = (_catId: string) => {
     setShowWizard(false);
-    setTimeout(() => router.push({ pathname: "/step-showdown", params: { fromFitnessCat: catId } } as any), 350);
   };
 
   // Workout-count / frequency fitness challenges (entry "goal": "Complete 3
@@ -1362,27 +1344,19 @@ export default function ChallengesScreen() {
   // to their own dedicated Fitness Challenge setup screen. Close the wizard FIRST
   // (a pushed route renders behind an open Modal on RN — the exact reason the
   // baseline modal was appearing behind "Pick Your Battle") so navigation is clean.
-  const openFitnessChallengeSetup = (ch: FitnessChallengeDef, parentExp: ChallengeExperience) => {
+  // The couple's Fitness Challenge (with photo proof) was deleted in Phase 2.
+  // Closing the wizard is all that remains until Phase 3 defines a personal
+  // fitness challenge.
+  const openFitnessChallengeSetup = (_ch: FitnessChallengeDef, _parentExp: ChallengeExperience) => {
     setBattlePickerCat(null);
     setBattlePickerExp(null);
     setShowWizard(false);
-    setTimeout(() => router.push({
-      pathname: "/fitness-challenge-setup",
-      params: {
-        variantId: ch.id,
-        name:      ch.name,
-        goal:      String(ch.goals[0]?.value ?? 0),
-        unit:      ch.unit,
-        category:  parentExp.category,
-      },
-    } as any), 350);
   };
 
-  // "Pick Your Battle" card selection — unchanged behavior, extracted so both the
-  // normal section rows and the combined Fitness/Home row can share it.
   const openExperience = (exp: ChallengeExperience) => {
-    if (exp.id === "verse") { setShowVerseDifficulty(true); return; }
-    if (exp.id === "trivia") { setShowTriviaDifficulty(true); return; }
+    // "verse" (Verse Duel) and "trivia" (Bible Trivia) were head-to-head
+    // mini-games, deleted in Phase 2 — their cards no longer open anything.
+    if (exp.id === "verse" || exp.id === "trivia") return;
     if (exp.id === "gym") {
       // The Fitness card IS the workout challenge — skip the "Choose Your Challenge"
       // category screen (Cardio / Personal Best / Workout Streak / Total Time) and go
@@ -1392,10 +1366,8 @@ export default function ChallengesScreen() {
       if (def) { openFitnessChallengeSetup(def, exp); return; }
     }
     if (exp.id === "steps") {
-      // Step Showdown has its own setup + acceptance flow (Health-connected).
-      // Close the wizard, then open the dedicated route.
+      // Step Showdown (head-to-head steps) is disabled in Before+.
       setShowWizard(false);
-      setTimeout(() => router.push("/step-showdown" as any), 350);
       return;
     }
     if (exp.id === "chores") {
@@ -1431,7 +1403,7 @@ export default function ChallengesScreen() {
     setBattlePickerExp(null);
     setBattlePickerCat(null);
 
-    if (!isPaired || !partner?.inviteCode || !user?.inviteCode) {
+    if (!isPaired || !partner?.accountId || !user?.accountId) {
       setWizExperience({ ...parentExp, unit: variant.unit, goals: variant.goals });
       setWizName(`${parentExp.name}: ${variant.name}`);
       setTimeout(() => setWizStep(2), 100);
@@ -1448,10 +1420,10 @@ export default function ChallengesScreen() {
   };
 
   const handleBaselineSubmit = async (value: number) => {
-    if (!pendingVariant || !user?.inviteCode) return;
+    if (!pendingVariant || !user?.accountId) return;
     const { parentExp, variant } = pendingVariant;
     updateUser({ fitnessBaselines: { ...(user.fitnessBaselines ?? {}), [variant.id]: value } });
-    updateUserFitnessBaseline(user.inviteCode, variant.id, value).catch(() => {});
+    updateUserFitnessBaseline(user.accountId, variant.id, value).catch(() => {});
     setShowBaselineModal(false);
     setPendingVariant(null);
     await proceedWithBaseline(parentExp, variant, value);
@@ -1488,10 +1460,10 @@ export default function ChallengesScreen() {
     if (newId && isPaired) {
       setTimeout(() => setTab("active"), 200);
     }
-    if (newId && isPaired && partner?.inviteCode) {
+    if (newId && isPaired && partner?.accountId) {
       const msgs = [`Think you can beat them? 💪`, `Do you accept the challenge? ⚔️`, `The gauntlet has been thrown! 🔥`];
       sendConnectionPush(
-        partner.inviteCode,
+        partner.accountId,
         `⚔️ ${myName} challenged you!`,
         `"${challengeTitle}" — ${msgs[Math.floor(Math.random() * msgs.length)]}`,
         { type: "challenge_invite", challengeId: newId },
@@ -1504,132 +1476,8 @@ export default function ChallengesScreen() {
   // straight into "Today's Verse". Reward/consequence still get sensible
   // defaults so the rest of the app (mystery banner, detail screen) stays
   // consistent, but the devotional/XP payoff — not those — is the real reward.
-  const startVerseDuel = async (difficulty: TriviaDifficulty) => {
-    if (verseCreatingRef.current) return;   // prevent duplicate match docs on double-tap
-    verseCreatingRef.current = true;
-    const verse = pickRandomVerse(difficulty);
-    const title = "Verse Duel";
-    const [reward, consequence] = await Promise.all([drawChallengeReward(), drawChallengeConsequence()]);
-    const newId = await addChallenge({
-      title,
-      category:        "Custom",
-      mode:            "compete",
-      reward,
-      consequence,
-      revealMode:      "mystery",
-      total:           1,
-      verification:    "self_confirmed" as const,
-      dueDate:         null,
-      gameType:        "verse" as const,
-      verseId:         verse.id,
-      verseDifficulty: difficulty,
-      // Verse Duel state machine: a PAIRED duel ALWAYS starts hidden ("pending" →
-      // awaiting accept → ready room). Only a true solo duel (no partner at all)
-      // reveals immediately. Keyed on `partner` — the exact same signal
-      // addChallenge uses to decide pending vs active — so status and verseStatus
-      // can never disagree (no way for the creator to land on the verse early).
-      verseStatus:     partner ? "pending" : "memorizing",
-    });
-    verseCreatingRef.current = false;
-    recordActivity();
-    setShowWizard(false);
-    if (newId && isPaired) {
-      setTimeout(() => setTab("active"), 200);
-      if (partner?.inviteCode) {
-        sendConnectionPush(
-          partner.inviteCode,
-          `📖 ${myName} started a Verse Duel!`,
-          `Memorize ${verse.reference} together — accept to begin`,
-          { type: "challenge_invite", challengeId: newId },
-        ).catch(() => {});
-      }
-    }
-    // Open the Verse Duel screen for the creator. When paired it opens on the
-    // "Challenge Sent" waiting phase (verse hidden, no memorize button) until the
-    // partner accepts; solo play has no acceptance gate, so it's active at once.
-    if (newId) {
-      setVerseChallengeId(newId);
-      setVerseAutoStart(false);
-      setTimeout(() => setShowVerseGame(true), 350);
-    }
-  };
-
-  // Bible Trivia bypasses the entire generic wizard too — always exactly 10
-  // questions, 1 point each, highest score wins. Difficulty is the only choice.
-  const startTrivia = async (difficulty: TriviaDifficulty) => {
-    const title = "Bible Trivia";
-    const [reward, consequence] = await Promise.all([drawChallengeReward(), drawChallengeConsequence()]);
-    const newId = await addChallenge({
-      title,
-      category:          "Custom",
-      mode:              "compete",
-      reward,
-      consequence,
-      revealMode:        "mystery",
-      total:             10,
-      verification:      "self_confirmed" as const,
-      dueDate:           null,
-      gameType:          "trivia" as const,
-      triviaDifficulty:  difficulty,
-      triviaQuestionIds: pickTriviaQuestions(difficulty, 10).map(q => q.id),
-    });
-    recordActivity();
-    setShowWizard(false);
-    if (newId && isPaired) {
-      setTimeout(() => setTab("active"), 200);
-      if (partner?.inviteCode) {
-        sendConnectionPush(
-          partner.inviteCode,
-          `🧠 ${myName} started a Bible Trivia duel!`,
-          `10 questions, ${difficulty} difficulty — accept to begin`,
-          { type: "challenge_invite", challengeId: newId },
-        ).catch(() => {});
-      }
-    }
-    // Immediately launch the game for the creator — no waiting on the list.
-    if (newId) {
-      setTriviaChallengeId(newId);
-      setTriviaAutoStart(true);
-      setTimeout(() => setShowTriviaGame(true), 350);
-    }
-  };
-
-  // Chore Challenge: the couple picks chores from the shared Household Chore
-  // Library in ChoreRelaySetup; here we draw the wager, then hand off to
-  // WorkloadContext.startChoreChallenge, which atomically creates the challenge
-  // AND one active Shared Workload task per assigned chore (split/balanced by
-  // time). It goes active immediately — no accept gate — so the assigned tasks
-  // appear on both partners' devices right away.
-  const startChoreRace = async (templateIds: string[]) => {
-    const templates = templateIds
-      .map(id => choreTemplates.find(t => t.id === id))
-      .filter((t): t is NonNullable<typeof t> => !!t);
-    if (templates.length === 0) return;
-    const title = "Chore Blitz";
-    const [reward, consequence] = await Promise.all([drawChallengeReward(), drawChallengeConsequence()]);
-    const newId = await startChoreChallenge({ templates, title, reward, consequence });
-    recordActivity();
-    setShowChoreRelaySetup(false);
-    setShowWizard(false);
-    if (newId && isPaired) {
-      // Active immediately (not pending) — surface it in the active list.
-      setTimeout(() => setTab("active"), 200);
-      if (partner?.inviteCode) {
-        sendConnectionPush(
-          partner.inviteCode,
-          `🧹 ${myName} started a Chore Blitz!`,
-          `Your chores are assigned — beat the clock together!`,
-          { type: "challenge_invite", challengeId: newId },
-        ).catch(() => {});
-      }
-    }
-    // Immediately launch the game for the creator — no waiting on the list.
-    if (newId) {
-      setChoreChallengeId(newId);
-      setChoreAutoStart(true);
-      setTimeout(() => setShowChoreGame(true), 350);
-    }
-  };
+  // Verse Duel and Bible Trivia were head-to-head mini-games played against a
+  // partner. Both were deleted in Phase 2 along with every multiplayer game.
 
   const handleWizContinue = () => {
     switch (wizStep) {
@@ -1704,7 +1552,7 @@ export default function ChallengesScreen() {
 
   const handleDeclareWinner = (c: Challenge) => {
     // p1 = challenge creator, p2 = the joiner. Map display names to correct roles.
-    const iAmP1 = c.createdBy === user?.inviteCode;
+    const iAmP1 = c.createdBy === user?.accountId;
     Alert.alert("Declare Winner", "Who won this challenge?", [
       { text: myName,        onPress: () => { completeChallenge(c.id, iAmP1 ? "p1" : "p2"); recordActivity(); } },
       { text: partnerName,   onPress: () => { completeChallenge(c.id, iAmP1 ? "p2" : "p1"); recordActivity(); } },
@@ -1838,7 +1686,7 @@ export default function ChallengesScreen() {
           // should see the "Challenge Accepted!" screen; the CREATOR is elsewhere —
           // don't yank them into it unless they're already viewing this challenge.
           // The creator's card simply flips to active + they get notified.
-          const iAmCreator = active.createdBy === user?.inviteCode;
+          const iAmCreator = active.createdBy === user?.accountId;
           if (iAmCreator && viewingChallengeId !== active.id) continue;
           setConfirmChallengeId(active.id);
           setShowConfirmation(true);
@@ -1957,7 +1805,7 @@ export default function ChallengesScreen() {
     if (c?.fitnessVariantId) {
       await acceptChallenge(challengeId);
       try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
-      if (c.createdBy !== user?.inviteCode) {
+      if (c.createdBy !== user?.accountId) {
         sendConnectionPush(
           c.createdBy,
           `✅ ${myName} accepted your challenge!`,
@@ -1966,7 +1814,6 @@ export default function ChallengesScreen() {
         ).catch(() => {});
       }
       setTab("active");
-      router.push({ pathname: "/fitness-challenge", params: { challengeId } } as any);
       return;
     }
 
@@ -2005,7 +1852,7 @@ export default function ChallengesScreen() {
     // Highlight the card after a short delay so the tab switch and render complete
     setTimeout(() => glowChallenge(challengeId), 350);
 
-    if (c && c.createdBy !== user?.inviteCode) {
+    if (c && c.createdBy !== user?.accountId) {
       sendConnectionPush(
         c.createdBy,
         `✅ ${myName} accepted your challenge!`,
@@ -2073,8 +1920,6 @@ export default function ChallengesScreen() {
     if (wizStep === 1) {
       if (battlePickerCat) { setBattlePickerCat(null); }        // challenge list → category list
       else if (battlePickerExp) { setBattlePickerExp(null); }   // category list → experience picker
-      else if (showVerseDifficulty) { setShowVerseDifficulty(false); }
-      else if (showTriviaDifficulty) { setShowTriviaDifficulty(false); }
       else { setShowWizard(false); }
     }
     else { setWizStep(s => Math.max(1, s - 1)); }
@@ -2135,7 +1980,7 @@ export default function ChallengesScreen() {
               {isPaired && pendingChallenges.length > 0 && (
                 <View style={{ gap: 12 }}>
                   {pendingChallenges.map(c => {
-                    const iSent      = c.createdBy === user?.inviteCode;
+                    const iSent      = c.createdBy === user?.accountId;
                     const isGTCard   = c.mode === "grow_together";
                     // Show expiration as 7 days from creation
                     const expiresMs  = new Date(c.createdAt).getTime() + 7 * 86400000;
@@ -2245,7 +2090,7 @@ export default function ChallengesScreen() {
                   {activeChallenges.map(c => {
                     const isNew     = c.id === highlightedId;
                     const glowColor = colors.primary;
-                    const iAmP1 = c.createdBy === user?.inviteCode;
+                    const iAmP1 = c.createdBy === user?.accountId;
                     // Tap → go STRAIGHT to this challenge's next meaningful action
                     // (no generic detail screen in between). Long-press → the ⋯
                     // menu (edit / end / delete) for secondary info/actions.
@@ -2262,7 +2107,6 @@ export default function ChallengesScreen() {
                           else if (c.gameType === "verse") { setVerseAutoStart(false); setVerseChallengeId(c.id); setShowVerseGame(true); }
                           else if (c.gameType === "chore") { setChoreAutoStart(false); setChoreChallengeId(c.id); setShowChoreGame(true); }
                           // Workout-count Fitness Challenge → its dedicated tracking screen.
-                          else if (c.fitnessVariantId) { router.push({ pathname: "/fitness-challenge", params: { challengeId: c.id } } as any); }
                           // Manual-progress → compact Log sheet (enter a number).
                           else { setLogPlayer(iAmP1 ? "p1" : "p2"); setLogAmount(1); setLogChallengeId(c.id); }
                         }}
@@ -2302,8 +2146,8 @@ export default function ChallengesScreen() {
           )}
 
           {tab === "history" && (() => {
-            // Challenges is compete-only now — Grow Together history lives in
-            // the Grow Together tab instead.
+            // Challenges is compete-only now — Grow history lives in
+            // the Grow tab instead.
             const sortFn = (a: Challenge, b: Challenge) => {
               if (historySort === "oldest") return new Date(a.completedAt ?? a.createdAt).getTime() - new Date(b.completedAt ?? b.createdAt).getTime();
               if (historySort === "type")   return a.category.localeCompare(b.category);
@@ -2390,7 +2234,7 @@ export default function ChallengesScreen() {
                       c={c}
                       myName={myName}
                       partnerName={partnerName}
-                      userId={user?.inviteCode ?? ""}
+                      userId={user?.accountId ?? ""}
                       colors={colors}
                       onRematch={() => handleRematch(c)}
                       onSeeResults={c.gameType === "verse"
@@ -2529,64 +2373,6 @@ export default function ChallengesScreen() {
                       </View>
                     </View>
                   )
-                ) : showVerseDifficulty ? (
-                  // ── Verse Duel's only question: difficulty picks which verse both partners get ──
-                  <View>
-                    <Pressable
-                      onPress={() => setShowVerseDifficulty(false)}
-                      hitSlop={10}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 18 }}
-                    >
-                      <Ionicons name="chevron-back" size={16} color={colors.mutedForeground} />
-                      <Text style={{ fontSize: 13, fontWeight: "700", color: colors.mutedForeground }}>Back</Text>
-                    </Pressable>
-                    <Text style={[S.wizStepTitle, { color: colors.foreground }]}>Choose Difficulty</Text>
-                    <Text style={[S.wizStepSub, { color: colors.mutedForeground }]}>Both of you get the exact same verse</Text>
-                    <View style={{ gap: 10 }}>
-                      {(["easy", "medium", "hard"] as TriviaDifficulty[]).map(d => (
-                        <Pressable
-                          key={d}
-                          onPress={() => { setShowVerseDifficulty(false); startVerseDuel(d); }}
-                          style={[S.variantRow, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}
-                        >
-                          <View style={[S.variantIconTile, { backgroundColor: colors.primary + "16" }]}>
-                            <Ionicons name="book-outline" size={18} color={colors.primary} />
-                          </View>
-                          <Text style={[S.variantName, { color: colors.foreground, textTransform: "capitalize" }]}>{d}</Text>
-                          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
-                        </Pressable>
-                      ))}
-                    </View>
-                  </View>
-                ) : showTriviaDifficulty ? (
-                  // ── Bible Trivia's only question: difficulty picks the question pool ──
-                  <View>
-                    <Pressable
-                      onPress={() => setShowTriviaDifficulty(false)}
-                      hitSlop={10}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 18 }}
-                    >
-                      <Ionicons name="chevron-back" size={16} color={colors.mutedForeground} />
-                      <Text style={{ fontSize: 13, fontWeight: "700", color: colors.mutedForeground }}>Back</Text>
-                    </Pressable>
-                    <Text style={[S.wizStepTitle, { color: colors.foreground }]}>Choose Difficulty</Text>
-                    <Text style={[S.wizStepSub, { color: colors.mutedForeground }]}>10 questions · 1 point each · highest score wins</Text>
-                    <View style={{ gap: 10 }}>
-                      {(["easy", "medium", "hard"] as TriviaDifficulty[]).map(d => (
-                        <Pressable
-                          key={d}
-                          onPress={() => { setShowTriviaDifficulty(false); startTrivia(d); }}
-                          style={[S.variantRow, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}
-                        >
-                          <View style={[S.variantIconTile, { backgroundColor: colors.primary + "16" }]}>
-                            <Ionicons name="help-circle-outline" size={18} color={colors.primary} />
-                          </View>
-                          <Text style={[S.variantName, { color: colors.foreground, textTransform: "capitalize" }]}>{d}</Text>
-                          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
-                        </Pressable>
-                      ))}
-                    </View>
-                  </View>
                 ) : (
                   <View>
                     <Text style={[S.wizStepTitle, { color: colors.foreground }]}>Pick Your Battle</Text>
@@ -2918,7 +2704,7 @@ export default function ChallengesScreen() {
             <View style={S.logWhoRow}>
               {((): [typeof logPlayer, string][] => {
                 // p1 = challenge creator. Map display name to the correct Firestore key.
-                const iAmP1 = logChallenge?.createdBy === user?.inviteCode;
+                const iAmP1 = logChallenge?.createdBy === user?.accountId;
                 return iAmP1
                   ? [["p1", myName], ["p2", partnerName]]
                   : [["p2", myName], ["p1", partnerName]];
@@ -3017,7 +2803,7 @@ export default function ChallengesScreen() {
         <View style={[S.sheetOverlay, { justifyContent: "center", paddingHorizontal: 28 }]}>
           <View style={[S.deleteCard, { backgroundColor: colors.card }]}>
             <Text style={[S.deleteTitle, { color: colors.foreground }]}>Delete Challenge?</Text>
-            <Text style={[S.deleteBody, { color: colors.mutedForeground }]}>This will remove the challenge for both you and your partner.</Text>
+            <Text style={[S.deleteBody, { color: colors.mutedForeground }]}>This will remove the challenge.</Text>
             <View style={S.deleteBtns}>
               <Pressable style={[S.cancelBtn, { backgroundColor: colors.background, borderColor: colors.border + "60" }]} onPress={() => setDeleteChallengeId(null)}>
                 <Text style={[S.cancelBtnText, { color: colors.foreground }]}>Cancel</Text>
@@ -3047,7 +2833,7 @@ export default function ChallengesScreen() {
           <View style={[S.deleteCard, { backgroundColor: colors.card }]}>
             <Text style={[S.deleteTitle, { color: colors.foreground }]}>End this challenge?</Text>
             {endChallengeObj && (() => {
-              const iAmP1  = endChallengeObj.createdBy === user?.inviteCode;
+              const iAmP1  = endChallengeObj.createdBy === user?.accountId;
               const p1Name = iAmP1 ? myName : partnerName;
               const p2Name = iAmP1 ? partnerName : myName;
               const standings: ["p1" | "p2", string, number][] = [
@@ -3125,7 +2911,7 @@ export default function ChallengesScreen() {
           myPhoto={user?.profilePicture}
           partnerName={partnerName}
           partnerPhoto={partner?.profilePicture}
-          currentUserId={user?.inviteCode ?? ""}
+          currentUserId={user?.accountId ?? ""}
           colors={colors}
           coupleStreak={streak.couple}
           rewardPool={rewardWheelPool.length ? rewardWheelPool : undefined}
@@ -3151,22 +2937,6 @@ export default function ChallengesScreen() {
         />
       )}
 
-      {/* ── Challenge Invitation Modal ── */}
-      {invitationChallenge && (
-        <ChallengeInvitationModal
-          visible={showInvitation}
-          challenge={invitationChallenge}
-          myName={myName}
-          myPhoto={user?.profilePicture}
-          challengerName={invitationChallenger?.name ?? partnerName}
-          challengerPhoto={invitationChallenger?.profilePicture ?? partner?.profilePicture}
-          colors={colors}
-          onAccept={() => handleAcceptInvitation(invitationChallenge.id)}
-          onDecline={() => handleDeclineInvitation(invitationChallenge.id)}
-          onClose={() => setShowInvitation(false)}
-        />
-      )}
-
       {/* ── Challenge Accepted Confirmation ── */}
       {confirmChallenge && (
         <ChallengeConfirmationScreen
@@ -3176,7 +2946,7 @@ export default function ChallengesScreen() {
           myPhoto={user?.profilePicture}
           partnerName={partnerName}
           partnerPhoto={partner?.profilePicture}
-          currentUserId={user?.inviteCode ?? ""}
+          currentUserId={user?.accountId ?? ""}
           startAnimationAt={confirmChallenge?.startAnimationAt ?? null}
           onDismiss={() => {
             const justConfirmed  = confirmChallenge;
@@ -3218,57 +2988,8 @@ export default function ChallengesScreen() {
         />
       )}
 
-      {/* ── Bible Trivia mini-game ── */}
-      <TriviaGameScreen
-        visible={showTriviaGame}
-        challenge={triviaChallenge}
-        myCode={myCode}
-        myName={myName}
-        partnerName={partnerName}
-        autoStart={triviaAutoStart}
-        onClose={() => { setShowTriviaGame(false); setTriviaAutoStart(false); }}
-        onSessionSubmitted={() => { recordActivity(); }}
-      />
-
-      {/* ── Verse Duel mini-game ── */}
-      <VerseDuelGameScreen
-        visible={showVerseGame}
-        challenge={verseChallenge}
-        myCode={myCode}
-        myName={myName}
-        partnerName={partnerName}
-        autoStart={verseAutoStart}
-        onClose={() => { setShowVerseGame(false); setVerseAutoStart(false); }}
-        onCancel={() => {
-          const id = verseChallenge?.id ?? verseChallengeId;
-          if (id) { iCancelledVerseRef.current = true; cancelChallenge(id); }
-          setShowVerseGame(false);
-          setVerseChallengeId(null);
-          setVerseAutoStart(false);
-        }}
-        onSessionSubmitted={() => { recordActivity(); }}
-      />
-
-      {/* ── Chore Relay mini-game ── */}
-      <ChoreRaceGameScreen
-        visible={showChoreGame}
-        challenge={choreChallenge}
-        myCode={myCode}
-        myName={myName}
-        partnerName={partnerName}
-        isP1={choreChallenge?.createdBy === myCode}
-        autoStart={choreAutoStart}
-        onClose={() => { setShowChoreGame(false); setChoreAutoStart(false); }}
-        onSessionSubmitted={() => { recordActivity(); }}
-      />
-
-      {/* ── Chore Relay setup (count → checklist) ── */}
-      <ChoreRelaySetup
-        visible={showChoreRelaySetup}
-        colors={colors}
-        onClose={() => setShowChoreRelaySetup(false)}
-        onComplete={(templateIds: string[]) => startChoreRace(templateIds)}
-      />
+      {/* Bible Trivia, Verse Duel and Chore Relay were head-to-head mini-games
+          played against a partner. Deleted in Phase 2 — Before+ is solo. */}
 
       {/* ── Accept Toast ── */}
       {toastVisible && (

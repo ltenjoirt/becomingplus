@@ -438,7 +438,7 @@ export default function HistoryScreen() {
 
             {partner && (
               <View style={[s.streakCard, { backgroundColor: colors.card, borderColor: colors.border + "50" }]}>
-                <Text style={[s.streakCardTitle, { color: colors.foreground }]}>Couple Streak</Text>
+                <Text style={[s.streakCardTitle, { color: colors.foreground }]}>Your Streak</Text>
                 <View style={s.streakRow}>
                   <View style={s.streakStat}>
                     <Text style={[s.streakBig, { color: "#F0427A" }]}>🔥 {streak.couple}</Text>
@@ -447,7 +447,7 @@ export default function HistoryScreen() {
                   <View style={[s.streakDiv, { backgroundColor: colors.border + "50" }]} />
                   <View style={s.streakStat}>
                     <Text style={[s.streakBig, { color: "#F59E0B" }]}>⭐ {streak.coupleBest}</Text>
-                    <Text style={[s.streakLbl, { color: colors.mutedForeground }]}>Best Together</Text>
+                    <Text style={[s.streakLbl, { color: colors.mutedForeground }]}>Personal Best</Text>
                   </View>
                 </View>
               </View>
