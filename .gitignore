@@ -8,7 +8,6 @@
 *.key
 *.keystore
 google-services.json
-GoogleService-Info.plist
 firebase-adminsdk*.json
 serviceAccount*.json
 secrets/
