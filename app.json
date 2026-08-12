@@ -1,34 +1,41 @@
 {
   "expo": {
-    "name": "Before+",
+    "name": "Becoming+",
     "slug": "Before-plus",
     "version": "1.0.0",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/becoming-icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
-      "backgroundColor": "#FDFCFA"
+      "image": "./assets/becoming-splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.andrewmckenzie.beforeplus",
+      "bundleIdentifier": "com.andrewmckenzie.becomingplus",
       "googleServicesFile": "./GoogleService-Info.plist",
       "usesAppleSignIn": true,
       "buildNumber": "2",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Before+ uses your location to suggest places nearby.",
-        "NSCameraUsageDescription": "Before+ uses your camera to capture live workout-proof photos for fitness challenges.",
-        "NSMicrophoneUsageDescription": "Before+ uses your microphone so you can recite a verse aloud.",
-        "NSSpeechRecognitionUsageDescription": "Before+ uses speech recognition to check your spoken verse recitation.",
+        "NSCameraUsageDescription": "Becoming+ uses your camera only when you choose to take a photo to add to one of your own entries.",
+        "NSPhotoLibraryUsageDescription": "Becoming+ accesses your photo library only when you choose to add an image to one of your own entries.",
+        "NSSpeechRecognitionUsageDescription": "Becoming+ uses speech recognition when you choose to speak instead of type.",
         "ITSAppUsesNonExemptEncryption": false
+      },
+      "appleTeamId": "CYWN23FXSJ",
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.andrewmckenzie.becomingplus"
+        ]
       }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#FDFCFA"
+        "backgroundColor": "#000000"
       },
-      "package": "com.andrewmckenzie.beforeplus",
+      "package": "com.andrewmckenzie.becomingplus",
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
@@ -41,13 +48,12 @@
     },
     "plugins": [
       "expo-router",
-      "expo-location",
       "@react-native-community/datetimepicker",
       "expo-apple-authentication",
       [
         "expo-camera",
         {
-          "cameraPermission": "Before+ uses your camera to capture live workout-proof photos for fitness challenges.",
+          "cameraPermission": "Becoming+ uses your camera only when you choose to take a photo to add to one of your own entries.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -55,8 +61,8 @@
       [
         "@kingstinct/react-native-healthkit",
         {
-          "NSHealthShareUsageDescription": "Before+ reads your step count from Apple Health to track your activity.",
-          "NSHealthUpdateUsageDescription": "Before+ updates your Health data only when you choose to participate in fitness features.",
+          "NSHealthShareUsageDescription": "Becoming+ reads your step count from Apple Health to track your activity.",
+          "NSHealthUpdateUsageDescription": "Becoming+ updates your Health data only when you choose to participate in fitness features.",
           "background": false
         }
       ],
@@ -66,9 +72,13 @@
         {
           "android": {
             "minSdkVersion": 26
+          },
+          "ios": {
+            "deploymentTarget": "16.4"
           }
         }
-      ]
+      ],
+      "@bacons/apple-targets"
     ],
     "scheme": "beforeplus",
     "experiments": {
@@ -77,8 +87,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "b33d7920-7bc5-4c3a-9b6b-27015a14eaaa"
+        "projectId": "0b55da0a-0cf0-4062-8929-8b1422754db1"
       }
-    }
+    },
+    "owner": "cashawn72"
   }
 }
