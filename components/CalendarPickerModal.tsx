@@ -86,6 +86,12 @@ export interface CalendarPickerProps {
   title?:        string;
   defaultMode?:  CalSelMode;
   accentColor?:  string;
+  /**
+   * Allow selecting dates in the past. Off by default: this picker was built
+   * for SCHEDULING, where a past date is meaningless. My Single Season records
+   * things that already happened, so it opts in.
+   */
+  allowPast?:    boolean;
   colors:        ThemeColors;
 }
 
@@ -99,6 +105,7 @@ export function CalendarPickerModal({
   title = "Select Date",
   defaultMode = "single",
   accentColor,
+  allowPast = false,
   colors,
 }: CalendarPickerProps) {
   const now       = new Date();
@@ -269,7 +276,7 @@ export function CalendarPickerModal({
               {cells.map((iso, i) => {
                 if (!iso) return <View key={i} style={S.cell} />;
                 const { isSel, isAnchor, inRange, isStart, isEnd, isToday } = getCellStyle(iso);
-                const isPast = iso < today;
+                const isPast = !allowPast && iso < today;
                 return (
                   <Pressable
                     key={i}

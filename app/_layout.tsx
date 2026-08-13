@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { Stack, useRouter } from "expo-router";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { View, ActivityIndicator, Modal, Text, Pressable, StyleSheet, TextInput, Share, Animated, Image } from "react-native";
+import { View, ActivityIndicator, Modal, Text, Pressable, StyleSheet, TextInput, Share, Animated, Image, useWindowDimensions } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
@@ -13,27 +13,36 @@ import {
   PlusJakartaSans_700Bold,
   PlusJakartaSans_800ExtraBold,
 } from "@expo-google-fonts/plus-jakarta-sans";
-import { Colors } from "../constants/Colors";
 import { UserProvider, useUser } from "../context/UserContext";
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
 import { ChallengesProvider } from "../context/ChallengesContext";
 import { GoalsProvider, useGoals } from "../context/GoalsContext";
 import { StreakProvider } from "../context/StreakContext";
 import { NotificationsProvider, useNotifications } from "../context/NotificationsContext";
-import { CheckInProvider, useCheckIn } from "../context/CheckInContext";
+import { CheckInProvider } from "../context/CheckInContext";
 import { NudgesProvider } from "../context/NudgesContext";
 import { FitnessProvider } from "../context/FitnessContext";
 import { DevotionalProvider } from "../context/DevotionalContext";
 import { LivingFaithProvider } from "../context/LivingFaithContext";
-import { InspirationProvider } from "../context/InspirationContext";
-import { SavedInspirationsProvider } from "../context/SavedInspirationsContext";
 import { FaithJourneyProvider } from "../context/FaithJourneyContext";
-import { CheatSheetProvider } from "../context/CheatSheetContext";
+import { SpeakLifeProvider } from "../context/SpeakLifeContext";
+import { WisdomProvider } from "../context/WisdomContext";
+import { MyThreeProvider } from "../context/MyThreeContext";
+import { GrowthWheelProvider } from "../context/GrowthWheelContext";
+import { SingleSeasonProvider } from "../context/SingleSeasonContext";
+import { DatingToolkitProvider } from "../context/DatingToolkitContext";
+import { TodayProvider } from "../context/TodayContext";
+import { RecalibrateProvider } from "../context/RecalibrateContext";
+import { JourneyProvider } from "../context/JourneyContext";
+import { ConnectProvider } from "../context/ConnectContext";
+import { InspirationProvider } from "../context/InspirationContext";
+import { SelfChallengeProvider } from "../context/SelfChallengeContext";
 import { Notifications } from "../lib/notificationService";
 import { savePushToken } from "../lib/accountService";
 import { Ionicons } from "@expo/vector-icons";
 import Onboarding from "./onboarding";
-import SignInOptions from "./sign-in-options";
+import { startupDestination } from "../lib/startupRouting";
+import { useReflectionReminder } from "../lib/useReflectionReminder";
 import FirstJourney from "./first-journey";
 import { generateNudges } from "../lib/accountabilityEngine";
 import { signalProvidersUnmounted } from "../lib/deletionState";
@@ -96,6 +105,12 @@ function NotificationResponseHandler() {
         router.push({ pathname: "/(tabs)/challenges" } as any);
         return;
       }
+      // The evening nudge. Opens straight into today's Reflection — the same
+      // door Home's Reflect Tonight card uses, so there is one way in.
+      if (data.type === "reflection_reminder") {
+        router.push({ pathname: "/today", params: { reflect: "1" } } as any);
+        return;
+      }
     };
 
     // Cold start — app was closed and opened via the notification tap.
@@ -112,6 +127,75 @@ function NotificationResponseHandler() {
 
   return null;
 }
+
+/**
+ * What a launch shows before it knows where to go.
+ *
+ * Named, branded and always something. Every hold-here branch in AppShell
+ * renders THIS rather than its own bare spinner, so "still initialising" can
+ * never look like the blank screen this whole fix was about.
+ */
+function StartupScreen({ failed, onRetry }: { failed?: boolean; onRetry?: () => void }) {
+  // Theme-aware. It was pinned to the light background, so in dark mode every
+  // hold-here branch was itself a pale flash — the thing it exists to prevent.
+  const { colors } = useTheme();
+  return (
+    <View style={{
+      flex: 1, backgroundColor: colors.background,
+      alignItems: "center", justifyContent: "center", paddingHorizontal: 32,
+    }}>
+      <Text style={{
+        fontSize: 11, fontWeight: "800", color: colors.mutedForeground,
+        letterSpacing: 2.4, marginBottom: 22,
+      }}>
+        BECOMING+
+      </Text>
+      {failed ? (
+        <>
+          <Text style={{
+            fontSize: 18, lineHeight: 27, fontWeight: "700",
+            color: colors.foreground, textAlign: "center",
+          }}>
+            We couldn't load Becoming+.
+          </Text>
+          <Pressable
+            onPress={onRetry}
+            accessibilityRole="button"
+            accessibilityLabel="Try again"
+            style={{
+              marginTop: 22, paddingVertical: 14, paddingHorizontal: 30,
+              borderRadius: 16, backgroundColor: colors.primary,
+            }}
+          >
+            <Text style={{ fontSize: 13, fontWeight: "800", color: "#111820", letterSpacing: 1.1 }}>
+              TRY AGAIN
+            </Text>
+          </Pressable>
+        </>
+      ) : (
+        <>
+          <ActivityIndicator color={colors.primary} />
+          <Text style={{ fontSize: 15, color: colors.mutedForeground, marginTop: 16 }}>Loading today…</Text>
+        </>
+      )}
+    </View>
+  );
+}
+
+// ── Startup routing ─────────────────────────────────────────────────────────
+//
+// Becoming+ opens on the TODAY TAB and stops there.
+//
+// It used to push `/today` — the daily flow — on every launch, which is what
+// produced the reported blank screen: a pushed route (hence the back arrow)
+// showing a step that had nothing to render. That was the Becoming+ descendant
+// of the Us+ "open the check-in on launch" behaviour, and it is gone rather
+// than conditioned.
+//
+// The rule is now simply: authenticated and onboarded → the tabs, which default
+// to Today. The user decides when to enter their Foundation; Today shows the
+// RECEIVE card until they do. The ONLY intentional jump into RECEIVE is the
+// final onboarding button, which is first-run behaviour and not a launch rule.
 
 function AccountabilityChecker() {
   const { goals }           = useGoals();
@@ -160,6 +244,7 @@ function AccountabilityChecker() {
 function SplashScreen({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const opacity = useRef(new Animated.Value(0)).current;
   const [floorElapsed, setFloorElapsed] = useState(false);
+  const { width, height } = useWindowDimensions();
 
   useEffect(() => {
     Animated.timing(opacity, { toValue: 1, duration: 150, useNativeDriver: true }).start();
@@ -173,12 +258,20 @@ function SplashScreen({ ready, onDone }: { ready: boolean; onDone: () => void })
     }
   }, [floorElapsed, ready]);
 
+  // The artwork is square and already carries its own internal padding, so it's
+  // sized against the SHORTER screen dimension. That keeps generous whitespace
+  // on every device — including landscape and small phones — and guarantees the
+  // wordmark, the blue +, and the tagline are never cropped.
+  const side = Math.min(width, height) * 0.62;
+
   return (
     <View style={{ flex: 1, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
       <Animated.Image
-        source={require("../assets/logo.png")}
-        style={{ width: 180, height: 180, opacity }}
+        source={require("../assets/becoming-splash.png")}
+        style={{ width: side, height: side, opacity }}
         resizeMode="contain"
+        accessibilityRole="image"
+        accessibilityLabel="Becoming+"
       />
     </View>
   );
@@ -187,130 +280,145 @@ function SplashScreen({ ready, onDone }: { ready: boolean; onDone: () => void })
 function AppShell() {
   const {
     onboardingComplete, isLoaded,
-    user, accountId, sessionActive, everOnboarded,
-    isDeletingAccount, resolvingAccount, firstJourneyComplete, firstJourneyStarted,
+    user, accountId,
+    isDeletingAccount, firstJourneyComplete, firstJourneyStarted,
   } = useUser();
+  const { colors } = useTheme();
+
+  // The evening nudge to close the day, kept in step with the time the user
+  // chose. Scheduling lives here because this is where the profile is, and it
+  // only rewrites the notification when the time or the preference changes.
+  useReflectionReminder({
+    reflectionTime: user?.reflectionTime,
+    enabled: user?.enablePushNotifications !== false && onboardingComplete,
+  });
 
   const [splashDone, setSplashDone] = useState(false);
   const contentFade = useRef(new Animated.Value(0)).current;
 
-  const { dailyStatusLoaded } = useCheckIn();
+  // ── The launch decision ──────────────────────────────────────────────────
+  //
+  // Computed BEFORE any early return, so the cross-fade effect below is an
+  // unconditional hook. See the gate further down for the rule itself.
+  const { destination, reason } = startupDestination({
+    isLoaded,
+    onboardingComplete,
+    profileOnboardingCompleted: user?.onboardingCompleted === true,
+  });
 
-  // Home-bound users ALSO wait for today's Daily Check-In status to load, so Home
-  // never renders (or flashes) before the launch check-in decision. Onboarding /
-  // sign-in and users who disabled the check-in are unaffected. (The
-  // CheckInProvider arms a timeout fallback, so this can never hang the splash.)
-  const willRouteHome = sessionActive && onboardingComplete && user?.onboardingCompleted === true;
-  const checkInGate = willRouteHome && user?.enableDailyCheckIn !== false;
-  const splashReady = isLoaded && (!checkInGate || dailyStatusLoaded);
+  // ── Cross-fade between destinations ──────────────────────────────────────
+  //
+  // Onboarding and the tab shell are two different trees, so moving between
+  // them is a swap rather than a navigation — without this it is a hard cut.
+  // Fading the CONTENT (opacity only, native driver) over a background that is
+  // already painted means the ground never changes: the dark stays put and the
+  // new screen resolves onto it.
+  //
+  // This is why the wrapper below carries an explicit backgroundColor. An
+  // Animated.View at opacity < 1 is translucent, so an unpainted one would show
+  // whatever is behind it mid-fade — which is exactly how a white frame gets in.
+  useEffect(() => {
+    if (!splashDone) return;
+    contentFade.setValue(0);
+    Animated.timing(contentFade, {
+      toValue: 1, duration: 200, useNativeDriver: true,
+    }).start();
+  }, [destination, splashDone]);
 
-  // Splash plays first and waits internally for `isLoaded` (and the check-in gate)
-  // before fading out, so there is no separate blank/white gate after it — the
-  // moment splash hands off, real data is already loaded and Home fades in.
+  // The splash waits for local state and NOTHING else.
+  //
+  // It used to also hold for today's Daily Check-In status, so the launch could
+  // make a "check-in decision" — the last of the Us+ startup behaviour. Becoming+
+  // has no check-in and makes no daily decision at launch, so waiting on daily
+  // state only delayed the splash for something nobody reads.
+  const splashReady = isLoaded;
+
+  // Splash plays first and waits internally for `isLoaded` before fading out, so
+  // there is no separate blank/white gate after it — the moment splash hands
+  // off, real data is already loaded and Home fades in.
   if (!splashDone) {
-    return (
-      <SplashScreen
-        ready={splashReady}
-        onDone={() => {
-          setSplashDone(true);
-          Animated.timing(contentFade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
-        }}
-      />
-    );
+    return <SplashScreen ready={splashReady} onDone={() => setSplashDone(true)} />;
   }
 
   // ── Account-deletion teardown gate ───────────────────────────────────────────
   // While a deletion is tearing down listeners and swapping the auth session,
   // hold a full-screen loader so neither Home (with null user) nor onboarding
   // (before the replacement anonymous session is ready) can render.
-  if (isDeletingAccount) {
-    return (
-      <View style={{ flex: 1, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator color={Colors.primary} size="large" />
-      </View>
-    );
-  }
-
-  // ── Post-sign-in profile-resolution gate ─────────────────────────────────────
-  // Right after a returning Apple/email sign-in, hold a full-screen loader while
-  // the account's Firestore profile loads, so neither onboarding nor Home renders
-  // (or flashes) before the Firestore lookup decides the destination. Armed in the
-  // SAME state batch as the auth change, so there is no one-frame onboarding flash.
-  if (resolvingAccount) {
-    return (
-      <View style={{ flex: 1, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator color={Colors.primary} size="large" />
-      </View>
-    );
-  }
+  if (isDeletingAccount) return <StartupScreen />;
 
   // ── Onboarding gate ──────────────────────────────────────────────────────
-  // TWO conditions, both required:
-  //   • onboardingComplete — the local/session flag, as before.
-  //   • user.onboardingCompleted — set only by the Before+ onboarding (Phase 3).
-  // The second is what migrates users from the old build: someone who finished
-  // the Us+ wizard has the first flag but not the second, so they receive the
-  // new onboarding exactly once. After that both are true and it never shows
-  // again — including across a cold launch, because both are restored from
-  // AsyncStorage and (for a real account) accountProfiles/{uid}.
-  const beforePlusOnboardingDone = onboardingComplete && user?.onboardingCompleted === true;
-
-  const destination = !sessionActive ? (everOnboarded ? "SignInOptions (returning)" : "Onboarding (new)")
-    : !beforePlusOnboardingDone ? (onboardingComplete ? "Onboarding (migrating)" : "Onboarding")
-    : "Home";
-
-  console.log("[AppShell] Routing →", destination, {
-    accountId,
-    sessionActive,
-    everOnboarded,
-    onboardingComplete,
-    beforePlusOnboardingDone,
-  });
-
-  // 1. Onboarding wizard not yet finished (finishOnboarding() not yet called) → wizard
-  // 2. Complete → main app
   //
-  // Before+ is solo, so there is NO pairing step between the two: finishing
-  // onboarding is the only gate, and nothing can leave the user waiting on
-  // another account.
+  // The ONLY gate. Onboarded → the tabs (which default to Today); otherwise →
+  // onboarding. The rule itself lives in lib/startupRouting so it can be tested
+  // and printed by the Development Menu without mounting the app; calling it
+  // here rather than restating it is what keeps the two from drifting.
+  //
+  // ── What used to be here ─────────────────────────────────────────────────
+  //
+  // A Firebase-session gate sat above this one: with no live session it
+  // rendered the Us+ Sign In Options screen ("Welcome back", "Sign in to
+  // continue to Before+") for anyone who had onboarded before. Once account
+  // creation was removed from startup there usually WAS no session, so that
+  // branch caught ordinary launches — and Reset Becoming+ hit it too, landing
+  // "start over" on a login screen instead of onboarding.
+  //
+  // Becoming+ has no account and no sign-in, so the gate is gone rather than
+  // conditioned, and the screen it routed to is gone with it. A launch is now
+  // decided by local state alone and cannot depend on the network.
+  //
+  // Two onboarding flags are required, both as before:
+  //   • onboardingComplete — the local/session flag.
+  //   • user.onboardingCompleted — set only by the Becoming+ onboarding.
+  // The second migrates users from the old build: someone who finished the Us+
+  // wizard has the first but not the second, so they receive the Becoming+
+  // onboarding exactly once.
+  //
+  // (`destination` is computed at the top of the component — see the hook there.)
+  console.log("[AppShell] Routing →", destination, { accountId, reason });
+
   let mainContent: React.ReactNode;
 
-  if (!sessionActive) {
-    // ── Firebase auth is the source of truth ─────────────────────────────────
-    // With no live Firebase session (auth.currentUser === null — e.g. right
-    // after Sign Out, which deliberately does not recreate an anonymous user),
-    // the authenticated app shell (bottom tabs) must NEVER render,
-    // regardless of any leftover local profile, onboardingComplete,
-    // accountId, or cached state. The splash above already holds until isLoaded
-    // (which waits for auth to finish restoring), so a legitimately restored
-    // session is never briefly treated as signed out here.
-    //
-    // Which unauthenticated screen depends on onboarding HISTORY (a persistent
-    // flag, not profile/local state):
-    //   • everOnboarded → Sign In Options ("Welcome back") — a RETURNING user
-    //     who signed out never repeats onboarding.
-    //   • otherwise      → onboarding carousel — a brand-new install, or a
-    //     just-deleted account starting completely fresh.
-    mainContent = everOnboarded ? <SignInOptions /> : <Onboarding />;
-  } else if (!beforePlusOnboardingDone) {
+  if (destination !== "today") {
     mainContent = <Onboarding />;
   } else {
-    // First Journey: a brand-new user sees the one-time welcome exactly once,
-    // right after onboarding. It's rendered as a full-screen OVERLAY above the
-    // (mounted) Stack rather than instead of it — so the router stays available
-    // and "Begin Day 1" can navigate straight into today's Gratitude with no
-    // timing hacks. Returning users have firstJourneyComplete === true (set on
-    // completion) and never see it. Once Begin Day 1 flips the flag, this
-    // unmounts, revealing the app underneath. firstJourneyStarted (transient)
-    // hides it during the gratitude → devotional flow; firstJourneyComplete
-    // (persisted) hides it forever after completion.
-    const showFirstJourney = !firstJourneyComplete && !firstJourneyStarted;
+    // ── First Journey: RETIRED (Becoming+) ────────────────────────────────
+    //
+    // The one-time "Welcome to Before+ / Your First Journey" overlay is no
+    // longer part of the experience. It was couple-era Before+ ("Strong
+    // relationships are not built in one big moment", "your first steps
+    // together") and it put a Day 1 checklist — a required gratitude entry and
+    // a full devotional — between onboarding and the actual product.
+    //
+    // Becoming+ opens straight into the loop and teaches itself:
+    //   finish onboarding → Today → RECEIVE.
+    //
+    // Hard-disabled rather than deleted. `app/first-journey.tsx`, the
+    // `firstJourneyComplete` / `firstJourneyStarted` flags, and every user's
+    // stored value are all left exactly as they are, so this is one constant
+    // away from being reversible and the old code can be swept safely later.
+    const FIRST_JOURNEY_ENABLED = false;
+    const showFirstJourney =
+      FIRST_JOURNEY_ENABLED && !firstJourneyComplete && !firstJourneyStarted;
 
     // Stack at root means sub-screens pushed from tabs (memories, plans, calendar, etc.)
     // become real stack screens above the tabs — router.back() returns to the originating tab.
+    //
+    // `contentStyle` is the fix for the white flash between the closing
+    // onboarding screen and the first Foundation step. A native-stack screen
+    // gets its card background from the navigation theme, and Expo Router's
+    // default theme is the LIGHT one — so every screen this navigator mounted
+    // painted near-white for the frames before the screen itself drew, no
+    // matter how dark the screen was. Setting it explicitly means the card is
+    // the app background from the very first frame, and a mounting screen has
+    // nothing to flash.
     mainContent = (
       <>
-        <Stack screenOptions={{ headerShown: false }} />
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: colors.background },
+          }}
+        />
         <AccountabilityChecker />
         <NotificationResponseHandler />
         {showFirstJourney && (
@@ -322,8 +430,10 @@ function AppShell() {
     );
   }
 
+  // Painted, not transparent — see the cross-fade hook above. This is the ground
+  // the whole app sits on during a swap between trees.
   return (
-    <Animated.View style={{ flex: 1, opacity: contentFade }}>
+    <Animated.View style={{ flex: 1, backgroundColor: colors.background, opacity: contentFade }}>
       {mainContent}
     </Animated.View>
   );
@@ -354,16 +464,34 @@ function AuthenticatedApp() {
     <DevotionalProvider>
     <FaithJourneyProvider>
     <LivingFaithProvider>
+    <SpeakLifeProvider>
+    <WisdomProvider>
+    <MyThreeProvider>
+    <GrowthWheelProvider>
+    <SingleSeasonProvider>
+    <DatingToolkitProvider>
+    <TodayProvider>
+    <RecalibrateProvider>
+    <JourneyProvider>
+    <ConnectProvider>
     <InspirationProvider>
-    <SavedInspirationsProvider>
-    <CheatSheetProvider>
+    <SelfChallengeProvider>
         <StatusBar style="auto" />
         <AppShell />
         <PushTokenRegistrar />
         <ProvidersUnmountSignal />
-    </CheatSheetProvider>
-    </SavedInspirationsProvider>
+    </SelfChallengeProvider>
     </InspirationProvider>
+    </ConnectProvider>
+    </JourneyProvider>
+    </RecalibrateProvider>
+    </TodayProvider>
+    </DatingToolkitProvider>
+    </SingleSeasonProvider>
+    </GrowthWheelProvider>
+    </MyThreeProvider>
+    </WisdomProvider>
+    </SpeakLifeProvider>
     </LivingFaithProvider>
     </FaithJourneyProvider>
     </DevotionalProvider>
@@ -378,9 +506,12 @@ function AuthenticatedApp() {
 }
 
 function DeletionLoadingScreen() {
+  // Theme-aware for the same reason as StartupScreen: a hardcoded white here
+  // was a full-screen white frame in dark mode.
+  const { colors } = useTheme();
   return (
-    <View style={{ flex: 1, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
-      <ActivityIndicator color={Colors.primary} size="large" />
+    <View style={{ flex: 1, backgroundColor: colors.background, alignItems: "center", justifyContent: "center" }}>
+      <ActivityIndicator color={colors.primary} size="large" />
     </View>
   );
 }
@@ -393,6 +524,35 @@ function DeletionGate() {
   return isDeletingAccount ? <DeletionLoadingScreen /> : <AuthenticatedApp />;
 }
 
+/**
+ * The ground the entire app is painted on.
+ *
+ * The outermost view that knows the theme, and the backstop for every one of
+ * the transitions above: whenever a layer is mid-fade (translucent), or a
+ * navigator is between screens, or a tree is being swapped for another, THIS is
+ * what shows through. Unpainted, that gap is the window's own background —
+ * white — which is the white frame this whole fix is about.
+ *
+ * Its ancestors (GestureHandlerRootView, SafeAreaProvider) are deliberately
+ * left alone: they sit ABOVE ThemeProvider and so cannot know the user's theme,
+ * and they are never visible because this view is committed in the same render
+ * pass and fills them completely.
+ */
+function ThemedRoot({ children }: { children: React.ReactNode }) {
+  const { colors } = useTheme();
+  return <View style={{ flex: 1, backgroundColor: colors.background }}>{children}</View>;
+}
+
+/** Held while the typefaces load. Inside ThemedRoot, so it paints dark too. */
+function FontGate() {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+      <ActivityIndicator color={colors.primary} size="large" />
+    </View>
+  );
+}
+
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
     PlusJakartaSans_400Regular,
@@ -402,13 +562,12 @@ export default function RootLayout() {
     PlusJakartaSans_800ExtraBold,
   });
 
-  if (!fontsLoaded) {
-    return (
-      <View style={{ flex: 1, backgroundColor: Colors.background, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator color={Colors.primary} size="large" />
-      </View>
-    );
-  }
+  // The font gate is INSIDE the providers rather than returning early above
+  // them. It used to short-circuit the whole tree, which meant the very first
+  // thing a launch drew was a hardcoded near-white screen that no theme could
+  // reach. Rendering it as a child of ThemedRoot instead puts every loading
+  // state on the same painted ground — and mounting the providers a little
+  // earlier only starts the local state load sooner.
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -425,7 +584,9 @@ export default function RootLayout() {
                 {/* UserProvider stays mounted so deleteAccount() can orchestrate;
                     DeletionGate unmounts the entire authenticated tree below it
                     the moment isDeletingAccount flips true. */}
-                <DeletionGate />
+                <ThemedRoot>
+                  {fontsLoaded ? <DeletionGate /> : <FontGate />}
+                </ThemedRoot>
               </DevToolsProvider>
             </UserProvider>
         </ThemeProvider>

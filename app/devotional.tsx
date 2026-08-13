@@ -1104,7 +1104,7 @@ export default function DevotionalScreen() {
 
   const shareVerse = useCallback(() => {
     if (!devotional) return;
-    Share.share({ message: `"${devotional.content.verse}" — ${devotional.content.reference}\n\nFrom today's Before+ devotional` });
+    Share.share({ message: `"${devotional.content.verse}" — ${devotional.content.reference}\n\nFrom today's Becoming+ devotional` });
   }, [devotional]);
 
   const handleBack = () => {

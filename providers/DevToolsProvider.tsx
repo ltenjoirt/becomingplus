@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from "react";
 import { DevFloatingButton } from "../components/dev/DevFloatingButton";
 import { DevMenuSheet } from "../components/dev/DevMenuSheet";
+import { DevDebugLabels } from "../components/dev/DevDebugLabels";
 import { initDevClock } from "../lib/devClock";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Development Tools overlay — Phase 1
 //
 // A single global overlay mounted ONCE near the root layout. It renders the app
-// (children) plus a draggable floating dev button + an (empty for now) dev menu
-// sheet, so the button is reachable from every screen without any per-screen
-// code.
+// (children) plus a draggable floating dev button, the dev menu sheet, and the
+// optional debug-label readout — so all three are reachable from every screen
+// without a single line of per-screen code.
 //
 // PRODUCTION SAFETY: the entire overlay is hard-gated on __DEV__. In production /
 // TestFlight / App Store / release builds (__DEV__ === false) this collapses to a
@@ -35,6 +36,8 @@ function DevToolsOverlay({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
+      {/* Overlay, not an edit to any screen — see DevDebugLabels. */}
+      <DevDebugLabels />
       <DevFloatingButton onPress={() => setMenuOpen(true)} />
       <DevMenuSheet visible={menuOpen} onClose={() => setMenuOpen(false)} />
     </>

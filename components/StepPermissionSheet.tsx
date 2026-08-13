@@ -73,7 +73,7 @@ export function StepPermissionSheet({ visible, onConnected, onManual, onDismiss 
               <Text style={S.body}>
                 {needsInstall
                   ? `To automatically compete in Step Showdown, set up ${serviceName} on this device.`
-                  : "To track your daily steps automatically, allow Before+ to read your step count."}
+                  : "To track your daily steps automatically, allow Becoming+ to read your step count."}
               </Text>
 
               <Pressable style={S.primaryWrap} onPress={onFix} accessibilityRole="button" accessibilityLabel={needsInstall ? `Get ${serviceName}` : "Open Settings"}>

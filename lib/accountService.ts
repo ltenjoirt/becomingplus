@@ -111,47 +111,17 @@ export async function registerUser(accountId: string, name: string): Promise<voi
   }
 }
 
-// Generate an account id that is not already in use, by checking Firestore
-// (users/{accountId}) before accepting it. Retries on collision.
+// ── Account id generation lives in lib/installationId now ───────────────────
 //
-// This is an INTERNAL identifier only: it is never shown to the user, never
-// shared, and never typed in by anyone. It is 10 characters (vs. the 4-digit
-// pairing code it replaces) purely so collisions stay vanishingly rare now that
-// it no longer has to be short enough to read aloud to a partner.
-const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
-function randomAccountId(): string {
-  let out = "";
-  for (let i = 0; i < 10; i++) out += ID_ALPHABET[Math.floor(Math.random() * ID_ALPHABET.length)];
-  return out;
-}
-
-export async function generateUniqueAccountId(maxAttempts = 10): Promise<string> {
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const id = randomAccountId();
-    devLog(`[Account] generateUniqueAccountId: attempt ${attempt} → checking ${id}`);
-    try {
-      const snap = await getDoc(doc(db, "users", id));
-      if (!snap.exists()) {
-        devLog(`[Account] generateUniqueAccountId: ${id} is unique — using it`);
-        return id;
-      }
-      if (__DEV__) console.warn(`[Account] generateUniqueAccountId: ${id} already taken — retrying`);
-    } catch (err: any) {
-      // Auth is guaranteed ready before this runs (callers await
-      // ensureAnonymousAuth), and the users/{id} rule permits reading a
-      // NON-existent doc — so a permission-denied here means the doc EXISTS and
-      // is owned by someone else: the id is TAKEN. Treat it exactly like a
-      // collision (retry), instead of surfacing it as a hard failure.
-      if (err?.code === "permission-denied") {
-        if (__DEV__) console.warn(`[Account] generateUniqueAccountId: ${id} taken (owned) — retrying`);
-        continue;
-      }
-      console.error("[Account] generateUniqueAccountId: Firestore read failed", err);
-      throw err;
-    }
-  }
-  throw new Error("Could not generate a unique account id after " + maxAttempts + " attempts.");
-}
+// `generateUniqueAccountId()` used to sit here. It probed Firestore up to ten
+// times for a free id and threw "Could not generate a unique account id after
+// 10 attempts." when it could not read one — so a first launch could fail
+// because of the network, on an app that does not require an account at all.
+//
+// The probe existed because the id was once a FOUR-DIGIT pairing code that Us+
+// partners read to each other. Nothing reads an id aloud now, so a long local
+// one needs no verification. Removed rather than left dormant: it had exactly
+// one caller, and that caller is the crash.
 
 // Write the user's photo URL to their own user doc.
 export async function updateUserPhotoUrl(accountId: string, url: string | null): Promise<void> {
@@ -238,6 +208,9 @@ export async function saveOnboardingAnswers(
     futureMarriageValues?:  string[];
     selfRatedReadiness?:    number;
     faithPreference?:       string;
+    becomingFocus?:         string[];
+    becomingIntention?:     string;
+    reflectionTime?:        string;
     onboardingCompleted:    boolean;
     onboardingCompletedAt:  string;
   },
@@ -276,7 +249,6 @@ export function listenToAccount(accountId: string, onUpdate: (data: FirestoreUse
 // ── AccountService ─────────────────────────────────────────────────────────────
 export const AccountService = {
   // Account lifecycle
-  generateAccountId: generateUniqueAccountId,
   registerUser,
 
   // Listener

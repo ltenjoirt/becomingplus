@@ -37,6 +37,15 @@ export interface StreakContextType {
   recordActivity: () => Promise<{ streakChanged: boolean; freezeJustUsed: boolean }>;
   freezeJustUsedToday: boolean;
   clearFreezeNotice: () => void;
+  /**
+   * DEV ONLY — mark past dates as active so seeded history shows on the calendar.
+   *
+   * It lives here, rather than in the Dev Menu writing to the user document
+   * directly, because a second write path would be clobbered by this context's
+   * next persist. A no-op in production, and it only ever ADDS days: the streak
+   * counters are untouched, so it cannot manufacture a streak.
+   */
+  devMarkActive: (dates: string[]) => void;
 }
 
 const INITIAL: StreakData = {
@@ -125,6 +134,7 @@ function grantFreezeIfDue(data: StreakData, t: string): StreakData {
 const Ctx = createContext<StreakContextType>({
   streak: INITIAL,
   recordActivity: async () => ({ streakChanged: false, freezeJustUsed: false }),
+  devMarkActive: () => {},
   freezeJustUsedToday: false,
   clearFreezeNotice: () => {},
 });
@@ -163,6 +173,16 @@ export function StreakProvider({ children }: { children: React.ReactNode }) {
       "streakData.lastBothActiveDate": data.lastBothActiveDate,
       "streakData.history":          data.history,
     }).catch(() => {});
+  };
+
+  // DEV ONLY — see the type. Adds dates to `history` through the same
+  // commit/persist pair every other change uses.
+  const devMarkActive = (dates: string[]) => {
+    if (!__DEV__ || dates.length === 0) return;
+    const merged = Array.from(new Set([...(ref.current.history ?? []), ...dates])).sort();
+    const next = { ...ref.current, history: merged };
+    commit(next);
+    persist(next);
   };
 
   // ── Boot: load from AsyncStorage (fast), then validate against Firestore ──
@@ -298,7 +318,7 @@ export function StreakProvider({ children }: { children: React.ReactNode }) {
   const clearFreezeNotice = useCallback(() => setFreezeJustUsedToday(false), []);
 
   return (
-    <Ctx.Provider value={{ streak, recordActivity, freezeJustUsedToday, clearFreezeNotice }}>
+    <Ctx.Provider value={{ streak, recordActivity, freezeJustUsedToday, clearFreezeNotice, devMarkActive }}>
       {children}
     </Ctx.Provider>
   );

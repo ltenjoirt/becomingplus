@@ -1,265 +1,214 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import {
-  View, Text, Pressable, ScrollView, StyleSheet, TextInput, Alert,
-  ActivityIndicator, KeyboardAvoidingView, Platform,
+  View, Text, Pressable, ScrollView, StyleSheet, Modal, ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
+
 import { useTheme } from "../context/ThemeContext";
 import { useUser } from "../context/UserContext";
 import { auth } from "../lib/firebase";
-import { reauthenticateWithApple } from "../lib/appleAuth";
+import { haptic } from "../lib/haptics";
+import { resetBecomingPlus } from "../lib/resetBecomingPlus";
+import { __resetInstallationIdCache } from "../lib/installationId";
 
-// ── Delete Account (Phase 2) ───────────────────────────────────────────────────
-// Explains exactly what is deleted vs kept, reauthenticates real email accounts
-// when required (anonymous/test sessions skip reauth), requires an explicit
-// final confirmation, then delegates the ordered deletion to
-// UserContext.deleteAccount(). On success, deleteAccount() wipes local state,
-// which makes AppShell swap the whole stack for onboarding — so this screen
-// simply unmounts; no manual navigation is needed.
+// ─────────────────────────────────────────────────────────────────────────────
+// Reset Becoming+.
+//
+// Becoming+ is a solo app. There is no account, no sign-in, no partner and
+// nothing shared — so this screen erases one person's own data and hands them a
+// fresh install. It is not account deletion, and it no longer pretends to be.
+//
+// ── What this replaced ───────────────────────────────────────────────────────
+//
+// It was the Us+ "Delete Account" screen: it reauthenticated an email or Apple
+// account, deleted the Firebase Auth user, and explained which shared couple
+// content would "stay with your partner". None of that describes this product.
+// Every trace of it is gone rather than reworded — there is no partner id, no
+// couple id, no pairing, and no auth deletion left in this file.
+//
+// The account-deletion machinery in UserContext is untouched: an app that
+// offers sign-in still has to offer account deletion, and that is a different
+// screen's job.
+// ─────────────────────────────────────────────────────────────────────────────
 
-const DELETES = [
-  "Your profile — name, photo, and private settings",
-  "Your private journal entries and fitness data",
-  "Your daily check-ins and this device's saved data",
-  "Your login and this account itself",
+const WILL_DELETE = [
+  "Your profile and preferences",
+  "Your Foundations and reflections",
+  "Your journal entries",
+  "Your Growth Wheel history",
+  "Your saved inspirations",
+  "Your progress and streaks",
+  "Your Becoming+ settings",
 ];
 
-const KEEPS = [
-  "Your partner's account and everything they created",
-  "Shared couple content (memories, goals, challenges) stays with your partner",
-];
-
-export default function DeleteAccountScreen() {
+export default function ResetBecomingPlusScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const router = useRouter();
-  const { deleteAccount, hasRealAccount } = useUser();
+  const { accountId, resetApp } = useUser();
 
-  const [password, setPassword] = useState("");
-  const [busy,     setBusy]     = useState(false);
-  const [error,    setError]    = useState<string | null>(null);
-  // True when a required data-cleanup step failed: the account was NOT deleted
-  // and the primary action becomes "Retry" (the user has already confirmed).
-  const [retryable, setRetryable] = useState(false);
-
-  // Guards against setState after the ordered deletion unmounts this screen.
-  const mountedRef = useRef(true);
-  useEffect(() => () => { mountedRef.current = false; }, []);
-
-  // Detect provider from the LIVE Firebase user. Email/password accounts show a
-  // password field; Apple accounts reauthenticate via a fresh Apple sheet on
-  // delete; anonymous/test sessions need no reauth.
-  const currentUser = auth.currentUser;
-  const isPasswordAccount =
-    hasRealAccount && !!currentUser && currentUser.providerData.some(p => p.providerId === "password");
-  const isAppleAccount =
-    hasRealAccount && !!currentUser && currentUser.providerData.some(p => p.providerId === "apple.com");
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  React.useEffect(() => () => { mounted.current = false; }, []);
 
   const S = makeStyles(colors);
 
-  const runDeletion = async () => {
+  const run = async () => {
     if (busy) return;
     setBusy(true);
-    setError(null);
-    setRetryable(false);
+    haptic("light");
 
-    try {
-      // ── Reauthenticate BEFORE deletion (Firebase requires recent auth for
-      //    deleteUser). Apple → fresh Apple sheet; email/password → password. ──
-      if (isAppleAccount) {
-        const res = await reauthenticateWithApple();
-        if (!res.ok) {
-          if (mountedRef.current) {
-            if (!("cancelled" in res && res.cancelled)) {
-              setError(("error" in res && res.error) ? res.error : "Couldn't verify your Apple sign-in. Please try again.");
-            }
-            setBusy(false);
-          }
-          return;   // account NOT deleted; stay on screen
-        }
-      } else if (isPasswordAccount) {
-        if (!currentUser?.email) {
-          if (mountedRef.current) { setError("Couldn't verify your account. Please sign in again."); setBusy(false); }
-          return;
-        }
-        try {
-          const cred = EmailAuthProvider.credential(currentUser.email, password);
-          await reauthenticateWithCredential(currentUser, cred);
-        } catch (e: any) {
-          const wrong = e?.code === "auth/invalid-credential" || e?.code === "auth/wrong-password";
-          if (mountedRef.current) {
-            setError(wrong ? "Incorrect password. Please try again." : (e?.message ?? "Couldn't verify your password."));
-            setBusy(false);
-          }
-          return;
-        }
-      }
-
-      // ── Delete (stop listeners → data → deleteUser → verify null → wipe). ────
-      const result = await deleteAccount();
-
-      if (!result.ok) {
-        // deleteUser did NOT complete — the screen is still mounted; show the
-        // exact Firebase code + message and stay put (nothing was cleared).
-        if (mountedRef.current) {
-          const code = result.code ? ` (${result.code})` : "";
-          setError(`${result.error ?? "Couldn't delete your account. Please try again."}${code}`);
-          setRetryable(true);
-          setBusy(false);
-        }
-        return;
-      }
-      // On success: deleteAccount() verified auth.currentUser is null, cleared
-      // state, and AppShell now renders the Welcome screen — this screen
-      // unmounts. Intentionally no setState here.
-    } catch (e: any) {
-      if (mountedRef.current) {
-        setError(`${e?.message ?? "Something went wrong. Please try again."}${e?.code ? ` (${e.code})` : ""}`);
-        setBusy(false);
-      }
+    const res = await resetBecomingPlus({
+      accountId,
+      uid: auth.currentUser?.uid ?? null,
+    });
+    if (__DEV__ && res.errors.length) {
+      console.warn("[Reset] finished with non-fatal errors:", res.errors.join(", "));
     }
-  };
 
-  const confirmThenDelete = () => {
-    if (busy) return;
-    if (isPasswordAccount && !password) {
-      setError("Enter your password to confirm.");
-      return;
-    }
-    Alert.alert(
-      "Delete Account?",
-      "This permanently deletes your account and personal data. This cannot be undone.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Delete", style: "destructive", onPress: runDeletion },
-      ],
-    );
+    // In-memory state last, so nothing re-persists what was just removed.
+    __resetInstallationIdCache();
+    resetApp();
+
+    if (mounted.current) { setBusy(false); setConfirming(false); }
+
+    // Onboarding, never back. `resetApp` also drops the onboarding flags, so the
+    // root gate renders onboarding on its own — this is guarded because that
+    // swap can unmount the router stack out from under the call.
+    try { router.replace("/onboarding" as never); } catch { /* gate has it */ }
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <View style={[S.screen, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 14 }]}>
-        {/* Back / Cancel */}
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={[S.header, { paddingTop: insets.top + 6 }]}>
         <Pressable
-          style={[S.backBtn, { backgroundColor: colors.card, borderColor: colors.border + "60" }]}
-          onPress={() => router.back()}
-          disabled={busy}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
+          onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/" as never))}
+          hitSlop={14} style={S.backBtn}
+          accessibilityRole="button" accessibilityLabel="Back"
         >
-          <Ionicons name="arrow-back" size={20} color={colors.foreground} />
+          <Ionicons name="chevron-back" size={24} color={colors.foreground} />
         </Pressable>
-
-        <ScrollView contentContainerStyle={S.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <View style={[S.iconBadge, { backgroundColor: "#EF444418" }]}>
-            <Ionicons name="trash-outline" size={26} color="#EF4444" />
-          </View>
-
-          <Text style={[S.title, { color: colors.foreground }]}>Delete Account</Text>
-          <Text style={[S.subtitle, { color: colors.mutedForeground }]}>
-            This permanently deletes your account and personal data. It cannot be undone.
-          </Text>
-
-          {/* What will be deleted */}
-          <View style={[S.card, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
-            <Text style={[S.cardLabel, { color: "#EF4444" }]}>WHAT WILL BE DELETED</Text>
-            {DELETES.map(item => (
-              <View key={item} style={S.row}>
-                <Ionicons name="close-circle" size={17} color="#EF4444" style={{ marginTop: 1 }} />
-                <Text style={[S.rowText, { color: colors.foreground }]}>{item}</Text>
-              </View>
-            ))}
-          </View>
-
-          {/* What will remain */}
-          <View style={[S.card, { backgroundColor: colors.card, borderColor: colors.border + "40" }]}>
-            <Text style={[S.cardLabel, { color: "#22C55E" }]}>WHAT WILL REMAIN</Text>
-            {KEEPS.map(item => (
-              <View key={item} style={S.row}>
-                <Ionicons name="checkmark-circle" size={17} color="#22C55E" style={{ marginTop: 1 }} />
-                <Text style={[S.rowText, { color: colors.foreground }]}>{item}</Text>
-              </View>
-            ))}
-          </View>
-
-          {/* Reauthentication (email/password accounts only) */}
-          {isPasswordAccount && (
-            <View style={{ gap: 8 }}>
-              <Text style={[S.cardLabel, { color: colors.mutedForeground }]}>CONFIRM YOUR PASSWORD</Text>
-              <TextInput
-                style={[S.input, { backgroundColor: colors.card, borderColor: colors.border + "70", color: colors.foreground }]}
-                value={password}
-                onChangeText={(t) => { setPassword(t); if (error) setError(null); }}
-                placeholder="Your password"
-                placeholderTextColor={colors.mutedForeground}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={!busy}
-              />
-            </View>
-          )}
-
-          {!!error && (
-            <Text style={S.errorText}>{error}</Text>
-          )}
-        </ScrollView>
-
-        {/* Actions — pinned above the safe area */}
-        <View style={{ gap: 10, paddingHorizontal: 24 }}>
-          <Pressable
-            style={[S.deleteBtn, { opacity: busy ? 0.7 : 1 }]}
-            onPress={retryable ? runDeletion : confirmThenDelete}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel={retryable ? "Retry deleting my account" : "Delete my account"}
-          >
-            {busy ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Text style={S.deleteBtnText}>{retryable ? "Retry" : "Delete My Account"}</Text>
-            )}
-          </Pressable>
-
-          <Pressable
-            style={S.cancelBtn}
-            onPress={() => router.back()}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Cancel"
-          >
-            <Text style={[S.cancelBtnText, { color: colors.mutedForeground }]}>Cancel</Text>
-          </Pressable>
-        </View>
+        <View style={S.backBtn} />
       </View>
-    </KeyboardAvoidingView>
+
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: insets.bottom + 40 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={S.title}>Reset Becoming+</Text>
+        <Text style={S.subtitle}>
+          This permanently removes your Becoming+ data from this device and starts
+          you over. This cannot be undone.
+        </Text>
+
+        <Text style={S.sectionLabel}>WHAT WILL BE DELETED</Text>
+        <View style={S.list}>
+          {WILL_DELETE.map(item => (
+            <View key={item} style={S.row}>
+              <View style={S.dot} />
+              <Text style={S.rowText}>{item}</Text>
+            </View>
+          ))}
+        </View>
+
+        <Pressable
+          onPress={() => { haptic("light"); setConfirming(true); }}
+          style={S.destructive}
+          accessibilityRole="button"
+          accessibilityLabel="Reset Becoming+"
+        >
+          <Text style={S.destructiveText}>Reset Becoming+</Text>
+        </Pressable>
+      </ScrollView>
+
+      {/* ── Confirmation ──────────────────────────────────────────────────── */}
+      <Modal visible={confirming} transparent animationType="fade"
+        onRequestClose={() => !busy && setConfirming(false)}>
+        <View style={S.overlay}>
+          <View style={S.sheet}>
+            <Text style={S.sheetTitle}>Start over?</Text>
+            <Text style={S.sheetBody}>
+              This will permanently erase your Becoming+ progress and return you to
+              the beginning.
+            </Text>
+
+            {busy ? (
+              <View style={S.busy}><ActivityIndicator color={colors.primary} /></View>
+            ) : (
+              <>
+                <Pressable onPress={run} style={S.sheetDestructive}
+                  accessibilityRole="button" accessibilityLabel="Reset Becoming+">
+                  <Text style={S.sheetDestructiveText}>Reset Becoming+</Text>
+                </Pressable>
+                <Pressable onPress={() => setConfirming(false)} style={S.sheetCancel}
+                  accessibilityRole="button" accessibilityLabel="Cancel">
+                  <Text style={S.sheetCancelText}>Cancel</Text>
+                </Pressable>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }
 
+/**
+ * The one non-brand colour in the app, and the reason it is allowed: red is the
+ * universally understood signal for an irreversible action, and recolouring it
+ * to match a palette would make it read as decoration.
+ */
+const DESTRUCTIVE = "#DC2626";
+
 const makeStyles = (c: ReturnType<typeof useTheme>["colors"]) => StyleSheet.create({
-  screen:   { flex: 1, paddingHorizontal: 4 },
-  backBtn:  { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center", borderWidth: 1, marginLeft: 20 },
+  header:  { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingBottom: 6 },
+  backBtn: { width: 40, height: 40, alignItems: "flex-start", justifyContent: "center" },
 
-  body:     { paddingHorizontal: 24, paddingTop: 18, paddingBottom: 24, gap: 16 },
-  iconBadge:{ width: 56, height: 56, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  title: {
+    fontSize: 30, fontWeight: "800", color: c.foreground,
+    letterSpacing: -0.7, marginTop: 10,
+  },
+  subtitle: { fontSize: 15.5, lineHeight: 24, color: c.mutedForeground, marginTop: 12 },
 
-  title:    { fontSize: 28, fontWeight: "800", letterSpacing: -0.5 },
-  subtitle: { fontSize: 15, fontWeight: "500", lineHeight: 22, marginTop: -4 },
+  sectionLabel: {
+    fontSize: 10, fontWeight: "800", color: c.mutedForeground,
+    letterSpacing: 1.3, marginTop: 40, marginBottom: 14,
+  },
+  list: { gap: 13 },
+  row:  { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  dot: {
+    width: 4, height: 4, borderRadius: 2, marginTop: 9,
+    backgroundColor: c.mutedForeground,
+  },
+  rowText: { flex: 1, fontSize: 15.5, lineHeight: 23, color: c.foreground },
 
-  card:     { borderWidth: 1, borderRadius: 18, padding: 16, gap: 10 },
-  cardLabel:{ fontSize: 11.5, fontWeight: "800", letterSpacing: 1, textTransform: "uppercase" },
-  row:      { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  rowText:  { flex: 1, fontSize: 14.5, fontWeight: "500", lineHeight: 20 },
+  destructive: {
+    marginTop: 44, paddingVertical: 17, borderRadius: 18,
+    borderWidth: 1, borderColor: DESTRUCTIVE + "66", alignItems: "center",
+  },
+  destructiveText: { fontSize: 15.5, fontWeight: "800", color: DESTRUCTIVE },
 
-  input:    { borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 16, height: 52, fontSize: 16, fontWeight: "500" },
-  errorText:{ fontSize: 13.5, fontWeight: "600", color: "#EF4444", textAlign: "center" },
+  overlay: {
+    flex: 1, backgroundColor: "rgba(0,0,0,0.5)",
+    alignItems: "center", justifyContent: "center", paddingHorizontal: 28,
+  },
+  sheet: {
+    width: "100%", borderRadius: 24, padding: 24,
+    backgroundColor: c.card, borderWidth: 1, borderColor: c.border,
+  },
+  sheetTitle: { fontSize: 21, fontWeight: "800", color: c.foreground, letterSpacing: -0.4 },
+  sheetBody:  { fontSize: 15, lineHeight: 23, color: c.mutedForeground, marginTop: 10 },
 
-  deleteBtn:    { backgroundColor: "#EF4444", borderRadius: 16, height: 54, alignItems: "center", justifyContent: "center" },
-  deleteBtnText:{ fontSize: 16, fontWeight: "800", color: "#fff" },
-  cancelBtn:    { height: 48, alignItems: "center", justifyContent: "center" },
-  cancelBtnText:{ fontSize: 15, fontWeight: "700" },
+  sheetDestructive: {
+    marginTop: 22, paddingVertical: 15, borderRadius: 16,
+    backgroundColor: DESTRUCTIVE, alignItems: "center",
+  },
+  sheetDestructiveText: { fontSize: 15.5, fontWeight: "800", color: "#FFFFFF" },
+  sheetCancel:     { marginTop: 10, paddingVertical: 14, alignItems: "center" },
+  sheetCancelText: { fontSize: 15.5, fontWeight: "700", color: c.mutedForeground },
+
+  busy: { marginTop: 26, alignItems: "center" },
 });

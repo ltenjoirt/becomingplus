@@ -1,0 +1,937 @@
+import React, { useMemo, useState, useEffect, useRef } from "react";
+import {
+  View, Text, ScrollView, Pressable, StyleSheet, TextInput,
+  KeyboardAvoidingView, Platform, Animated, useWindowDimensions, ActivityIndicator,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { useRouter, useLocalSearchParams } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
+
+import { EveningReflection } from "../components/EveningReflection";
+import { useTheme, FullThemeColors } from "../context/ThemeContext";
+import { useUser, userDisplayName } from "../context/UserContext";
+import { useToday } from "../context/TodayContext";
+import { useRecalibrate } from "../context/RecalibrateContext";
+import { useStreak } from "../context/StreakContext";
+
+import { devNow } from "../lib/devClock";
+import { useLocalDateKey } from "../lib/dailyCycle";
+import { haptic } from "../lib/haptics";
+import { scriptureForDisplay } from "../lib/proverbOfTheDay";
+import { useFoundationToday } from "../lib/foundationScripture";
+import { faithEnabled } from "../constants/onboardingContent";
+import {
+  advance, withScripture, withAction, withLived, withCarryTruth, withIdentity,
+  isActionDone, actionFitsIdentity, carryFitsIdentity,
+  inMorningFlow, startReflection, toReflectionQuestions,
+  backToReview, enterReflection, withEveningReflection, type EveningAnswers,
+  stepIndex, STEP_ORDER, TOTAL_STEPS, resumeAt, type TodayStep,
+  type TodayState,
+} from "../lib/todayFlow";
+import {
+  TODAY_COPY, IDENTITY_WORDS, IDENTITY_MAX, becomeCta,
+} from "../constants/todayContent";
+import { IdentityWheel } from "../components/IdentityWheel";
+import { actionById } from "../lib/becomingActions";
+import { migrateGrowthAreas, type BecomingAreaId } from "../constants/becomingAreas";
+import { currentFocus, isRecalibrationDue } from "../lib/recalibration";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Today — the morning loop.
+//
+//   BECOME → RECEIVE → CARRY → LIVE → (quiet summary)
+//
+// A guided flow, not a dashboard. ONE step and ONE primary action are visible at
+// a time; nothing else on the screen competes with the CTA.
+//
+// Everything here reads from systems that already existed — the Proverbs of the
+// Day engine, My 3, and the Becoming Action library. This screen sequences them;
+// it owns no content of its own.
+//
+// After GO LIVE IT the screen collapses to a summary and stays there. It does
+// not restart, congratulate, or offer a next thing. That restraint is the
+// product: five minutes here, the rest of the day out there.
+// ─────────────────────────────────────────────────────────────────────────────
+
+function greetingForHour(h: number): string {
+  if (h < 12) return "Good morning";
+  if (h < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+/** The one primary action for a step. Hoisted so it isn't remounted per keystroke. */
+function PrimaryCTA({ label, onPress, disabled, colors, S }: {
+  label: string; onPress: () => void; disabled?: boolean;
+  colors: FullThemeColors; S: ReturnType<typeof makeStyles>;
+}) {
+  return (
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }} style={{ marginTop: 30 }}>
+      <LinearGradient
+        colors={disabled ? [colors.border, colors.border] : colors.ctaGradient}
+        start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+        style={S.cta}
+      >
+        <Text style={[S.ctaText, disabled && { color: colors.mutedForeground }]}>{label}</Text>
+      </LinearGradient>
+    </Pressable>
+  );
+}
+
+/** One label/value pair in LIVE's compact recap. */
+function RecapLine({ label, value, S }: {
+  label: string; value?: string; S: ReturnType<typeof makeStyles>;
+}) {
+  if (!value) return null;
+  return (
+    <View style={S.recapLine}>
+      <Text style={S.recapLabel}>{label}</Text>
+      <Text style={S.recapValue}>{value}</Text>
+    </View>
+  );
+}
+
+/**
+ * One line of the Today summary.
+ *
+ * Read-only until `onToggle` is supplied, which only happens in the quiet state
+ * after GO LIVE IT. No count, no percentage, no reward — a line either has a
+ * mark against it or it doesn't.
+ */
+function SummaryRow({ text, done, onToggle, colors, S }: {
+  text: string; done?: boolean; onToggle?: () => void;
+  colors: FullThemeColors; S: ReturnType<typeof makeStyles>;
+}) {
+  if (!text) return null;
+  if (!onToggle) return <Text style={S.summaryValue}>{text}</Text>;
+  return (
+    <Pressable
+      onPress={onToggle}
+      style={S.summaryRow}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: !!done }}
+      accessibilityLabel={text}
+      hitSlop={6}
+    >
+      <Ionicons
+        name={done ? "checkmark-circle" : "ellipse-outline"}
+        size={21}
+        color={done ? colors.purple : colors.border}
+      />
+      <Text style={[S.summaryValue, { flex: 1, marginBottom: 0 },
+                    done && { color: colors.mutedForeground, textDecorationLine: "line-through" }]}>
+        {text}
+      </Text>
+    </Pressable>
+  );
+}
+
+/**
+ * One page of the formation pager.
+ *
+ * Each step scrolls independently, so a long RECEIVE does not drag CARRY's
+ * scroll position with it, and returning to a step finds it where it was left.
+ */
+function FormationPage({ width, bottomInset, children }: {
+  width: number; bottomInset: number; children: React.ReactNode;
+}) {
+  return (
+    <ScrollView
+      style={{ width }}
+      contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: bottomInset + 48 }}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+export default function TodayScreen() {
+  const insets   = useSafeAreaInsets();
+  const router   = useRouter();
+  const { colors } = useTheme();
+  const { user }   = useUser();
+  const S = useMemo(() => makeStyles(colors), [colors]);
+
+  const dateKey = useLocalDateKey();       // re-renders at local midnight
+  const now     = devNow();
+
+  const { today: stored, loading, save, recentActionIds, rememberAction } = useToday();
+  const { history: recalHistory } = useRecalibrate();
+  const { recordActivity } = useStreak();
+
+  const state = stored;
+
+
+  // ── Two-way paging: FURTHEST vs VISIBLE ───────────────────────────────────
+  //
+  // These are deliberately different things, and conflating them is what makes
+  // reverse paging impossible:
+  //
+  //   furthestStep — how far forward the user has legitimately unlocked. Owned
+  //                  by TodayState. Only a CTA moves it, and it never goes down.
+  //   visibleStep  — which already-reached step is on screen right now. Local
+  //                  to this visit. Swiping changes ONLY this.
+  //
+  // Swiping backward therefore cannot touch completion, answers, or progress —
+  // there is no code path from a swipe to `save()`.
+  const { step: requestedStep, reflect } = useLocalSearchParams<{ step?: string; reflect?: string }>();
+  // Arriving from Today's Reflect Tonight card. Applied once — the user can
+  // still back out, and re-entering is their choice rather than a loop.
+  const enteredReflection = useRef(false);
+  useEffect(() => {
+    if (reflect !== "1" || enteredReflection.current) return;
+    enteredReflection.current = true;
+    const next = enterReflection(state);
+    if (next.step !== state.step) save(next);
+  }, [reflect]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const furthestStep = state.step;
+  const furthestIdx  = stepIndex(furthestStep);
+  const paging       = inMorningFlow(state);   // no pager in living / reflect
+
+  const { width: PAGE_W } = useWindowDimensions();
+
+  // THE source of truth for where the pager is. The back arrow, the CTAs, the
+  // swipe and the dots all read and write this one number — nothing keeps a
+  // navigation position of its own.
+  const initialIdx = useRef(stepIndex(resumeAt(state, requestedStep))).current;
+  const [visibleIdx, setVisibleIdx] = useState(initialIdx);
+
+  const step: TodayStep = paging
+    ? (STEP_ORDER[Math.min(visibleIdx, furthestIdx)] ?? furthestStep)
+    : furthestStep;
+
+  // ── The pager ─────────────────────────────────────────────────────────────
+  // All four steps are laid out side by side and the row is translated. That is
+  // what lets the next page follow the finger: there is nothing to mount or
+  // swap mid-gesture, only a transform to move.
+  const pagerX  = useRef(new Animated.Value(-initialIdx * PAGE_W)).current;
+  const dragRef = useRef(0);                 // where the row sat when the drag began
+
+  const restingX = (i: number) => -i * PAGE_W;
+
+  const settle = (i: number) => {
+    Animated.spring(pagerX, {
+      toValue: restingX(i), useNativeDriver: true,
+      damping: 26, stiffness: 260, mass: 0.9, overshootClamping: true,
+      restDisplacementThreshold: 0.4, restSpeedThreshold: 0.4,
+    }).start();
+  };
+
+  /**
+   * Move the pager. The single entry point — every control goes through it.
+   *
+   * `ceiling` is how far forward movement is allowed. It is a parameter rather
+   * than always `furthestIdx` because a CTA unlocks the next step and moves to
+   * it in the same action: the ceiling it needs is the one it is creating, not
+   * the one still rendered.
+   */
+  const moveTo = (i: number, ceiling: number) => {
+    const target = Math.max(0, Math.min(i, ceiling));
+    if (target !== visibleIdx) haptic("light");
+    setVisibleIdx(target);
+    settle(target);
+  };
+  const goTo = (i: number) => moveTo(i, furthestIdx);
+
+  // Re-seat on rotation only. Anything else would snap the row mid-spring.
+  useEffect(() => { pagerX.setValue(restingX(visibleIdx)); },
+    [PAGE_W]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * Horizontal pan → page, tracking the finger.
+   *
+   * `activeOffsetX` means a gesture only becomes a page turn after real
+   * horizontal travel, and `failOffsetY` hands it to the vertical ScrollView the
+   * moment it looks like a scroll — so reading a long step never turns a page.
+   *
+   * Travel is clamped to what has actually been unlocked: swiping cannot carry
+   * the user past a step they have not completed, and the row refuses to move
+   * rather than snapping back from somewhere it was never allowed to be.
+   */
+  const pageGesture = Gesture.Pan()
+    .activeOffsetX([-20, 20])
+    .failOffsetY([-14, 14])
+    .onBegin(() => { dragRef.current = restingX(Math.min(visibleIdx, furthestIdx)); })
+    .onUpdate(e => {
+      const raw = dragRef.current + e.translationX;
+      pagerX.setValue(Math.max(restingX(furthestIdx), Math.min(raw, 0)));
+    })
+    .onEnd(e => {
+      const travelled = e.translationX;
+      const flick     = Math.abs(e.velocityX) > 520;
+      const far       = Math.abs(travelled) > PAGE_W * 0.28;
+      let target = visibleIdx;
+      if (flick || far) target = travelled < 0 ? visibleIdx + 1 : visibleIdx - 1;
+      goTo(target);
+    });
+
+  /**
+   * Save a step's answer, then move on by exactly one page.
+   *
+   * `advance` walks the STORED pointer forward and only ever from the live
+   * edge — so re-confirming an earlier step while reviewing saves the change
+   * without skipping every step in between. The pager still moves one step,
+   * which is what the button says it will do.
+   */
+  const commitStep = (next: TodayState) => {
+    const atLiveEdge = step === furthestStep;
+    const saved = atLiveEdge ? advance(next, now) : next;
+    save(saved);
+    // Exactly one page forward, against the ceiling this save just created.
+    // Computing it here rather than waiting for the store to round-trip means
+    // there is no window where the clamp still sees the old ceiling.
+    moveTo(stepIndex(step) + 1, stepIndex(saved.step));
+  };
+
+  // ── RECEIVE content ───────────────────────────────────────────────────────
+  //
+  // Today's Scripture, and nothing else — personalised by the areas chosen at
+  // onboarding, weighted rather than filtered, and fixed for the local day.
+  //
+  // Once RECEIVE has been completed the SAVED passage wins over anything the
+  // draw would produce, which is what makes CARRY certain it is drawing from
+  // the verse the user actually received.
+  const {
+    passage: proverb, ready: scriptureReady, carry, action: drawnAction,
+  } = useFoundationToday();
+  // NLT when the licence allows it, the shipped public-domain text otherwise,
+  // always credited to whichever it really is.
+  const scripture = proverb ? scriptureForDisplay(proverb) : null;
+
+  // ── BECOME content ────────────────────────────────────────────────────────
+  // The user's chosen growth areas become the focus until RECALIBRATE exists.
+  // Rotated by day so a multi-area user isn't handed the same area every day.
+  const faithOn = faithEnabled(user?.faithPreference);
+  const focusArea: BecomingAreaId | null = useMemo(() => {
+    // The weekly Growth Wheel choice wins. It only WEIGHTS the draw (see
+    // FOCUS_WEIGHT) — variety survives, the focus just comes up more often.
+    const weekly = currentFocus(recalHistory, now);
+    if (weekly) return weekly;
+    // Before the first recalibration, fall back to the areas chosen at
+    // onboarding, rotated by day so a multi-area user isn't handed one area.
+    const areas = migrateGrowthAreas(user?.growthAreas as string[] | undefined);
+    if (areas.length === 0) return null;
+    const dayNo = Math.floor(now.getTime() / 86_400_000);
+    return areas[dayNo % areas.length];
+  }, [recalHistory, user?.growthAreas, dateKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A quiet invitation, never a blocking modal and never a timer.
+  const recalDue = isRecalibrationDue(recalHistory, now);
+
+  // ── LIVE content ──────────────────────────────────────────────────────────
+  //
+  // The action practices the identity BECOME recorded — `state.identity` is the
+  // authoritative value, and nothing here picks a category of its own.
+  //
+  // It is drawn ONCE, the moment LIVE is first shown, and persisted immediately.
+  // Picking during render would hand out a different action on every re-render;
+  // picking on the CTA would let someone reroll by leaving and coming back. The
+  // only thing that draws again is the identity itself changing, which is a
+  // different answer rather than another roll of the same one.
+  const identityDrawnFor = state.identity?.trim() || undefined;
+  const drawnFor = useRef<string | undefined>(undefined);
+  // A saved id that no longer resolves — content removed, or a record written
+  // before LIVE drew from the identity library — counts as no action at all, so
+  // the day repairs itself rather than showing an empty step forever.
+  const savedAction = state.actionId ? actionById(state.actionId) ?? null : null;
+
+  useEffect(() => {
+    if (step !== "live") return;
+    if (actionFitsIdentity(state) && savedAction) return;
+    if (drawnFor.current === identityDrawnFor && savedAction) return;
+    const picked = drawnAction;
+    if (!picked) return;
+    drawnFor.current = identityDrawnFor;
+    rememberAction(picked.id);
+    save(withAction(state, picked.id, picked.area, identityDrawnFor));
+  }, [step, state.actionId, state.actionIdentity, identityDrawnFor, drawnAction?.id, savedAction?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // What LIVE renders: the recorded action, or — for the moment before the save
+  // lands — the one just drawn for it. Never nothing while a draw exists.
+  const action = savedAction ?? drawnAction;
+
+  // ── CARRY / BECOME inputs ─────────────────────────────────────────────────
+  // Hydrated from what was already stored, so stepping back never loses a
+  // choice the user already made.
+  const [identity, setIdentity] = useState(state.identity ?? "");
+  const [writingIdentity, setWritingIdentity] = useState(false);
+
+  // What the wheel should be sitting on. A typed identity is not on the wheel,
+  // so it opens where the user last left it rather than jumping to the top.
+  const wheelWord = IDENTITY_WORDS.includes(identity as never)
+    ? identity
+    : IDENTITY_WORDS[0];
+
+  // ── CARRY content ─────────────────────────────────────────────────────────
+  //
+  // GIVEN, not chosen. Drawn from what the identity and the verse agree on, so
+  // it says the same thing RECEIVE just said. A SAVED truth wins — a day
+  // already underway keeps the words the user accepted — unless it was drawn
+  // for an identity they have since changed.
+  const truth = (carryFitsIdentity(state) ? state.truth : carry?.text) ?? "";
+
+  // The reference exactly as RECEIVE saved it. Only the citation is shown —
+  // repeating the passage here would make CARRY a second reading screen.
+  const carryRef = state.scriptureRef ?? proverb?.reference ?? null;
+
+  // ── Advancing ─────────────────────────────────────────────────────────────
+  const onReceive = () => {
+    haptic("light");
+    let next = state;
+    // Recorded WITH the identity it was chosen for, so a later change to
+    // BECOME can be detected rather than leaving a verse for a person the user
+    // no longer said they needed to be.
+    if (proverb) next = withScripture(next, proverb.id, proverb.reference, state.identity);
+    commitStep(next);
+  };
+
+  const onCarry = () => {
+    if (!truth.trim()) return;
+    haptic("light");
+    // Recorded with the identity it was drawn for, so changing BECOME before
+    // the day is finished invalidates it alongside the Scripture.
+    commitStep(withCarryTruth(state, truth, state.identity));
+  };
+
+  const onBecome = () => {
+    if (!identity.trim()) return;
+    haptic("light");
+    commitStep(withIdentity(state, identity));
+  };
+
+  const onLive = () => {
+    haptic("success");
+    save(withLived(state, now));
+    // The final commitment. Everything before this is editable; this is the
+    // point the formation is done, so the flow closes and hands back to Today.
+    // The quiet post-Live state and Reflect remain reachable from Home's card.
+    leave();
+    // Completing the loop is what "active today" means in Becoming+. Without
+    // this nothing wrote streak.history any more, so Home's week strip could
+    // never highlight a past day. Uses the existing store — no new system.
+    recordActivity().catch(() => {});
+  };
+
+  const onToQuestions   = () => { haptic("light"); save(toReflectionQuestions(state)); };
+  /** CLOSE THE DAY — writes onto today's own record and closes it. */
+  const onFinishReflection = (answers: EveningAnswers) => {
+    save(withEveningReflection(state, answers, now));
+    // Back to Today, which now shows the closed day rather than a fifth screen.
+    leave();
+  };
+
+  // ── Marking things done, only after the day has been lived ────────────────
+  // The pre-LIVE summary stays read-only: it says what matters today, and a
+  // checkbox there would turn it into a task list before the day has happened.
+  /**
+   * Leaving this screen.
+   *
+   * `router.back()` on its own throws "The action 'GO_BACK' was not handled by
+   * any navigator" whenever there is no history — opening /today directly, or
+   * reloading while on it. The arrow must always land somewhere, so when there
+   * is nothing behind us we replace with Home rather than calling a navigation
+   * that cannot succeed.
+   */
+  const leave = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/" as never);
+  };
+
+  // ── Header ────────────────────────────────────────────────────────────────
+  const idx = stepIndex(step);
+  const Header = (
+    <View style={[S.header, { paddingTop: insets.top + 6 }]}>
+      {/* Inside the reflection questions, Back means "let me look again" rather
+          than "leave" — the review is one tap away and losing typed answers to a
+          mis-tap would be the worst moment for it. */}
+      <Pressable
+        onPress={() => {
+          if (step === "reflect_write") return save(backToReview(state));
+          // Inside the pager, Back is previous-step navigation. It only leaves
+          // the flow from RECEIVE, where there is no previous step.
+          if (paging && visibleIdx > 0) return goTo(visibleIdx - 1);
+          leave();
+        }}
+        hitSlop={14} style={S.backBtn}
+        accessibilityRole="button"
+        accessibilityLabel={
+          step === "reflect_write" ? "Back to today's review"
+          : paging && visibleIdx > 0 ? `Back to ${STEP_ORDER[visibleIdx - 1]}`
+          : "Close Today"
+        }>
+        <Ionicons name="chevron-back" size={24} color={colors.foreground} />
+      </Pressable>
+
+      {/* Position, not progress. The elongated dot is simply where the pager
+          is; the others stay subtle whether or not they have been completed,
+          because swiping past a step is not the same as finishing it. */}
+      {paging ? (
+        <View style={S.dots} accessibilityRole="progressbar"
+          accessibilityLabel={`Step ${idx + 1} of ${TOTAL_STEPS}`}>
+          {STEP_ORDER.map((s, i) => (
+            <View key={s} style={[
+              S.dot,
+              i === idx && { backgroundColor: colors.primary, width: 18 },
+            ]} />
+          ))}
+        </View>
+      ) : <View style={S.dots} />}
+
+      <View style={S.backBtn} />
+    </View>
+  );
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      {/* ── The evening reflection ──────────────────────────────────────────
+          The step that used to render nothing at all. It is a branch, not a
+          route — adding a route would have left the dead one behind. It brings
+          its own header and keyboard handling, so it replaces the screen rather
+          than nesting inside it. */}
+      {step === "reflect_write" ? (
+          loading ? (
+            <View style={S.fallback}>
+              <ActivityIndicator color={colors.primary} />
+              <Text style={S.fallbackText}>Loading your reflection…</Text>
+            </View>
+          ) : !state.date ? (
+            // Reached only if the day record genuinely failed to resolve. The
+            // screen says so and offers a way out rather than showing nothing.
+            <View style={S.fallback}>
+              <Text style={S.fallbackTitle}>We couldn't load today's reflection.</Text>
+              <Pressable onPress={() => save(startReflection(stored))} style={S.fallbackCta}
+                accessibilityRole="button" accessibilityLabel="Try again">
+                <Text style={S.fallbackCtaText}>TRY AGAIN</Text>
+              </Pressable>
+              <Pressable onPress={leave} style={S.fallbackLink}
+                accessibilityRole="button" accessibilityLabel="Back to Today">
+                <Text style={S.fallbackLinkText}>BACK TO TODAY</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <EveningReflection
+              state={state}
+              onFinish={onFinishReflection}
+              onExit={() => save(backToReview(state))}
+              colors={colors}
+              topInset={insets.top}
+              bottomInset={insets.bottom}
+            />
+          )
+      ) : (
+        <>
+        {Header}
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          keyboardVerticalOffset={insets.top + 50}
+        >
+        {/* ── The four-step pager ───────────────────────────────────────────
+            One row, four pages, translated. Every control writes `visibleIdx`
+            and the row follows — there is no second navigation state to drift
+            out of sync with the dots. The quiet post-Live state and the
+            reflection are not pages; they replace the pager entirely. */}
+        {paging ? (
+        <GestureDetector gesture={pageGesture}>
+          <Animated.View
+            style={[S.pagerRow, {
+              width: PAGE_W * TOTAL_STEPS,
+              transform: [{ translateX: pagerX }],
+            }]}
+          >
+            {/* ── STEP 1 · BECOME — who you need to be today ─ */}
+            <FormationPage width={PAGE_W} bottomInset={insets.bottom}>
+                  <Text style={S.title}>{TODAY_COPY.become.title}</Text>
+                  <Text style={S.subtitle}>{TODAY_COPY.become.subtitle}</Text>
+
+                  {/* A wheel, not a grid: forty qualities rather than the ten
+                      a grid had room for. The centre row is the choice. */}
+                  {!writingIdentity && (
+                    <IdentityWheel
+                      options={IDENTITY_WORDS}
+                      value={wheelWord}
+                      onChange={w => setIdentity(w)}
+                      colors={colors}
+                    />
+                  )}
+
+                  {writingIdentity ? (
+                    <TextInput
+                      value={identity}
+                      onChangeText={setIdentity}
+                      placeholder={TODAY_COPY.become.writePlaceholder}
+                      placeholderTextColor={colors.mutedForeground + "88"}
+                      maxLength={IDENTITY_MAX}
+                      style={S.input}
+                      autoFocus
+                      accessibilityLabel={TODAY_COPY.become.writePlaceholder}
+                    />
+                  ) : (
+                    <Pressable
+                      onPress={() => { setIdentity(""); setWritingIdentity(true); }}
+                      style={S.writeOwnBtn}
+                      accessibilityRole="button"
+                    >
+                      <Text style={[S.writeOwnText, { color: colors.purple }]}>
+                        {TODAY_COPY.become.writeOwn}
+                      </Text>
+                    </Pressable>
+                  )}
+
+                  {/* Names the choice back: "I'll Become Patient". */}
+                  <PrimaryCTA label={becomeCta(identity)} onPress={onBecome}
+                    disabled={!identity.trim()} colors={colors} S={S} />
+              
+            </FormationPage>
+
+            {/* ── STEP 2 · RECEIVE — the Scripture for that ─ */}
+            <FormationPage width={PAGE_W} bottomInset={insets.bottom}>
+                  <Text style={S.greeting}>
+                    {greetingForHour(now.getHours())}, {userDisplayName(user)}
+                  </Text>
+                  <Text style={S.stepLabel}>TODAY'S SCRIPTURE</Text>
+
+                  {/* Scripture ONLY. The takeaway and the practical action are
+                      Becoming+'s words, not God's, and they are what CARRY and
+                      LIVE are for — putting them here answered both steps before
+                      the user had read the verse. They still live on /proverb.
+
+                      Nothing is drawn until the day history has loaded: picking
+                      early and re-picking a moment later would change the verse
+                      under the user, which is the one thing it may never do. */}
+                  {!scriptureReady ? (
+                    <View style={S.scriptureLoading}>
+                      <ActivityIndicator color={colors.primary} />
+                    </View>
+                  ) : !proverb || !scripture ? (
+                    <Text style={S.body}>No passage is available right now.</Text>
+                  ) : (
+                    <View style={[S.scriptureCard, { borderColor: colors.purple + "35" }]}>
+                      {scripture.text
+                        ? <Text style={S.verse}>{scripture.text}</Text>
+                        : <Text style={S.body}>This passage is at {scripture.reference}.</Text>}
+                      <Text style={[S.reference, { color: colors.purple }]}>
+                        {scripture.reference}
+                        {!!scripture.text && ` (${scripture.abbreviation})`}
+                      </Text>
+                      {!!scripture.text && <Text style={S.credit}>{scripture.attribution}</Text>}
+                    </View>
+                  )}
+
+                  <PrimaryCTA label="Receive this" onPress={onReceive}
+                    disabled={!scriptureReady || !proverb} colors={colors} S={S} />
+              
+            </FormationPage>
+
+            {/* ── STEP 3 · CARRY — one truth from it, held all day ─ */}
+            <FormationPage width={PAGE_W} bottomInset={insets.bottom}>
+                  <Text style={S.title}>{TODAY_COPY.carry.title}</Text>
+                  <Text style={S.subtitle}>{TODAY_COPY.carry.subtitle}</Text>
+
+                  {/* The thread back to RECEIVE. The citation only — the verse
+                      itself was the whole of the previous step, and reprinting
+                      it here would turn CARRY into a second reading screen. */}
+                  {!!carryRef && (
+                    <Text style={S.miniLabel}>
+                      {TODAY_COPY.carry.from} {carryRef.toUpperCase()}
+                    </Text>
+                  )}
+
+                  {/* GIVEN, not chosen. One statement, drawn from what the
+                      identity and the verse agree on. Rendered plainly — no
+                      quotation marks and no reference — because this is
+                      Becoming+'s takeaway from the Scripture, not Scripture. */}
+                  {!truth ? (
+                    <Text style={S.body}>No truth is available right now.</Text>
+                  ) : (
+                    <View style={S.carryCard}>
+                      <Text style={S.carryText}>{truth}</Text>
+                    </View>
+                  )}
+
+                  <PrimaryCTA label={TODAY_COPY.carry.cta} onPress={onCarry}
+                    disabled={!truth.trim()} colors={colors} S={S} />
+              
+            </FormationPage>
+
+            {/* ── STEP 4 · LIVE — one concrete action ─ */}
+            <FormationPage width={PAGE_W} bottomInset={insets.bottom}>
+                  <Text style={S.title}>{TODAY_COPY.live.title}</Text>
+                  <Text style={S.subtitle}>{TODAY_COPY.live.subtitle}</Text>
+
+                  {!action ? (
+                    <Text style={S.body}>No action is available right now.</Text>
+                  ) : (
+                    <>
+                      {/* The user's OWN word, exactly as they chose or typed it
+                          — never the action's area, which is internal filing
+                          and would answer BECOME with a category they never
+                          picked. */}
+                      <Text style={[S.areaLabel, { color: colors.primaryText }]}>
+                        {(state.identity ?? "").toUpperCase()}
+                      </Text>
+                      <Text style={S.actionText}>{action.action}</Text>
+                      <Text style={S.why}>{action.why}</Text>
+                    </>
+                  )}
+
+                  {/* Compact recap, so GO LIVE IT is pressed with the whole day in
+                      view rather than just the last screen. */}
+                  <View style={S.recapBlock}>
+                    <Text style={S.summaryLabel}>{TODAY_COPY.live.recap}</Text>
+                    {/* The Foundation in the order it was built: who first,
+                        then what Scripture said about it, then the truth held
+                        from it. The action is the screen above this. */}
+                    <RecapLine label="You're becoming" value={state.identity ?? identity} S={S} />
+                    <RecapLine label="Scripture"       value={state.scriptureRef ?? proverb?.reference ?? ""} S={S} />
+                    <RecapLine label="Carrying"        value={state.truth ?? truth} S={S} />
+                  </View>
+
+                  <Text style={S.closer}>{TODAY_COPY.live.closer}</Text>
+                  <PrimaryCTA label={TODAY_COPY.live.cta} onPress={onLive}
+                    disabled={!action} colors={colors} S={S} />
+              
+            </FormationPage>
+          </Animated.View>
+        </GestureDetector>
+        ) : (
+        <ScrollView
+          contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: insets.bottom + 48 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+            {/* ── The quiet state, the review, and the finished day ────────────
+                `complete` is included deliberately: it is a real step the flow
+                reaches once a reflection is saved, and it previously matched no
+                branch at all — the screen drew its header and nothing else. Any
+                step that exists must render something. */}
+            {(step === "living" || step === "reflect_review" || step === "complete") && (
+              <>
+                {step === "reflect_review"
+                  ? <Text style={S.title}>How did today go?</Text>
+                  : <Text style={S.stepLabel}>TODAY</Text>}
+
+                {/* The whole Foundation, in the order it was built. The
+                    reflection entry shows it too — the point of the screen is
+                    to be reminded of the day you set out to have before you say
+                    how it went, and that starts with who you chose to be. */}
+                <Text style={S.summaryLabel}>YOU'RE BECOMING</Text>
+                <Text style={S.summaryValue}>{state.identity ?? ""}</Text>
+
+                <Text style={S.summaryLabel}>SCRIPTURE</Text>
+                <Text style={S.summaryValue}>
+                  {state.scriptureRef ?? proverb?.reference ?? ""}
+                </Text>
+
+                <Text style={S.summaryLabel}>CARRYING</Text>
+                <Text style={S.summaryValue}>{state.truth ?? ""}</Text>
+
+                <Text style={S.summaryLabel}>TODAY'S ACTION</Text>
+                <SummaryRow
+                  text={actionById(state.actionId ?? "")?.action ?? action?.action ?? ""}
+                  done={isActionDone(state)}
+                  colors={colors} S={S}
+                />
+
+                {step === "complete" ? (
+                  <Text style={S.quiet}>
+                    Today is done. Come back tomorrow.
+                  </Text>
+                ) : step === "reflect_review" ? (
+                  <PrimaryCTA label="Reflect on today" onPress={onToQuestions}
+                    colors={colors} S={S} />
+                ) : (
+                  <>
+                    {/* No reflection prompt here any more. Reflect Tonight
+                        appears on Today at the hour the user chose, so offering
+                        it again on this screen would be a second door to the
+                        same room — and one that ignores their chosen time. */}
+
+                    {/* Weekly zoom-out. Offered, never imposed — no modal, no
+                        interruption, and it simply isn't here once done. */}
+                    {recalDue && (
+                      <Pressable
+                        onPress={() => router.push("/recalibrate" as any)}
+                        style={S.recalPrompt}
+                        accessibilityRole="button"
+                        accessibilityLabel="Time to recalibrate. View my Growth Wheel"
+                      >
+                        <Text style={S.recalTitle}>Time to recalibrate.</Text>
+                        <Text style={S.recalSub}>
+                          Take a minute to look at who you're becoming.
+                        </Text>
+                        <View style={S.recalCta}>
+                          <Text style={[S.recalCtaText, { color: colors.purple }]}>
+                            View My Growth Wheel
+                          </Text>
+                          <Ionicons name="arrow-forward" size={15} color={colors.purple} />
+                        </View>
+                      </Pressable>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+
+        </ScrollView>
+        )}
+        </KeyboardAvoidingView>
+        </>
+      )}
+    </View>
+  );
+}
+
+const makeStyles = (c: FullThemeColors) => StyleSheet.create({
+  header:  { paddingHorizontal: 16, paddingBottom: 10, flexDirection: "row", alignItems: "center" },
+  backBtn: { width: 40, height: 40, alignItems: "flex-start", justifyContent: "center" },
+  // The pager row. Pages carry their own width; this only lays them in a line.
+  pagerRow: { flex: 1, flexDirection: "row" },
+
+  dots:    { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 40 },
+  dot:     { width: 6, height: 6, borderRadius: 3, backgroundColor: c.border },
+
+  greeting: { fontSize: 26, fontWeight: "800", color: c.foreground, letterSpacing: -0.6, marginTop: 12 },
+  title:    { fontSize: 30, fontWeight: "800", color: c.foreground, letterSpacing: -0.7, marginTop: 12, lineHeight: 37 },
+  subtitle: { fontSize: 15.5, lineHeight: 23, color: c.mutedForeground, marginTop: 12 },
+
+  stepLabel: {
+    fontSize: 10.5, fontWeight: "800", color: c.mutedForeground,
+    letterSpacing: 1.4, marginTop: 14, marginBottom: 20,
+  },
+
+  // RECEIVE
+  scriptureLoading: { paddingVertical: 48, alignItems: "center" },
+  scriptureCard: {
+    backgroundColor: c.card, borderRadius: 20, padding: 22, borderWidth: 1,
+    shadowColor: "#000", shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04, shadowRadius: 10, elevation: 2,
+  },
+  verse:     { fontSize: 19, lineHeight: 30, fontWeight: "600", fontStyle: "italic", color: c.foreground },
+  reference: { fontSize: 13, fontWeight: "700", marginTop: 14 },
+  credit:    { fontSize: 11, color: c.mutedForeground, marginTop: 6 },
+  body:      { fontSize: 15.5, lineHeight: 25, color: c.foreground, marginTop: 22 },
+  miniLabel: {
+    fontSize: 10.5, fontWeight: "800", color: c.mutedForeground,
+    letterSpacing: 1.4, marginTop: 30, marginBottom: 10,
+  },
+
+  // CARRY — one given statement, not a list of choices.
+  carryCard: {
+    marginTop: 18, backgroundColor: c.card, borderRadius: 18,
+    borderWidth: 1, borderColor: c.border, padding: 22,
+  },
+  carryText: {
+    fontSize: 20, lineHeight: 30, fontWeight: "700",
+    color: c.foreground, letterSpacing: -0.2,
+  },
+
+  // CARRY
+  inputRow: {
+    flexDirection: "row", alignItems: "center", gap: 14,
+    borderBottomWidth: 1, borderBottomColor: c.border, paddingBottom: 12, marginBottom: 22,
+  },
+  inputNum: { fontSize: 15, fontWeight: "800", width: 14 },
+  input:    { flex: 1, fontSize: 16.5, color: c.foreground, paddingVertical: 4 },
+
+  // BECOME
+  areaLabel:  { fontSize: 11, fontWeight: "800", letterSpacing: 1.5, marginTop: 26, marginBottom: 14 },
+  actionText: { fontSize: 23, lineHeight: 33, fontWeight: "700", color: c.foreground, letterSpacing: -0.3 },
+  why:        { fontSize: 15, lineHeight: 24, color: c.mutedForeground, marginTop: 18 },
+
+  // LIVE
+  summaryLabel: {
+    fontSize: 10.5, fontWeight: "800", color: c.mutedForeground,
+    letterSpacing: 1.4, marginTop: 26, marginBottom: 10,
+  },
+  summaryValue: { fontSize: 16.5, lineHeight: 26, color: c.foreground, marginBottom: 4 },
+  summaryRow: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 7 },
+  closer: {
+    fontSize: 20, lineHeight: 29, fontWeight: "700", color: c.foreground,
+    marginTop: 40, textAlign: "center", letterSpacing: -0.3,
+  },
+  quiet: {
+    fontSize: 15, lineHeight: 24, color: c.mutedForeground,
+    marginTop: 40, textAlign: "center",
+  },
+
+  recalPrompt: {
+    marginTop: 34, paddingTop: 26,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border,
+    alignItems: "center",
+  },
+  recalTitle:  { fontSize: 17, fontWeight: "700", color: c.foreground },
+  recalSub:    { fontSize: 14, lineHeight: 21, color: c.mutedForeground, marginTop: 6, textAlign: "center" },
+  recalCta:    { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 16 },
+  recalCtaText:{ fontSize: 15, fontWeight: "700" },
+
+
+  option: {
+    borderWidth: 1, borderColor: c.border, borderRadius: 15,
+    paddingVertical: 15, paddingHorizontal: 16, marginBottom: 9,
+  },
+  optionText:  { fontSize: 15.5, lineHeight: 23, color: c.foreground },
+  writeOwnBtn: { alignItems: "center", paddingVertical: 14, marginTop: 4 },
+  writeOwnText:{ fontSize: 14.5, fontWeight: "700" },
+
+  // BECOME
+  identityCell: {
+    width: "48%", borderWidth: 1, borderColor: c.border, borderRadius: 15,
+    paddingVertical: 14, paddingHorizontal: 13,
+  },
+  identityWord:    { fontSize: 16, fontWeight: "800", color: c.foreground, letterSpacing: -0.2 },
+  identityMeaning: { fontSize: 12.5, lineHeight: 17, color: c.mutedForeground, marginTop: 4 },
+
+  // LIVE recap
+  recapBlock: {
+    marginTop: 34, paddingTop: 22,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border,
+  },
+  recapLine:  { marginTop: 12 },
+  recapLabel: { fontSize: 11, fontWeight: "700", color: c.mutedForeground, letterSpacing: 0.6 },
+  recapValue: { fontSize: 15, lineHeight: 22, color: c.foreground, marginTop: 3 },
+
+  // REFLECT
+  question: { fontSize: 16, fontWeight: "700", color: c.foreground, marginBottom: 10, lineHeight: 23 },
+  answer: {
+    fontSize: 16, lineHeight: 24, color: c.foreground, minHeight: 52,
+    borderBottomWidth: 1, borderBottomColor: c.border, paddingBottom: 10,
+    textAlignVertical: "top",
+  },
+  completeLabel: {
+    fontSize: 11, fontWeight: "800", color: c.mutedForeground,
+    letterSpacing: 1.6, textAlign: "center", marginBottom: 22,
+  },
+  completeBody: {
+    fontSize: 21, lineHeight: 32, fontWeight: "700", color: c.foreground,
+    textAlign: "center", letterSpacing: -0.3,
+  },
+  completeRef: { fontSize: 14, color: c.mutedForeground, textAlign: "center", marginTop: 26 },
+
+  cta:     { alignItems: "center", justifyContent: "center", paddingVertical: 18, borderRadius: 16 },
+  // ── Fallbacks ─────────────────────────────────────────────────────────────
+  // So a step can never present an empty screen again.
+  fallback: {
+    flex: 1, alignItems: "center", justifyContent: "center",
+    paddingHorizontal: 32, gap: 14,
+  },
+  fallbackText:  { fontSize: 15, color: c.mutedForeground, marginTop: 4 },
+  fallbackTitle: {
+    fontSize: 20, lineHeight: 29, fontWeight: "800", color: c.foreground,
+    textAlign: "center", letterSpacing: -0.4,
+  },
+  fallbackCta: {
+    marginTop: 10, paddingVertical: 15, paddingHorizontal: 34,
+    borderRadius: 18, backgroundColor: c.primary,
+  },
+  fallbackCtaText: { fontSize: 13, fontWeight: "800", color: c.onPrimary, letterSpacing: 1.1 },
+  fallbackLink:     { paddingVertical: 10 },
+  fallbackLinkText: { fontSize: 12.5, fontWeight: "800", color: c.mutedForeground, letterSpacing: 1.1 },
+
+  ctaText: { fontSize: 15.5, fontWeight: "700", color: "#fff", letterSpacing: 0.2 },
+});

@@ -15,15 +15,15 @@ import { gratitudeDayKey } from "./gratitudeDay";
 // the design spec get a dedicated entry here; anything else still falls
 // back to the shared, theme-reactive getCategoryColor(...).
 export const PRIORITY_ACCENT = {
-  pink:   "#FF4FA3", // Daily Check-In
-  purple: "#8B5CF6", // Daily Devotional
-  teal:   "#14B8A6", // Gratitude Journey
-  coral:  "#FF6B5B", // Trust (Marriage Journey)
-  orange: "#F97316", // Date Night
-  blue:   "#3B82F6", // Fitness / Workout
-  gold:   "#F5B942", // Prayer (personal prayer/meditation goals)
-  green:  "#22C55E", // Goals (generic/standard personal goals)
-  indigo: "#6366F1", // Shared Tasks — reserved: not yet surfaced as a
+  pink:   "#55AEE3", // Daily Check-In
+  purple: "#2673A8", // Daily Devotional
+  teal:   "#1B5E8C", // Gratitude Journey
+  coral:  "#7FA8C0", // Trust (Marriage Journey)
+  orange: "#3C4A55", // Date Night
+  blue:   "#8FA3B0", // Fitness / Workout
+  gold:   "#1B3A4E", // Prayer (personal prayer/meditation goals)
+  green:  "#567276", // Goals (generic/standard personal goals)
+  indigo: "#4A6E96", // Shared Tasks — reserved: not yet surfaced as a
                       // Today's Priorities card (see workload/chores),
                       // kept here so it's ready the day it is.
 } as const;

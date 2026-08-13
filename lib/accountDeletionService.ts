@@ -3,6 +3,7 @@ import {
 } from "firebase/firestore";
 import { ref, deleteObject } from "firebase/storage";
 import { db, storage } from "./firebase";
+import { USER_SUBCOLLECTIONS } from "../constants/userSubcollections";
 
 // ── Account Deletion (client-side, user-owned data only) ──────────────────────
 //
@@ -18,32 +19,10 @@ import { db, storage } from "./firebase";
 // touch Firebase Auth or local storage — those are orchestrated by
 // UserContext.deleteAccount() in the correct order.
 
+export { USER_SUBCOLLECTIONS };
+
 export type DeleteUserDataResult = { errors: string[] };
 
-// Every subcollection that hangs off users/{accountId}. The Firestore client SDK
-// cannot enumerate subcollections (that is Admin-SDK only), so deletion has to
-// work from a known list. Anything added under the user root later must be added
-// here too, or it will be orphaned on account deletion.
-export const USER_SUBCOLLECTIONS = [
-  "calendarEvents",
-  "challengeSettings",
-  "cheatSheets",
-  "dailyInspiration",
-  "dailyReflections",
-  "debtPayoff",
-  "favoriteConversations",
-  "gameHistory",
-  "home",
-  "livingFaith",
-  "meta",
-  "outcomeRandomizer",
-  "prayerRequests",
-  "savedInspirations",
-  "settings",
-  "sharedReflections",
-  "usScore",
-  "weeklyConnection",
-] as const;
 
 export async function deleteUserOwnedData(params: {
   accountId: string;
@@ -65,6 +44,22 @@ export async function deleteUserOwnedData(params: {
       if (__DEV__) console.warn(`[DeleteAccount] ${label} failed (continuing):`, detail);
     }
   };
+
+  // ── Storage: My Single Season memory photos ──────────────────────────────
+  // Read BEFORE the subcollection sweep below deletes the documents that name
+  // the objects. The client SDK can't list a Storage prefix under these rules,
+  // so each photo's exact path comes off its own memory document — which is
+  // why memories store photoPath alongside photoUrl.
+  await attempt("storage(memory photos)", async () => {
+    const snap = await getDocs(collection(db, "users", accountId, "singleSeasonMemories"));
+    const paths = snap.docs
+      .map(d => (d.data() as { photoPath?: string }).photoPath)
+      .filter((p): p is string => !!p);
+    await Promise.all(paths.map(path =>
+      deleteObject(ref(storage, path)).catch((e: any) => {
+        if (e?.code !== "storage/object-not-found") throw e;
+      })));
+  });
 
   // ── Firestore: everything under users/{accountId}/… ──────────────────────
   for (const sub of USER_SUBCOLLECTIONS) {

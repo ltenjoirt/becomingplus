@@ -1,13 +1,17 @@
 import React, { useMemo, useState } from "react";
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, Modal, Alert, ActivityIndicator, Linking, Share,
+  View, Text, ScrollView, Pressable, StyleSheet, Modal, Alert, ActivityIndicator, Linking, Share, Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useUser } from "../context/UserContext";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { useTheme } from "../context/ThemeContext";
 import { LEGAL_URLS } from "../constants/legal";
+import {
+  formatReflectionTime, reflectionTimeOrDefault, toReflectionTime,
+} from "../lib/reflectionTime";
 import { ThemeColors } from "../constants/Themes";
 
 // Small local copy — the Us tab owns the canonical version; Settings only needs the
@@ -39,8 +43,9 @@ type SettingsRow = {
 export default function UsSettingsScreen() {
   const insets     = useSafeAreaInsets();
   const router     = useRouter();
-  const { colors } = useTheme();
-  const { user, hasRealAccount, signOutOfAccount } = useUser();
+  const { colors, darkMode } = useTheme();
+  const { user, hasRealAccount, signOutOfAccount, setReflectionTime } = useUser();
+  const [pickingTime, setPickingTime] = useState(false);
 
   const S = useMemo(() => makeStyles(colors), [colors]);
 
@@ -61,10 +66,13 @@ export default function UsSettingsScreen() {
     );
   };
 
+  // Becoming+ has no account to delete — this erases the user's own data and
+  // starts them over. The route keeps its filename so nothing that links to it
+  // breaks; only what it says and does changed.
   const deleteAccountRow: SettingsRow = {
     icon: "trash-outline", color: "#EF4444",
-    label: "Delete Account",
-    sub: "Permanently delete your account and data",
+    label: "Reset Becoming+",
+    sub: "Erase your data and start over",
     onPress: () => (router as any).push("/delete-account"),
   };
 
@@ -92,18 +100,14 @@ export default function UsSettingsScreen() {
     deleteAccountRow,
   ];
 
-  // "About You" — the user's own answers about themselves. A private
-  // self-knowledge record feeding the Know Yourself area.
-  const personalRows: SettingsRow[] = [
-    {
-      icon: "document-text-outline", color: colors.primary,
-      label: "About You",
-      sub: "What you know about yourself",
-      onPress: () => (router as any).push("/my-cheat-sheet"),
-    },
-  ];
-
   const preferencesRows: SettingsRow[] = [
+    {
+      // The second half of the daily loop. Local-only, no account needed.
+      icon: "moon-outline", color: colors.primary,
+      label: "Daily Reflection",
+      sub: `Reflection time · ${formatReflectionTime(user?.reflectionTime)}`,
+      onPress: () => setPickingTime(true),
+    },
     {
       icon: "notifications-outline", color: "#F59E0B",
       label: "Notifications",
@@ -163,6 +167,42 @@ export default function UsSettingsScreen() {
     </>
   );
 
+  const reflectionPicker = pickingTime ? (
+    <Modal visible transparent animationType="fade" onRequestClose={() => setPickingTime(false)}>
+      <Pressable style={pickerStyles.overlay} onPress={() => setPickingTime(false)}>
+        <Pressable
+          style={[pickerStyles.sheet, { backgroundColor: colors.background, borderColor: colors.border }]}
+          onPress={() => {}}
+        >
+          <Text style={[pickerStyles.title, { color: colors.foreground }]}>Reflection time</Text>
+          <Text style={[pickerStyles.sub, { color: colors.mutedForeground }]}>
+            We'll make your Reflection available around this time each day.
+          </Text>
+          <DateTimePicker
+            value={(() => {
+              const { hour, minute } = reflectionTimeOrDefault(user?.reflectionTime);
+              const d = new Date(); d.setHours(hour, minute, 0, 0); return d;
+            })()}
+            mode="time"
+            display={Platform.OS === "ios" ? "spinner" : "default"}
+            onChange={(_e, date) => {
+              if (date) setReflectionTime(toReflectionTime(date.getHours(), date.getMinutes()));
+            }}
+            themeVariant={darkMode ? "dark" : "light"}
+            style={{ alignSelf: "stretch" }}
+          />
+          <Pressable
+            onPress={() => setPickingTime(false)}
+            style={[pickerStyles.done, { backgroundColor: colors.primary }]}
+            accessibilityRole="button" accessibilityLabel="Done"
+          >
+            <Text style={[pickerStyles.doneText, { color: colors.onPrimary }]}>DONE</Text>
+          </Pressable>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  ) : null;
+
   return (
     <>
       <ScrollView
@@ -180,19 +220,19 @@ export default function UsSettingsScreen() {
         </View>
 
         <View style={S.content}>
-          {renderSection("About You", personalRows)}
           {renderSection("Preferences", preferencesRows)}
           {renderSection("Support", supportRows)}
           {renderSection("Account", accountSettingsRows)}
 
           <Text style={S.tagline}>Become who you're becoming.</Text>
           <Text style={[S.tagline, { fontSize: 11, marginTop: 4, color: colors.mutedForeground + "AA" }]}>
-            Before+ Beta  ·  Version 1.0
+            Becoming+ Beta  ·  Version 1.0
           </Text>
         </View>
       </ScrollView>
 
       {/* Unpair confirmation */}
+      {reflectionPicker}
     </>
   );
 }
@@ -255,3 +295,16 @@ const makeStyles = (c: ThemeColors) =>
     },
     modalTitle: { fontSize: 20, fontWeight: "800", color: c.foreground, textAlign: "center" },
   });
+
+const pickerStyles = StyleSheet.create({
+  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
+  sheet: {
+    borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 22, paddingTop: 22, paddingBottom: 32,
+  },
+  title: { fontSize: 19, fontWeight: "800", letterSpacing: -0.4 },
+  sub:   { fontSize: 14, lineHeight: 21, marginTop: 8 },
+  done:  { marginTop: 14, paddingVertical: 15, borderRadius: 16, alignItems: "center" },
+  doneText: { fontSize: 13, fontWeight: "800", letterSpacing: 1.1 },
+});

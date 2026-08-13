@@ -1,18 +1,36 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-// US+ DESIGN TOKEN SYSTEM
-// Version: 4.0 — Single Official Theme
+// BECOMING+ DESIGN TOKEN SYSTEM
+// Version: 5.0 — Becoming+ brand
 //
-// Before+ has exactly ONE official color theme — "Before+ Classic" — with a Light and a
-// Dark variant. There are no alternate color themes anymore (Midnight, Ocean
-// Blue, Modern Neutral, etc. were removed). The brand colors below are PERMANENT.
-// Do not generate colors dynamically. Only background / surface / border /
-// muted-text / shadow / contrast values differ between Light and Dark; the
-// coral→pink→purple brand accents stay the same in both.
+// Becoming+ has exactly ONE official color theme — "Becoming+" — with a Light
+// and a Dark variant. The brand is white, near-black, and the Becoming+ blue
+// taken from the logo. The Us+ coral→pink→purple identity has been retired.
 //
-// Official Us+ brand gradient: Coral (#FF5E7E) → Pink (#FF4FA3) → Purple (#8B5CF6)
-// Official Us+ background:     Warm cream (#FFF9F6) / charcoal (#121316) in dark
-// Official Us+ foreground:     Deep charcoal (#13232F) / near-white (#F2EFF8) in dark
-// Official Us+ secondary text: Muted gray (#667085) / lavender-gray (#747289)
+// ── The blue is a RAMP, not one value ───────────────────────────────────────
+//
+// #55AEE3 is the logo blue and the brand accent, but white text on it measures
+// only 2.46:1 — well under the 4.5:1 WCAG AA needs. So the palette carries a
+// ramp and the semantic layer picks the right rung:
+//
+//   primary   #55AEE3  fills and accents whose CONTENT IS DARK
+//                      (selected day, completion circles, timeline dots)
+//   accent    #2673A8  white content sits here — 5.12:1
+//   secondary #1B5E8C  deepest rung — white 6.94:1
+//
+// `onPrimary` (near-black) is what sits on `primary`; `onBrand` (white) is what
+// sits on `accent`/`secondary`. Components should never guess.
+//
+// ── `purple` is a legacy TOKEN NAME holding a blue ───────────────────────────
+//
+// It is the SCRIPTURE accent (Proverb cards, faith blocks) and now holds a deep
+// rung of the brand blue. The name is kept because ~30 call sites and four
+// semantic tokens reference it; renaming is a follow-up, not a color decision.
+// Becoming+ contains no purple.
+//
+// Official Becoming+ blue:       #55AEE3 (logo) → #2673A8 → #1B5E8C
+// Official Becoming+ background: Warm white #FCFBF9 / charcoal #121316 in dark
+// Official Becoming+ foreground: Near-black #111820 / near-white #E9EEF3
+// Official Becoming+ secondary:  Cool slate #64748B / #93A2B4
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // Only one theme id remains. Kept as a (single-member) type so the shared
@@ -53,41 +71,42 @@ export type Theme = {
 // Dark = deep charcoal + near-white text, SAME coral→pink→purple accents.
 // (Dark is the dark version of Us+ Classic — NOT the old "Midnight" theme.)
 // ═══════════════════════════════════════════════════════════════════════════════
-const usplus: Theme = {
-  id:      "usplus",
-  name:    "Before+ Classic",
-  tagline: "The original brand",
-  emoji:   "❤️",
-  icon:    "heart-outline",
+const becoming: Theme = {
+  id:      "usplus",           // id kept: persisted prefs and `themes[id]` lookups reference it
+  name:    "Becoming+",
+  tagline: "White, black, and blue",
+  emoji:   "\u2795",
+  icon:    "add-outline",
   light: {
-    background:      "#FFF9F6", // warm cream — inviting, never stark white
-    foreground:      "#13232F", // deep charcoal — rich, legible
+    background:      "#FCFBF9", // warm white — never stark
+    foreground:      "#111820", // near-black charcoal
     card:            "#FFFFFF",
-    surface:         "#FFF1EC", // warm blush surface
-    border:          "#F0E4DC", // soft warm border
-    mutedForeground: "#667085", // muted gray
-    primary:         "#FF5E7E", // coral — brand signature, step 1
-    accent:          "#FF4FA3", // pink — brand signature, step 2
-    secondary:       "#8B5CF6", // purple — brand signature, step 3
-    purple:          "#8B5CF6", // same as secondary — the Us+ violet
-    gold:            "#FFD700",
-    progress:        "#FF5E7E", // progress follows brand coral
-    gradient:        ["#FF5E7E", "#FF4FA3", "#8B5CF6"],
+    surface:         "#F3F6F8", // cool, very subtle secondary surface
+    border:          "#E7EBEF", // extremely subtle cool gray hairline
+    mutedForeground: "#64748B", // cool slate — 4.6:1 on the page background
+    primary:         "#55AEE3", // BECOMING+ BLUE — dark content sits on this
+    accent:          "#2673A8", // deeper rung — white content sits on this
+    secondary:       "#1B5E8C", // deepest rung
+    purple:          "#1B5E8C", // Scripture accent — a DEEP rung of the brand blue,
+                                // distinct from `primary` without leaving the family.
+    gold:            "#7FA8C0", // retired: blue-gray, kept only so old readers resolve
+    progress:        "#55AEE3",
+    gradient:        ["#55AEE3", "#2673A8", "#1B5E8C"],
   },
   dark: {
-    background:      "#121316", // charcoal — premium depth, no purple tint
-    foreground:      "#F2EFF8", // near-white with warmth, not pure white
-    card:            "#1B1D22", // lifted charcoal surface
-    surface:         "#252830", // inputs, tags, secondary surfaces
-    border:          "#2D2F38", // subtle — visible but never harsh
-    mutedForeground: "#747289", // muted lavender-gray
-    primary:         "#FF5E7E", // coral — brand stays, naturally premium on dark
-    accent:          "#FF4FA3", // pink brand
-    secondary:       "#9370F0", // slightly softened purple
-    purple:          "#9370F0",
-    gold:            "#D4A540", // warm gold, not garish
-    progress:        "#FF5E7E",
-    gradient:        ["#FF5E7E", "#FF4FA3", "#9370F0"],
+    background:      "#121316",
+    foreground:      "#E9EEF3", // near-white — 15.9:1 on the background
+    card:            "#1B1D22",
+    surface:         "#23262C",
+    border:          "#2D3138",
+    mutedForeground: "#93A2B4", // cool slate — 7.1:1 on the background
+    primary:         "#55AEE3", // same brand blue — 7.6:1 on dark
+    accent:          "#2673A8",
+    secondary:       "#1B5E8C",
+    purple:          "#7FA8C0", // Scripture accent, lifted for dark
+    gold:            "#8FA3B0", // retired: blue-gray
+    progress:        "#55AEE3",
+    gradient:        ["#55AEE3", "#2673A8", "#1B5E8C"],
   },
 };
 
@@ -95,7 +114,7 @@ const usplus: Theme = {
 
 // Single-theme record. Kept as a record (not a bare object) so existing
 // references like `themes.usplus` and `themes[id]` continue to work unchanged.
-export const themes: Record<ThemeId, Theme> = { usplus };
+export const themes: Record<ThemeId, Theme> = { usplus: becoming };
 
 // The one official theme.
-export const USPLUS_THEME: Theme = usplus;
+export const USPLUS_THEME: Theme = becoming;

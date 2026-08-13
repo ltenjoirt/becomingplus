@@ -18,7 +18,7 @@ import { themes, ThemeColors } from "../constants/Themes";
 
 // Always the brand-locked Us+ dark palette, regardless of the app's own
 // light/dark setting — this is a deliberately dark, cinematic moment (same
-// "always dark" treatment as OnboardingTransitionOverlay/InspirationCard
+// "always dark" treatment used by the other immersive session screens
 // elsewhere in this app), not a screen that should turn white in light mode.
 const DARK = themes.usplus.dark;
 // Fixed Us+ brand gradient (not the per-category accent) for the progress

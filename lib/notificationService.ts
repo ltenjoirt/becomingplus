@@ -13,13 +13,13 @@ Notifications.setNotificationHandler({
 export async function requestPermissions(): Promise<boolean> {
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("usplus-goals", {
-      name: "Before+ Goal Reminders",
+      name: "Becoming+ Goal Reminders",
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 250, 250],
       sound: "default",
     } as any);
     await Notifications.setNotificationChannelAsync("usplus-default", {
-      name: "Before+",
+      name: "Becoming+",
       importance: Notifications.AndroidImportance.DEFAULT,
     });
   }
@@ -39,6 +39,7 @@ const NID = {
   GOAL:         "usplus-goal-reminder",
   COUPLE_STREAK:"usplus-couple-streak",
   COACH:        "usplus-coach-checkin",
+  REFLECTION:   "becomingplus-reflection",
 };
 
 type QuietHours = { enabled: boolean; start: number; end: number };
@@ -49,6 +50,51 @@ function adjustHour(hour: number, quiet?: QuietHours): number {
     ? hour >= quiet.start && hour < quiet.end
     : hour >= quiet.start || hour < quiet.end;
   return inQuiet ? quiet.end : hour;
+}
+
+/**
+ * The evening nudge to close the day.
+ *
+ * One repeating local notification at the hour the user chose in onboarding
+ * (or Settings). Rescheduling replaces it rather than adding a second: the
+ * identifier is fixed, and the cancel runs first, so changing the time can
+ * never leave an orphan firing at the old one.
+ *
+ * Deliberately NOT quiet-hours adjusted — the user picked this time on purpose,
+ * and moving their reflection to a different hour than the one they set would
+ * be the app overruling them.
+ */
+export async function scheduleReflectionReminder(
+  hour: number,
+  minute = 0,
+  identity?: string | null,
+): Promise<void> {
+  await Notifications.cancelScheduledNotificationAsync(NID.REFLECTION).catch(() => {});
+  const who = identity?.trim();
+  await Notifications.scheduleNotificationAsync({
+    identifier: NID.REFLECTION,
+    content: {
+      title: "Close the day",
+      // Names the identity when there is one — a reminder about the day they
+      // actually built lands differently from a generic prompt.
+      body: who ? `You chose ${who} today. How did you live it?` : "How did today go?",
+      data: { type: "reflection_reminder" },
+    },
+    // A typed daily trigger, NOT the older `{ hour, minute, repeats: true }`.
+    // expo-notifications validates every trigger through `hasValidTriggerObject`,
+    // which requires a `type` (or `channelId`) key and throws a TypeError
+    // without one — so the untyped shape schedules nothing at all, silently.
+    // `daily` repeats on its own; `repeats` is not part of it.
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DAILY,
+      hour,
+      minute,
+    },
+  });
+}
+
+export async function cancelReflectionReminder(): Promise<void> {
+  await Notifications.cancelScheduledNotificationAsync(NID.REFLECTION).catch(() => {});
 }
 
 export async function scheduleStreakReminder(hour = 20, quiet?: QuietHours): Promise<void> {
@@ -248,7 +294,7 @@ export async function scheduleGoalSpecificReminder(
   const hour   = adjustHour(goal.reminder?.hour ?? 9, quiet);
   const minute = goal.reminder?.minute ?? 0;
 
-  const title = "Before+ Reminder";
+  const title = "Becoming+ Reminder";
   const body  = `Time for your ${goal.title} goal 💕`;
 
   // Determine recurrence trigger

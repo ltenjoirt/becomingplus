@@ -114,41 +114,58 @@ struct FoundationWidgetView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        // Spacing is 0 and every gap is set explicitly below. An
+        // accessoryRectangular slot is roughly 72pt tall and has to hold four
+        // lines of text — the default stack spacing alone was enough to push
+        // the second line of the thought out of the frame, which is what the
+        // trailing "…" was.
+        VStack(alignment: .leading, spacing: 0) {
             Text("BECOMING+")
-                .font(.system(size: 9, weight: .semibold))
-                .kerning(0.8)
+                .font(.system(size: 8.5, weight: .semibold))
+                .kerning(0.6)
                 .widgetAccentable()
 
             if hasFoundation {
                 Text("YOU'RE BECOMING")
-                    .font(.system(size: 9, weight: .semibold))
-                    .kerning(0.6)
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .kerning(0.5)
                     .widgetAccentable()
+                    .padding(.top, 1)
 
                 // The strongest line on the widget: what they are practising.
+                // It scales down rather than truncating, so even the longest
+                // identity the app offers stays whole on one line.
                 Text(entry.foundation.identity)
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .minimumScaleFactor(0.7)
+                    .padding(.top, 1)
 
-                // Secondary, and only if there is room for it. Truncates rather
-                // than shrinking: the app already caps the length, and a truth
-                // too small to read has failed its job.
+                // Two lines, tight, and allowed to shrink slightly before it
+                // gives up any words. `fixedSize` vertically stops the stack
+                // squeezing it back to one line when the slot is short.
                 if !entry.foundation.carryTruth.isEmpty && family != .accessoryInline {
                     Text(entry.foundation.carryTruth)
-                        .font(.system(size: 12, weight: .regular))
+                        .font(.system(size: 10.5, weight: .regular))
+                        .lineSpacing(0)
                         .lineLimit(2)
-                        .truncationMode(.tail)
-                        .padding(.top, 1)
+                        .minimumScaleFactor(0.75)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 2)
                 }
             } else {
                 Text("Who do you need to become today?")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineSpacing(0)
                     .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
                 Text("Tap to build today's Foundation.")
-                    .font(.system(size: 11, weight: .regular))
+                    .font(.system(size: 10, weight: .regular))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

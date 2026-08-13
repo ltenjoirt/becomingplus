@@ -9,6 +9,23 @@ import { ThemeColors } from "./Themes";
 // Usage: colors.brandTint, colors.cardGradient, etc. (via FullThemeColors)
 
 export type SemanticTokens = {
+  // ── Becoming+ brand semantics ────────────────────────────────────────────
+  // The brand blue is a RAMP (see constants/Themes.ts). These tokens pick the
+  // correct rung so a component never has to reason about contrast itself.
+  /** Brand blue safe as TEXT or an ICON. Deeper in light, lighter in dark. */
+  primaryText:   string;
+  /** Content color that sits ON a `primary` fill. Near-black, not white. */
+  onPrimary:     string;
+  /** ~10% brand tint — pale fills, active-tab background. */
+  primarySoft:   string;
+  /** ~25% brand — hairlines, connector rails, quiet outlines. */
+  primaryMuted:  string;
+  /** Deep blue gradient for filled buttons carrying WHITE text. */
+  ctaGradient:   readonly [string, string];
+  /** Aliases so components can read intent rather than remember which is which. */
+  textPrimary:   string;
+  textSecondary: string;
+
   // ── Subtle fills — icon bgs, chip bgs, card surface tints ────────────────
   brandTint:     string; // primary at ~10% — light: primary+"18", dark: surface
   purpleTint:    string; // purple at ~10% — light: purple+"18",  dark: surface
@@ -85,7 +102,16 @@ export function deriveSemanticTokens(c: ThemeColors, isDark: boolean): SemanticT
       purpleShadow:   "#000000",
       brandLogoPlate: mix("#FFFFFF", c.primary, 0.06), // light plate so the dark wordmark reads on the dark card
       brandGlow:      c.primary,
-      onBrand:        "#FFFFFF", // the brand gradient is fixed coral→pink→purple in both themes
+      onBrand:        "#FFFFFF", // white sits on the deep-blue CTA gradient
+
+      // Brand blue lightens on dark so it stays legible as text (9.1:1).
+      primaryText:   "#6FBEEC",
+      onPrimary:     "#111820", // near-black on the light-blue fill — 7.3:1
+      primarySoft:   c.primary + "1F",
+      primaryMuted:  c.primary + "40",
+      ctaGradient:   [c.accent, c.secondary] as const,
+      textPrimary:   c.foreground,
+      textSecondary: c.mutedForeground,
 
       cardGradient:   [c.card, c.card],
       filledGradient: [c.card, c.card],
@@ -114,6 +140,17 @@ export function deriveSemanticTokens(c: ThemeColors, isDark: boolean): SemanticT
     brandLogoPlate: mix("#FFFFFF", c.primary, 0.05), // subtle blush plate, seamless on the light card
     brandGlow:      c.primary,
     onBrand:        "#FFFFFF",
+
+    // #55AEE3 measures 2.46:1 against white, so anything carrying white text
+    // uses the deeper rung instead; anything carrying dark text keeps the logo
+    // blue. Both remain unmistakably Becoming+ blue.
+    primaryText:   c.accent,   // #2673A8 — 4.95:1 as text on the page
+    onPrimary:     "#111820",  // near-black on the light-blue fill — 7.3:1
+    primarySoft:   c.primary + "1F",
+    primaryMuted:  c.primary + "40",
+    ctaGradient:   [c.accent, c.secondary] as const,  // white → 5.1:1 / 6.9:1
+    textPrimary:   c.foreground,
+    textSecondary: c.mutedForeground,
 
     cardGradient:   [c.primary + "18", c.accent + "18"],
     filledGradient: [c.primary, c.accent],

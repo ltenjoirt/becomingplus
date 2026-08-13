@@ -18,6 +18,9 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
 }));
 jest.mock("../components/dev/DevFloatingButton", () => ({ DevFloatingButton: () => null }));
 jest.mock("../components/dev/DevMenuSheet", () => ({ DevMenuSheet: () => null }));
+// Same reason as the two above: the debug-label overlay reads the real
+// contexts, which would pull Firestore into this suite's import graph.
+jest.mock("../components/dev/DevDebugLabels", () => ({ DevDebugLabels: () => null }));
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {

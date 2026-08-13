@@ -1,0 +1,263 @@
+import fs from "fs";
+import path from "path";
+import {
+  STEP_ORDER, stepIndex, advance, withCarryTruth, withIdentity, withScripture,
+  withLived, resumeAt, inMorningFlow, formationSummary, type TodayState,
+} from "../lib/todayFlow";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The formation pager.
+//
+// The reported bug was that the flow only went forwards: the back arrow left
+// the flow entirely from steps 2–4, and the swipe replaced the screen on
+// gesture END rather than following the finger. What is protected here is the
+// shape that fixes it — ONE position, four laid-out pages, and the rule that
+// moving between steps is not the same as completing them.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const read = (rel: string) => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+/** Source with comments stripped — the file describes what it avoids. */
+const code = (rel: string) =>
+  read(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+const today = () => read("app/today.tsx");
+const src   = () => code("app/today.tsx");
+
+describe("the four steps are one pager", () => {
+  it("orders the steps Become, Receive, Carry, Live", () => {
+    expect(STEP_ORDER).toEqual(["become", "receive", "carry", "live"]);
+    expect(STEP_ORDER.map(stepIndex)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("lays all four pages out at once instead of swapping one in", () => {
+    // Nothing mounts or unmounts mid-gesture, which is what lets the next page
+    // follow the finger.
+    expect(src().match(/<FormationPage/g)).toHaveLength(4);
+    expect(src()).toMatch(/width: PAGE_W \* TOTAL_STEPS/);
+    expect(src()).toMatch(/transform: \[\{ translateX: pagerX \}\]/);
+    // The old conditional render is gone.
+    expect(src()).not.toMatch(/\{step === "carry" && \(/);
+    expect(src()).not.toMatch(/StepFade/);
+  });
+
+  it("keeps exactly one source of truth for position", () => {
+    const s = src();
+    expect(s.match(/setVisibleIdx\(/g)!.length).toBeGreaterThan(0);
+    // Every mover funnels through moveTo, so nothing can drift out of sync.
+    expect(s).toMatch(/const moveTo = \(i: number, ceiling: number\)/);
+    expect(s).toMatch(/const goTo = \(i: number\) => moveTo\(i, furthestIdx\)/);
+    // No second navigation stack.
+    expect(s).not.toMatch(/router\.push\(["'`]\/today/);
+    expect(s).not.toMatch(/navigation\.navigate/);
+  });
+});
+
+describe("the gesture tracks the finger", () => {
+  const s = () => src();
+
+  it("moves the row on every update, not only at the end", () => {
+    expect(s()).toMatch(/\.onUpdate\(e => \{[\s\S]*?pagerX\.setValue/);
+  });
+
+  it("springs to the settled page when released", () => {
+    expect(s()).toMatch(/Animated\.spring\(pagerX/);
+    expect(s()).toMatch(/useNativeDriver: true/);
+  });
+
+  it("decides on distance or a flick, not on any movement at all", () => {
+    expect(s()).toMatch(/PAGE_W \* 0\.28/);
+    expect(s()).toMatch(/Math\.abs\(e\.velocityX\) > \d+/);
+  });
+
+  it("does not let a vertical scroll turn a page", () => {
+    expect(s()).toMatch(/\.activeOffsetX\(\[-\d+, \d+\]\)/);
+    expect(s()).toMatch(/\.failOffsetY\(\[-\d+, \d+\]\)/);
+  });
+
+  it("cannot be dragged past what has been unlocked", () => {
+    // Clamped during the drag, so the row never travels somewhere it would have
+    // to snap back from.
+    expect(s()).toMatch(/Math\.max\(restingX\(furthestIdx\), Math\.min\(raw, 0\)\)/);
+  });
+});
+
+describe("the back arrow is previous-step navigation", () => {
+  it("steps back inside the flow and only exits from Receive", () => {
+    const s = src();
+    expect(s).toMatch(/if \(paging && visibleIdx > 0\) return goTo\(visibleIdx - 1\);/);
+    // Leaving is still there — but only after that guard.
+    const guard = s.indexOf("if (paging && visibleIdx > 0)");
+    const exit  = s.indexOf("leave();", guard);
+    expect(guard).toBeGreaterThan(0);
+    expect(exit).toBeGreaterThan(guard);
+  });
+
+  it("still means 'look again' inside the reflection questions", () => {
+    expect(src()).toMatch(/if \(step === "reflect_write"\) return save\(backToReview\(state\)\);/);
+  });
+});
+
+describe("the dots show position, not progress", () => {
+  it("elongates only the current step", () => {
+    const s = src();
+    expect(s).toMatch(/i === idx && \{ backgroundColor: colors\.primary, width: 18 \}/);
+    // The old "filled up to furthest" rule is gone — swiping past a step must
+    // not look like completing it.
+    expect(s).not.toMatch(/i <= furthestIdx && \{ backgroundColor/);
+  });
+
+  it("announces the position it is showing", () => {
+    expect(src()).toMatch(/Step \$\{idx \+ 1\} of \$\{TOTAL_STEPS\}/);
+  });
+});
+
+// ── Behaviour of the underlying state ────────────────────────────────────────
+
+describe("moving is not completing", () => {
+  const fresh: TodayState = { date: "2026-08-12", step: "receive" };
+
+  it("does not advance the stored step just because a page was viewed", () => {
+    // The pager owns `visibleIdx`; only a CTA calls advance().
+    expect(fresh.step).toBe("receive");
+    expect(formationSummary(fresh).status).toBe("not_started");
+  });
+
+  it("counts Carry as done only once a truth exists", () => {
+    const seen = advance(withScripture(fresh, "p1", "Proverbs 11:14"));
+    expect(seen.truth).toBeUndefined();
+    const chosen = withCarryTruth(seen, "Do the hard thing first.");
+    expect(chosen.truth).toBe("Do the hard thing first.");
+  });
+
+  it("counts Become as done only once an identity exists", () => {
+    const s = withCarryTruth(withScripture(fresh, "p1", "Proverbs 11:14"), "A truth");
+    expect(s.identity).toBeUndefined();
+    expect(withIdentity(s, "Present").identity).toBe("Present");
+  });
+
+  it("is complete only after Live is pressed", () => {
+    let s: TodayState = withScripture(fresh, "p1", "Proverbs 11:14");
+    s = withCarryTruth(s, "A truth");
+    s = withIdentity(s, "Present");
+    expect(formationSummary(s).status).not.toBe("complete");
+    s = withLived(s, new Date(2026, 7, 12));
+    expect(formationSummary(s).status).toBe("complete");
+  });
+});
+
+describe("going back never erases a selection", () => {
+  const built = (): TodayState => {
+    // The new order: who first, then the Scripture for it, then the truth.
+    let s: TodayState = { date: "2026-08-12", step: "become" };
+    s = advance(withIdentity(s, "Present"));
+    s = advance(withScripture(s, "p1", "Proverbs 11:14"));
+    s = advance(withCarryTruth(s, "What I practice today is what I become."));
+    return s;
+  };
+
+  it("keeps both answers once Live has been reached", () => {
+    const s = built();
+    expect(s.step).toBe("live");
+    expect(s.truth).toBe("What I practice today is what I become.");
+    expect(s.identity).toBe("Present");
+  });
+
+  it("lets a reviewed answer be changed", () => {
+    // withAction is deliberately sticky; truth and identity are not, because the
+    // flow stays editable until GO LIVE IT.
+    const s = built();
+    expect(withCarryTruth(s, "A different truth").truth).toBe("A different truth");
+    expect(withIdentity(s, "Patient").identity).toBe("Patient");
+  });
+
+  it("does not move the stored pointer backwards when re-confirming", () => {
+    // advance() only ever walks forward, so editing Carry from Live cannot
+    // rewind the day.
+    const s = built();
+    expect(stepIndex(advance(withCarryTruth(s, "Changed")).step))
+      .toBeGreaterThanOrEqual(stepIndex(s.step));
+  });
+
+  it("seeds the pager from stored answers when the screen opens", () => {
+    // BECOME is the one step the user still answers, so it is the one input
+    // seeded from the record. CARRY is given and read from the chain.
+    expect(today()).toMatch(/useState\(state\.identity \?\? ""\)/);
+    expect(today()).toMatch(/carryFitsIdentity\(state\) \? state\.truth : carry\?\.text/);
+  });
+});
+
+describe("CTAs move exactly one page", () => {
+  it("advances by one against the ceiling the save creates", () => {
+    const s = src();
+    expect(s).toMatch(/moveTo\(stepIndex\(step\) \+ 1, stepIndex\(saved\.step\)\)/);
+  });
+
+  it("resumes without ever jumping ahead of the stored step", () => {
+    const partial: TodayState = { date: "2026-08-12", step: "carry" };
+    expect(resumeAt(partial, "live")).toBe("carry");
+    expect(resumeAt(partial, "receive")).toBe("receive");
+  });
+
+  it("closes the flow only from GO LIVE IT", () => {
+    const s = src();
+    const onLive = s.slice(s.indexOf("const onLive"), s.indexOf("const onLive") + 400);
+    expect(onLive).toContain("withLived(state, now)");
+    expect(onLive).toContain("leave()");
+  });
+
+  it("leaves the pager once the day is live", () => {
+    expect(inMorningFlow({ date: "d", step: "live" })).toBe(true);
+    expect(inMorningFlow({ date: "d", step: "living" })).toBe(false);
+  });
+});
+
+describe("each page scrolls on its own", () => {
+  it("gives every step its own scroll view", () => {
+    const page = today().slice(today().indexOf("function FormationPage"));
+    expect(page).toContain("<ScrollView");
+    expect(page).toContain("keyboardShouldPersistTaps");
+    expect(page).toMatch(/style=\{\{ width \}\}/);
+  });
+});
+
+describe("leaving this screen always lands somewhere", () => {
+  const s = () => src();
+
+  it("never calls back without checking there is something behind", () => {
+    // Bare router.back() throws "GO_BACK was not handled by any navigator"
+    // when the screen was opened directly or the app was reloaded on it.
+    expect(s()).toMatch(/if \(router\.canGoBack\(\)\) router\.back\(\);/);
+    expect(s()).toMatch(/else router\.replace\("\/\(tabs\)\/" as never\);/);
+  });
+
+  it("routes every exit through the same guard", () => {
+    const src_ = s();
+    // The only router.back() in the file is the guarded one inside leave().
+    expect((src_.match(/router\.back\(\)/g) ?? []).length).toBe(1);
+    // And the places that used to call it directly now do not.
+    expect(src_).toMatch(/onPress=\{leave\}/);
+    // Finishing the reflection closes the day and leaves through the same door.
+    expect(src_).toMatch(/const onFinishReflection[\s\S]{0,240}leave\(\);/);
+  });
+
+  it("keeps the back arrow present rather than hiding the problem", () => {
+    expect(s()).toMatch(/accessibilityLabel=\{/);
+    expect(s()).toContain("chevron-back");
+  });
+});
+
+describe("reflection is not offered twice", () => {
+  it("removes the prompt and button from the summary screen", () => {
+    const src_ = src();
+    expect(src_).not.toContain("Go live it. Come back tonight to reflect.");
+    expect(src_).not.toContain("onStartReflect");
+    // The recap's own CTA stays — that screen is reached from Reflect Tonight.
+    expect(src_).toMatch(/label="Reflect on today" onPress=\{onToQuestions\}/);
+  });
+
+  it("lets the Growth Wheel follow Today's Action with its own spacing", () => {
+    // recalPrompt carries marginTop and a rule, so nothing was left behind to
+    // hold the gap open.
+    expect(read("app/today.tsx")).toMatch(/recalPrompt: \{\s*marginTop: 34/);
+  });
+});

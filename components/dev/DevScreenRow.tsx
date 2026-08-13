@@ -38,8 +38,8 @@ export function DevScreenRow({
           {route.displayName}
         </Text>
         {openable ? (
-          <Text style={[styles.path, { color: colors.mutedForeground }]} numberOfLines={1} ellipsizeMode="middle">
-            {route.pathname}
+          <Text style={[styles.path, { color: colors.mutedForeground }]} numberOfLines={2}>
+            {route.note ?? route.pathname}
           </Text>
         ) : (
           <Text style={[styles.reason, { color: colors.mutedForeground }]} numberOfLines={2}>

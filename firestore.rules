@@ -125,8 +125,7 @@ service cloud.firestore {
       // ── users/{accountId}/** — ALL of this user's own data ────────────────
       // Everything that used to live under couples/{coupleId}/… now hangs off
       // the owner's own document: calendarEvents, dailyReflections, usScore,
-      // outcomeRandomizer, dailyInspiration, gameHistory, savedInspirations,
-      // cheatSheets, weeklyConnection, livingFaith, settings, meta, … One rule
+      // cheatSheets, livingFaith, speakLife, settings, meta, … One rule
       // covers all of them, present and future, rather than one match block per
       // name (which silently 403s the moment a new subcollection is added and
       // forgotten here).

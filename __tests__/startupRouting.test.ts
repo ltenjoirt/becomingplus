@@ -1,0 +1,282 @@
+import fs from "fs";
+import path from "path";
+import {
+  startupDestination, type StartupInputs, type DailyStartupContext,
+} from "../lib/startupRouting";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Startup routing.
+//
+// The bug: the app PUSHED the daily flow on every launch, and that flow had a
+// step with no render branch — so it opened on a pushed screen (hence the back
+// arrow) containing nothing. Two independent faults, both fixed here.
+//
+// Since then a SECOND launch bug was fixed here: a Firebase-session gate above
+// the onboarding gate sent returning users to the Us+ "Welcome back / Sign in
+// to continue to Before+" screen. With account creation gone from startup there
+// was usually no session, so that branch caught ordinary launches — and Reset
+// Becoming+ hit it too, landing "start over" on a login screen.
+//
+// What is protected: the launch decision reads local onboarding state and
+// NOTHING else — not the day, and not any auth/account/session state — and no
+// step of the flow can render empty again.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const read = (rel: string) => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+const code = (rel: string) =>
+  read(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+const onboarded: StartupInputs = {
+  isLoaded: true, onboardingComplete: true, profileOnboardingCompleted: true,
+};
+
+describe("the seven launch cases", () => {
+  it("holds on a loading state until local state has loaded", () => {
+    expect(startupDestination({ ...onboarded, isLoaded: false }).destination).toBe("loading");
+  });
+
+  it("CASE 1 — fresh install goes to onboarding", () => {
+    expect(startupDestination({
+      isLoaded: true, onboardingComplete: false, profileOnboardingCompleted: false,
+    }).destination).toBe("onboarding");
+  });
+
+  it("shows the Becoming+ onboarding to someone who only finished the old one", () => {
+    // The session flag alone is not enough — both are required.
+    expect(startupDestination({
+      ...onboarded, profileOnboardingCompleted: false,
+    }).destination).toBe("onboarding");
+  });
+
+  it("CASES 2–7 — an onboarded user always lands on Today", () => {
+    expect(startupDestination(onboarded).destination).toBe("today");
+  });
+
+  it("gives a plain reason for every destination", () => {
+    for (const inputs of [
+      onboarded,
+      { ...onboarded, isLoaded: false },
+      { ...onboarded, onboardingComplete: false },
+      { ...onboarded, profileOnboardingCompleted: false },
+    ]) {
+      const d = startupDestination(inputs);
+      expect(d.reason.length).toBeGreaterThan(10);
+    }
+  });
+});
+
+describe("daily state cannot move the launch", () => {
+  it("is not even an input to the decision", () => {
+    // The guarantee is structural: StartupInputs has no daily fields, so no
+    // amount of daily state can reach the function.
+    const src = read("lib/startupRouting.ts");
+    const type = src.slice(src.indexOf("export type StartupInputs"), src.indexOf("export type StartupDecision"));
+    for (const field of ["foundation", "reflection", "checkIn", "step", "date", "streak"]) {
+      expect({ field, present: new RegExp(field, "i").test(type) })
+        .toEqual({ field, present: false });
+    }
+  });
+
+  it("returns Today for every combination of daily state", () => {
+    const daily: DailyStartupContext[] = [
+      { appDate: "2026-08-12", foundationStatus: "not_started", foundationComplete: false, reflectionWritten: false },
+      { appDate: "2026-08-12", foundationStatus: "in_progress", foundationComplete: false, reflectionWritten: false },
+      { appDate: "2026-08-12", foundationStatus: "complete",    foundationComplete: true,  reflectionWritten: false },
+      { appDate: "2026-08-12", foundationStatus: "complete",    foundationComplete: true,  reflectionWritten: true  },
+    ];
+    for (const d of daily) {
+      expect({ d: d.foundationStatus, dest: startupDestination(onboarded).destination })
+        .toEqual({ d: d.foundationStatus, dest: "today" });
+    }
+  });
+});
+
+describe("the auto-launch is gone", () => {
+  const layout = () => code("app/_layout.tsx");
+
+  it("no longer pushes the daily flow on launch", () => {
+    expect(layout()).not.toContain("TodayLauncher");
+    expect(layout()).not.toMatch(/router\.push\("\/today"/);
+  });
+
+  it("keeps no Us+ launch condition", () => {
+    const src = layout();
+    for (const rx of [/checkInComplete/i, /openCheckIn/i, /dailyCheckIn/i,
+                      /initialRoute/i, /startupRedirect/i]) {
+      expect({ rx: String(rx), matched: rx.test(src) }).toEqual({ rx: String(rx), matched: false });
+    }
+  });
+
+  it("still lets onboarding hand off into the first Foundation step", () => {
+    // First-run behaviour, deliberately — not a launch rule.
+    expect(code("app/onboarding.tsx")).toMatch(/router\.replace\("\/today\?step=become"/);
+  });
+
+  it("shows a branded loading state rather than a bare spinner", () => {
+    const src = read("app/_layout.tsx");
+    expect(src).toContain("function StartupScreen");
+    expect(src).toContain("Loading today…");
+    expect(src).toContain("We couldn't load Becoming+.");
+    expect(src).toContain("TRY AGAIN");
+    // Every hold-here branch renders it.
+    expect(src).toMatch(/if \(isDeletingAccount\) return <StartupScreen \/>;/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The auth gate, and the screen behind it.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("no session can decide a launch", () => {
+  it("auth is not an input to the decision", () => {
+    // Structural, like the daily-state guarantee above: the fields are absent,
+    // so no session state can reach the function to route on.
+    const src = code("lib/startupRouting.ts");
+    const type = src.slice(src.indexOf("export type StartupInputs"), src.indexOf("export type StartupDecision"));
+    for (const field of ["session", "auth", "uid", "signedIn", "everOnboarded", "account"]) {
+      expect({ field, present: new RegExp(field, "i").test(type) })
+        .toEqual({ field, present: false });
+    }
+  });
+
+  it("cannot return a sign-in destination at all", () => {
+    const src = code("lib/startupRouting.ts");
+    const dest = src.slice(src.indexOf("export type StartupDestination"), src.indexOf("export type StartupInputs"));
+    expect(dest).not.toMatch(/signIn/i);
+    // Onboarding is where an un-onboarded launch goes — never a login screen.
+    expect(startupDestination({
+      isLoaded: true, onboardingComplete: false, profileOnboardingCompleted: false,
+    }).destination).toBe("onboarding");
+  });
+
+  it("routes the root on local onboarding state alone", () => {
+    const layout = code("app/_layout.tsx");
+    for (const rx of [/sessionActive/, /everOnboarded/, /SignInOptions/, /resolvingAccount/,
+                      /auth\.currentUser/, /onAuthStateChanged/]) {
+      expect({ rx: String(rx), matched: rx.test(layout) }).toEqual({ rx: String(rx), matched: false });
+    }
+    // It calls the shared rule rather than restating it, so the two cannot drift.
+    expect(layout).toContain("startupDestination({");
+  });
+});
+
+describe("the Us+ sign-in screen is gone from Becoming+", () => {
+  it("has no route file", () => {
+    expect(fs.existsSync(path.join(__dirname, "..", "app/sign-in-options.tsx"))).toBe(false);
+  });
+
+  it("leaves no copy or artwork behind in startup", () => {
+    // The exact screen reported: Us+ logo.png, "Welcome back", and a Before+
+    // line. Comment-stripped — the file explains what it removed, and that
+    // account must not be what satisfies the check.
+    const layout = code("app/_layout.tsx");
+    for (const s of ["Welcome back", "Sign in to continue", "Continue with Apple",
+                     "Continue with Email", "sign-in-options", "Before+", "assets/logo.png"]) {
+      expect({ s, present: layout.includes(s) }).toEqual({ s, present: false });
+    }
+  });
+});
+
+describe("the network cannot hold a launch", () => {
+  it("opens on local state alone", () => {
+    // isLoaded is what the splash waits on. It used to await authReady too, and
+    // signInAnonymously has no timeout — so an offline launch held the splash
+    // for as long as Firebase kept retrying.
+    const ctx = code("context/UserContext.tsx");
+    expect(ctx).toMatch(/localLoad\.then\(\(\) => setIsLoaded\(true\)\)/);
+    // …and NOT from the branch that also waits on auth.
+    const authBranch = ctx.slice(ctx.indexOf("Promise.all([localLoad, authReady])"));
+    expect(authBranch).not.toContain("setIsLoaded(true)");
+  });
+
+  it("waits on nothing but isLoaded before rendering", () => {
+    expect(code("app/_layout.tsx")).toMatch(/const splashReady = isLoaded;/);
+  });
+});
+
+describe("startup asks Firestore for nothing", () => {
+  const ctx = () => code("context/UserContext.tsx");
+
+  it("holds no listener on the account document", () => {
+    // This snapshot failed on every launch with "Missing or insufficient
+    // permissions" once there was no session to satisfy the rules.
+    expect(ctx()).not.toMatch(/listenToAccount\(/);
+    expect(ctx()).not.toMatch(/registerUser\(/);
+  });
+
+  it("did not fix it by loosening the rules", () => {
+    // users/{accountId} must still require an authenticated request.
+    expect(read("firestore.rules")).toMatch(/request\.auth\s*!=\s*null/);
+  });
+
+  it("keeps the account service intact for any signed-in flow", () => {
+    // Removed from startup, not deleted from the codebase.
+    expect(read("lib/accountService.ts")).toContain("export function listenToAccount");
+  });
+});
+
+describe("a reset starts over, it does not sign in", () => {
+  it("sends the user to onboarding", () => {
+    const screen = code("app/delete-account.tsx");
+    expect(screen).toMatch(/router\.replace\("\/onboarding"/);
+    expect(screen).not.toMatch(/sign-in/);
+    expect(screen).not.toMatch(/router\.back\(\)\s*;?\s*$/m);
+  });
+
+  it("clears the flags the launch decision reads", () => {
+    // resetApp() drops both onboarding flags, so the very next render routes to
+    // onboarding without needing a relaunch.
+    const ctx = code("context/UserContext.tsx");
+    const body = ctx.slice(ctx.indexOf("const resetApp = () =>"));
+    expect(body).toContain("setOnboardingComplete(false)");
+    expect(body).toContain("setUser(null)");
+  });
+});
+
+describe("no step of the flow can render nothing", () => {
+  const src = () => read("app/today.tsx");
+
+  it("draws every step the state machine can reach", () => {
+    const steps = ["become", "receive", "carry", "live",
+                   "living", "reflect_review", "reflect_write", "complete"];
+    const flow = read("lib/todayFlow.ts");
+    const declared = flow.slice(flow.indexOf("export type TodayStep"), flow.indexOf("export type TodayStep") + 220);
+    for (const s of steps) {
+      expect({ step: s, declared: declared.includes(`"${s}"`) })
+        .toEqual({ step: s, declared: true });
+    }
+    // `complete` previously matched no branch at all — the header drew and the
+    // body was empty. That is the blank screen the back arrow belonged to.
+    expect(src()).toMatch(/step === "living" \|\| step === "reflect_review" \|\| step === "complete"/);
+    expect(src()).toMatch(/step === "reflect_write" \? \(/);
+  });
+
+  it("says something once the day is finished", () => {
+    expect(src()).toContain("Today is done. Come back tomorrow.");
+  });
+});
+
+describe("the dev menu can diagnose a launch", () => {
+  const dev = () => read("components/dev/DevTestingSection.tsx");
+
+  it("offers every startup case", () => {
+    for (const label of [
+      "Test Fresh Install Startup", "Test Onboarding Complete Startup",
+      "Test Foundation Incomplete Startup", "Test Foundation Complete Startup",
+      "Test Reflection Available Startup", "View Startup Routing State",
+    ]) {
+      expect({ label, present: dev().includes(label) }).toEqual({ label, present: true });
+    }
+  });
+
+  it("reports the destination and the reason from the real decision", () => {
+    expect(dev()).toContain("startupDestination({");
+    expect(dev()).toContain("Startup destination");
+    expect(dev()).toContain("decision.reason");
+  });
+
+  it("shows daily state as context, not as an input", () => {
+    expect(dev()).toContain("listed for context only");
+    expect(dev()).toContain("neither is an input to the decision");
+  });
+});

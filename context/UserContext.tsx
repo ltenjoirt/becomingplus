@@ -7,9 +7,9 @@ import type {
 import type { CoreAreaId } from "../constants/coreAreas";
 
 // Alias for readability inside this file
-const { registerUser, listenToAccount, fetchUserProfilePicture } = AccountService;
+const { fetchUserProfilePicture } = AccountService;
 import { saveOnboardingAnswers } from "../lib/accountService";
-import type { Unsubscribe } from "firebase/firestore";
+import type { BecomingAreaId } from "../constants/becomingAreas";
 import { onIdTokenChanged, signOut as firebaseSignOut, deleteUser } from "firebase/auth";
 import { auth, authReady } from "../lib/firebase";
 import { deleteUserOwnedData } from "../lib/accountDeletionService";
@@ -64,7 +64,35 @@ export type UserProfile = {
   beforePlusReasons?:     BeforePlusReason[];
   // Which of the nine core areas they want to grow in (constants/coreAreas).
   // Same vocabulary the content taxonomy uses, so no mapping is needed later.
-  growthAreas?:           CoreAreaId[];
+  /**
+   * Growth areas this user is working on.
+   *
+   * Holds EITHER form: the legacy Us+ `CoreAreaId` values written by the old
+   * onboarding, or the `BecomingAreaId` values the current one writes. Every
+   * reader already goes through `migrateGrowthAreas`, which accepts both and
+   * normalises to a BecomingAreaId — so widening the type here describes what
+   * was always true at runtime rather than forcing a cast at the write site.
+   */
+  growthAreas?:           (CoreAreaId | BecomingAreaId)[];
+  /**
+   * The onboarding focus selections, as the user picked them.
+   *
+   * Kept alongside `growthAreas` rather than instead of it: `growthAreas` is
+   * what content steers by, but three options (Confidence, Communication,
+   * Patience) have no area of their own and would otherwise be lost. This is
+   * the answer; growthAreas is the consequence.
+   */
+  becomingFocus?:         string[];
+  /** "I want to become someone who…" — their own words. Optional. */
+  becomingIntention?:     string;
+  /**
+   * When Reflect Tonight becomes available, as "HH:MM" in 24-hour LOCAL time.
+   *
+   * Wall-clock rather than an instant on purpose: someone's evening is a fact
+   * about where they are, and an absolute time would shift their reflection
+   * when they travelled. Absent means the default — never means "off".
+   */
+  reflectionTime?:        string;
   // What they most want in a future marriage. Up to 3. NOT a compatibility
   // score and never compared against anyone.
   futureMarriageValues?:  MarriageValue[];
@@ -220,6 +248,7 @@ type UserContextType = {
   // flags and asks the wizard to start at step 1 next time it mounts, while
   // leaving the account and all app data alone.
   resetOnboardingOnly:        () => void;
+  setReflectionTime:          (time: string) => void;
   replayOnboardingFromStart:  boolean;
   setReplayOnboardingFromStart: (v: boolean) => void;
   markOnboardingComplete:     () => void;
@@ -261,6 +290,7 @@ const Ctx = createContext<UserContextType>({
   deleteAccount: async () => ({ ok: false }),
   onboardingProgress: PROGRESS_DEFAULT, updateOnboardingProgress: () => {},
   resetOnboardingOnly: () => {}, replayOnboardingFromStart: false, setReplayOnboardingFromStart: () => {},
+  setReflectionTime: () => {},
   markOnboardingComplete: () => {},
   firstJourneyComplete: false, markFirstJourneyComplete: async () => {},
   firstJourneyStarted: false, startFirstJourney: () => {},
@@ -285,9 +315,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   // during it so onboarding/Home is never rendered (or flashed) before the
   // Firestore lookup that decides the destination has finished.
   const [resolvingAccount,    setResolvingAccount]    = useState(false);
-  // Bumped after a sign-out re-establishes the anonymous session, to force
-  // UserProvider's own listener to re-subscribe under it.
-  const [reListenEpoch,       setReListenEpoch]       = useState(0);
   // PRIMITIVE snapshot of Firebase auth (not the User object). Firebase mutates
   // the same User instance in place when an anonymous user is UPGRADED via
   // linkWithCredential (Apple sign-in) — so storing the object would keep the
@@ -299,17 +326,12 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   // start at step 1 even though `user` already exists.
   const [replayOnboardingFromStart, setReplayOnboardingFromStart] = useState(false);
 
-  const unsubRef        = useRef<Unsubscribe | null>(null);
   const onboardingCompleteRef = useRef(onboardingComplete);
   const userRef               = useRef<UserProfile | null>(null);
   const progressRef           = useRef<OnboardingProgress>(PROGRESS_DEFAULT);
   // Mirrors firstJourneyComplete so save() (which reads refs, not params) always
   // persists the current value without touching every existing save() call site.
   const firstJourneyCompleteRef = useRef(false);
-  // Tracks the account id we've already fired registerUser() for, so re-renders
-  // and React Strict Mode's mount→cleanup→mount don't register the same id
-  // twice. Reset to null on failure (so a retry can run) and when the id changes.
-  const registeredIdRef         = useRef<string | null>(null);
   // Post-sign-in account resolution (see the resolution effect below):
   //   • resolvedUidRef  — the uid we've already loaded the Firestore profile for,
   //     so token refreshes don't re-resolve. Reset on sign-out (resetApp) so a
@@ -393,14 +415,27 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       console.warn("[Boot] AsyncStorage read error:", e);
     });
 
+    // ── Local state alone opens the app ──────────────────────────────────────
+    //
+    // `isLoaded` is what the splash waits on, so it must depend on nothing but
+    // AsyncStorage. It used to also await authReady, which meant a launch could
+    // not finish until Firebase had restored or created a session — and
+    // signInAnonymously has no timeout, so a slow or offline network held the
+    // splash for as long as Firebase kept retrying. Becoming+ is local-first
+    // and needs no session to show anyone their own data, so the network is no
+    // longer on the path between opening the app and using it.
+    localLoad.then(() => setIsLoaded(true));
+
+    // Auth and structural seeding continue in the background. Nothing renders
+    // behind them and nothing waits for them; if they never finish, the app is
+    // simply local-only for this launch.
     Promise.all([localLoad, authReady]).then(async () => {
       // First-run / self-heal structural seeding — idempotent, best-effort, and
-      // NON-blocking on failure. Runs while the splash is still up (isLoaded is
-      // set only after this), so the app never reaches Home with missing
-      // structural docs after an empty-database reset. authReady guarantees a
-      // session exists for the writes. Skipped entirely for a brand-new user
-      // (no stored account id yet) — their docs are created by the normal
-      // onboarding flow, which is left unchanged.
+      // NON-blocking on failure, so a missing structural doc is repaired after
+      // an empty-database reset. authReady guarantees a session exists for the
+      // writes. Skipped entirely for a brand-new user (no stored account id
+      // yet) — their docs are created by the normal onboarding flow, which is
+      // left unchanged.
       if (bootUser?.accountId) {
         setSeeding(true);
         try {
@@ -416,8 +451,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         }
       }
       setAuthInitializing(false);
-      setIsLoaded(true);
-    });
+    }).catch(() => setAuthInitializing(false));
   }, []);
 
   // ── Reactive Firebase Auth session state ────────────────────────────────────
@@ -442,10 +476,16 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         // Also clear the persisted Sign Out marker: the user has signed back in,
         // so future launches may re-establish the anonymous baseline normally.
         AsyncStorage.removeItem(SIGNED_OUT_FLAG_KEY).catch(() => {});
-        // Returning sign-in AFTER boot: arm the profile-resolution loader in the
-        // SAME state batch as the auth change, so AppShell shows a loader and
-        // never flashes onboarding before the Firestore lookup (below) decides
-        // Home vs. onboarding. Armed ONLY for the Sign In Options flow — a
+        // Returning sign-in AFTER boot: mark a profile resolution as in flight,
+        // so the Firestore mirror effect below does not echo a half-restored
+        // profile back to the server while the read is still running.
+        //
+        // This no longer influences routing. It used to also hold a full-screen
+        // loader in AppShell so onboarding could not flash before the lookup
+        // decided Home vs. onboarding — that mattered when a Firebase session
+        // decided the destination. Startup is now local-only and never waits on
+        // Firestore, so the loader is gone and this is purely an echo guard.
+        // Armed ONLY for a returning sign-in — a
         // previously-onboarded user (everOnboarded) coming from a signed-OUT
         // state (!wasSignedIn). This excludes both an in-app account link from
         // the Me tab (anon → real, wasSignedIn true) and a post-deletion
@@ -589,7 +629,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     setDeletingAccount(true);     // module flag → suppress the expected transient permission error during the swap
     setIsDeletingAccount(true);   // DeletionGate unmounts the authenticated provider tree (the bottom tab navigator + all listeners)
 
-    unsubRef.current?.();          unsubRef.current = null;
 
     try {
       await providersUnmounted;   // deterministic: every provider listener is now unsubscribed
@@ -603,7 +642,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       if (auth.currentUser) {
         setDeletingAccount(false);
         setIsDeletingAccount(false);
-        setReListenEpoch(n => n + 1);   // re-attach our own listener (still signed in)
         return { ok: false, error: "Sign-out didn't complete — you're still signed in. Please try again." };
       }
 
@@ -631,7 +669,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       // was and surface the real error.
       setDeletingAccount(false);
       setIsDeletingAccount(false);
-      setReListenEpoch(n => n + 1);   // re-attach our own listener (session intact)
       console.error("[SignOut] FAILED —", e?.code ?? "unknown", e?.message ?? e);
       return { ok: false, error: e?.message ?? "Failed to sign out. Please try again." };
     }
@@ -660,7 +697,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     //     deleteUser() failure can be shown to the user. The module flag
     //     suppresses the expected transient permission error during the auth swap.
     setDeletingAccount(true);
-    unsubRef.current?.();          unsubRef.current = null;
     teardownAllListeners();
     if (__DEV__) console.log("[DeleteAccount] listeners stopped — active count:", activeListenerCount());
 
@@ -679,7 +715,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       // (e) Verify it actually completed.
       if (auth.currentUser) {
         setDeletingAccount(false);
-        setReListenEpoch(n => n + 1);   // re-attach our own listener (still signed in)
         return { ok: false, error: "Deletion didn't complete — you're still signed in. Please try again.", code: "still-signed-in" };
       }
       if (__DEV__) console.log("[DeleteAccount] verified auth.currentUser is null");
@@ -706,56 +741,29 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       const msg  = e?.message ?? "Failed to delete account.";
       console.error("[DeleteAccount] FAILED —", code, msg);
       setDeletingAccount(false);
-      setReListenEpoch(n => n + 1);   // re-attach our own listener; the account still exists
       return { ok: false, error: msg, code };
     }
   };
 
-  // ── Once we have a user AND auth is ready, register in Firestore and listen ──
-  useEffect(() => {
-    if (!user?.accountId) return;
-
-    // Gate on auth. The live rules require request.auth != null, so no Firestore
-    // op may run before the anonymous session has settled. authInitializing
-    // flips false only after authReady resolves in the boot effect above; until
-    // then, bail — the effect re-runs (authInitializing is a dep) once ready.
-    if (authInitializing) {
-      if (__DEV__) console.log("[Account] Waiting for auth before registering", user.accountId);
-      return;
-    }
-
-    const id = user.accountId;
-
-    // Register once per id. registerUser() itself also awaits auth, but this
-    // guard additionally prevents duplicate calls from re-renders / Strict Mode.
-    if (registeredIdRef.current !== id) {
-      registeredIdRef.current = id;
-      if (__DEV__) console.log("[Account] Auth ready — registering in Firestore:", id);
-      registerUser(id, user.name).catch((err) => {
-        registeredIdRef.current = null; // allow a retry on the next render / id change
-        if (__DEV__) console.error("[Account] registerUser failed for", id, err);
-      });
-    }
-
-    // Live listener on the user's own document — keeps the locally cached
-    // profile photo in sync with whatever is stored in Firestore (e.g. a photo
-    // uploaded on another device signed into the same account).
-    try {
-      unsubRef.current?.();
-      unsubRef.current = listenToAccount(id, (data) => {
-        const url = data.profileImageUrl;
-        if (!url || url.startsWith("data:")) return;
-        setUser(prev => {
-          if (!prev || prev.profilePicture === url) return prev;
-          const updated = { ...prev, profilePicture: url };
-          save(updated, onboardingCompleteRef.current);
-          return updated;
-        });
-      });
-    } catch {}
-
-    return () => { unsubRef.current?.(); };
-  }, [user?.accountId, authInitializing, reListenEpoch]);
+  // ── The account registration + listener: REMOVED (Becoming+) ────────────────
+  //
+  // This used to registerUser() into users/{accountId} and then hold a live
+  // onSnapshot on that document, re-attaching on every id change and sign-out.
+  //
+  // It is gone because it was account machinery in an app that has no accounts.
+  // What it actually did was sync a profile PHOTO between devices signed into
+  // the same account — a feature that cannot exist without a login. Becoming+
+  // has one device and one local profile, so there was nothing to sync and
+  // nothing to listen for.
+  //
+  // It was also the source of the reported error. The Firestore rules require
+  // request.auth != null, so with no session the snapshot failed on every
+  // launch with "[Account] listenToAccount error: Missing or insufficient
+  // permissions". That is fixed by not asking — deliberately NOT by loosening
+  // the rules, which would have opened the document to anyone.
+  //
+  // lib/accountService.ts keeps registerUser/listenToAccount untouched for any
+  // signed-in flow that still wants them; nothing in startup calls them now.
 
   // ── Actions ───────────────────────────────────────────────────────────────────
 
@@ -829,6 +837,9 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           relationshipStage:      u.relationshipStage,
           beforePlusReasons:      u.beforePlusReasons,
           growthAreas:            u.growthAreas,
+          becomingFocus:          u.becomingFocus,
+          becomingIntention:      u.becomingIntention,
+          reflectionTime:         u.reflectionTime,
           futureMarriageValues:   u.futureMarriageValues,
           selfRatedReadiness:     u.selfRatedReadiness,
           faithPreference:        u.faithPreference,
@@ -861,6 +872,22 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   // Dev-menu "Reset Onboarding Only" — always clears onboarding completion/
   // progress and forces the wizard to start at step 1, while explicitly NOT
   // touching the user profile or any app data.
+  /**
+   * Change the daily Reflection time.
+   *
+   * Local-first like every other preference: the profile is saved to
+   * AsyncStorage immediately and mirrored to Firestore only if there is an
+   * account. Changing it never requires one.
+   */
+  const setReflectionTime = (time: string) => {
+    const current = userRef.current;
+    if (!current) return;
+    const next = { ...current, reflectionTime: time };
+    userRef.current = next;
+    setUser(next);
+    save(next, onboardingCompleteRef.current);
+  };
+
   const resetOnboardingOnly = () => {
     setOnboardingComplete(false);
     setOnboardingProgress(PROGRESS_DEFAULT);
@@ -908,8 +935,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const startFirstJourney = () => setFirstJourneyStarted(true);
 
   const resetApp = () => {
-    unsubRef.current?.();
-    registeredIdRef.current = null;
     resolvedUidRef.current = null;   // a later re-sign-in (even same uid) must re-load its Firestore profile
     setUser(null);                                          // name, profile photo, account id, priorities, cached profile
     setAuthSnapshot({ signedIn: false, isAnonymous: true }); // Firebase user + hasRealAccount / account-type state
@@ -938,6 +963,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       hasRealAccount, sessionActive: authSnapshot.signedIn, everOnboarded, signOutOfAccount, deleteAccount,
       onboardingProgress, updateOnboardingProgress,
       resetOnboardingOnly, replayOnboardingFromStart, setReplayOnboardingFromStart,
+      setReflectionTime,
       markOnboardingComplete,
       firstJourneyComplete, markFirstJourneyComplete,
       firstJourneyStarted, startFirstJourney,

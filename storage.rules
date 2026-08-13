@@ -55,6 +55,15 @@ service firebase.storage {
       allow write: if ownsAccount(accountId) && validImage();
     }
 
+    // My Single Season — memory photos. Path:
+    //   singleSeasonMemories/{accountId}/{file}
+    // Private by design: read is the SAME single-owner check as write, so there
+    // is no rule under which a second account could ever view these.
+    match /singleSeasonMemories/{accountId}/{file} {
+      allow read:  if ownsAccount(accountId);
+      allow write: if ownsAccount(accountId) && validImage();
+    }
+
     // Workout proof photos belonged to the couple's Fitness Challenge (a
     // head-to-head challenge verified by photo), deleted in Phase 2. Denied
     // rather than carried forward; existing objects are untouched.

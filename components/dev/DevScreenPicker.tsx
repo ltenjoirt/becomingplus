@@ -151,7 +151,7 @@ export function DevScreenPicker({ onClose }: { onClose: () => void }) {
                     const state = resolveDevRouteState(route, isAuthenticated);
                     return (
                       <DevScreenRow
-                        key={route.pathname}
+                        key={`${route.category}:${route.displayName}`}
                         route={route}
                         openable={state.openable}
                         reason={state.reason}

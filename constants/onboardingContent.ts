@@ -158,25 +158,26 @@ export function faithProminent(p?: FaithPreference | null): boolean {
 // ── Static copy ──────────────────────────────────────────────────────────────
 export const ONBOARDING_COPY = {
   welcome: {
-    brand:    "Before+",
-    headline: "Prepare for marriage before marriage.",
+    brand:    "Becoming+",
+    headline: "Become who God is calling you to be.",
     body:
-      "Marriage preparation shouldn't start after you find someone.\n\n" +
-      "Before+ helps you understand yourself, strengthen the areas that matter, " +
-      "and intentionally prepare for the relationship you hope to build someday.",
+      "Don't wait for the next season to start.\n\n" +
+      "Becoming+ helps you grow on purpose — in your faith, character, " +
+      "relationships, health, work, learning, finances, and purpose. " +
+      "In the season you're actually in.",
     cta:      "Get Started",
   },
   name: {
     question: "What should we call you?",
-    sub:      "We'll use this to make your Before+ journey feel more personal.",
+    sub:      "We'll use this to make Becoming+ feel more personal.",
     placeholder: "First name",
   },
   stage: {
     question: "Where are you right now?",
-    sub:      "This only shapes what we show you. Before+ works the same either way.",
+    sub:      "This only shapes what we show you. Becoming+ works the same either way.",
   },
   reasons: {
-    question: "What brought you to Before+?",
+    question: "What brought you to Becoming+?",
     sub:      "Choose as many as you like.",
   },
   growth: {
@@ -184,24 +185,23 @@ export const ONBOARDING_COPY = {
     sub:      "Choose as many as you like. You can change this later.",
   },
   values: {
-    question: "When you think about your future marriage, what matters most to you?",
+    question: "When you think about the person you want to become, what matters most to you?",
     sub:      `Choose up to ${MAX_MARRIAGE_VALUES}.`,
   },
   readiness: {
-    question: "How prepared do you feel for marriage today?",
+    question: "How prepared do you feel to become that person today?",
     sub:      "There's no wrong answer. This is just where you're starting from.",
   },
   faith: {
-    question: "Would you like faith to be part of your Before+ journey?",
+    question: "Would you like faith to be part of your Becoming+ experience?",
     sub:      "You can change this any time.",
   },
   commitment: {
     headline: "You're not waiting to become ready.",
     body:
-      "Every lesson, reflection, challenge, and decision you make here is an " +
-      "opportunity to become more intentional about the person you bring into " +
-      "your future marriage.",
-    question: "What kind of spouse am I becoming?",
-    cta:      "Start My Journey",
+      "Every choice you make — today, and the day after that — is a chance to " +
+      "become more of who God is calling you to be.",
+    question: "Who am I becoming?",
+    cta:      "Start Becoming",
   },
 } as const;

@@ -33,7 +33,6 @@ const BAR_HORIZONTAL_MARGIN = SCREEN_HORIZONTAL_MARGIN;
 const BAR_HEIGHT            = NAV_HEIGHT;
 const BAR_BOTTOM_GAP        = NAV_BOTTOM_GAP;
 const BAR_RADIUS            = 34;
-const TAB_COUNT             = 5;
 const ICON_FRAME_SIZE       = 26;
 const LABEL_HEIGHT          = 14;
 const ACTIVE_PILL_INSET     = 6;
@@ -55,12 +54,31 @@ const SNAP_SPRING = { stiffness: 220, damping: 30, mass: 1, useNativeDriver: tru
 type TabMeta = {
   route: string; label: string; icon: keyof typeof Ionicons.glyphMap; iconSize: number; iconDY: number;
 };
+// THREE primary tabs. Becoming+ is deliberately small: one place for today, one
+// for growing, one for yourself.
+//
+// Journey and Wisdom were removed from the bar, NOT from the app — both are
+// still registered routes (see app/(tabs)/_layout.tsx, href: null) and both
+// still work. Wisdom is reached from Me → Saved Wisdom; Journey from Me →
+// Journey, a temporary doorway until the Grow rebuild decides where its
+// content belongs. Challenges is likewise route-only.
+//
+// Every slot is flex: 1, so three across leaves each label plenty of room.
 const TABS: TabMeta[] = [
-  { route: "index",      label: "Home",       icon: "home",   iconSize: 21, iconDY: 0 },
-  { route: "goals",      label: "Grow",       icon: "leaf",   iconSize: 22, iconDY: 0 },
-  { route: "challenges", label: "Challenges", icon: "trophy", iconSize: 21, iconDY: 1 },
+  { route: "index",   label: "Today",   icon: "home",         iconSize: 21, iconDY: 0 },
+  { route: "goals",   label: "Grow",    icon: "leaf",         iconSize: 22, iconDY: 0 },
+  { route: "me",      label: "Me",      icon: "person",       iconSize: 20, iconDY: 0 },
 ];
 const TAB_ROUTE_NAMES = new Set(TABS.map(t => t.route));
+
+// DERIVED, never hardcoded. This drives slot width, pill width, the pill's X
+// position, the gesture clamp and the icon crossfade — every one of them. It was
+// literally `= 5` after the bar dropped to three tabs, so the geometry was
+// computed in fifths while only three slots rendered: the pill came out too
+// narrow and landed at 0% / 20% / 40% while the icons sat at 17% / 50% / 83%.
+// That is the blank pill next to Grow, and Grow's pill still showing while Me
+// was active. Keep this derived and the bar can never disagree with itself.
+const TAB_COUNT = TABS.length;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -111,13 +129,26 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
   const today  = todayStr();
   // Before+ is solo — the check-in badge reflects the user's own entry.
   const bothIn = myCheckIn?.date === today;
+  // Challenges is no longer a primary tab (Phase 4E), so its pending count now
+  // rides on Grow — the tab those challenges actually live behind.
   const badgeFor = (route: string): number =>
-    route === "index"        ? (bothIn && !reflectionViewed ? 1 : 0)
-    : route === "challenges" ? pendingChallenges.length + confirmingChallenges.length
+    route === "index"   ? (bothIn && !reflectionViewed ? 1 : 0)
+    : route === "goals" ? pendingChallenges.length + confirmingChallenges.length
     : 0;
 
-  const visibleRoutes = state.routes.filter(r => TAB_ROUTE_NAMES.has(r.name));
-  const navActiveIdx  = Math.max(0, visibleRoutes.findIndex(r => state.routes.indexOf(r) === state.index));
+  // Build the slots from TABS, in TABS order — NOT from `state.routes`. The
+  // router derives route order from the filesystem, so reading it here would let
+  // an unrelated filename decide whether the bar reads Today|Grow|Me. Mapping
+  // through TABS also guarantees exactly TAB_COUNT slots: a route that no longer
+  // exists is dropped, and a hidden route (journey / wisdom / challenges) can
+  // never occupy a slot because it isn't in TABS.
+  const visibleRoutes = TABS
+    .map(t => state.routes.find(r => r.name === t.route))
+    .filter((r): r is NonNullable<typeof r> => !!r);
+
+  // Active slot derived from the CURRENT route key, never a retained index.
+  const focusedKey   = state.routes[state.index]?.key;
+  const navActiveIdx = Math.max(0, visibleRoutes.findIndex(r => r.key === focusedKey));
 
   // Displayed active tab (drives icon/label color); updated live during a drag.
   const [activeIdx, setActiveIdx] = useState(navActiveIdx);
@@ -230,7 +261,7 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
       pointerEvents="box-none"
       style={[S.wrap, { left: BAR_HORIZONTAL_MARGIN, right: BAR_HORIZONTAL_MARGIN, bottom: Math.max(insets.bottom, 8) + BAR_BOTTOM_GAP }]}
     >
-      <View style={[S.shadow, { shadowColor: darkMode ? "#000" : "#3A2A46" }]}>
+      <View style={[S.shadow, { shadowColor: darkMode ? "#000" : "#14202B" }]}>
         <View style={S.clip}>
           {/* Frosted iOS material — real blur + a translucent tint (never opaque). */}
           <BlurView tint={darkMode ? "dark" : "light"} intensity={darkMode ? 58 : 82} style={StyleSheet.absoluteFill} />
@@ -251,12 +282,12 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
                   ]}
                 >
                   <View style={[StyleSheet.absoluteFill, { backgroundColor: darkMode ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.34)" }]} />
-                  <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.primary + (darkMode ? "1C" : "12") }]} />
+                  <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.primarySoft }]} />
                   <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: PILL_RADIUS, borderWidth: 1, borderColor: darkMode ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.05)" }]} />
                 </Animated.View>
               )}
 
-              {/* Five equal slots (icons + labels) */}
+              {/* Exactly TAB_COUNT equal slots (icons + labels) */}
               <View style={S.row}>
                 {visibleRoutes.map((route, idx) => {
                   const meta   = TABS.find(t => t.route === route.name) ?? TABS[0];
@@ -268,7 +299,7 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
                       selected={active}
                       activeOpacity={activeOpacityForTab(idx)}
                       inactiveColor={inactiveTint}
-                      activeColor={colors.primary}
+                      activeColor={colors.primaryText}
                       badge={badgeFor(route.name)}
                       onPress={() => selectRef.current(idx, true)}
                     />

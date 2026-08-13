@@ -129,7 +129,7 @@ const otherEntries: JourneyCatalogEntry[] = [
   {
     id: "datenight", title: "Date Night Quest", blurb: "Intentional time together, on repeat.",
     icon: "wine-outline", category: "Date Night",
-    overview: "A recurring quest that keeps intentional dates on the calendar — pick your rhythm, budget, and style, and Before+ keeps the ideas coming.",
+    overview: "A recurring quest that keeps intentional dates on the calendar — pick your rhythm, budget, and style, and Becoming+ keeps the ideas coming.",
     duration: "Ongoing", dailyCommitment: "One date per cycle",
     benefits: ["Dates that actually happen", "Fresh ideas, no planning fatigue", "Protected time for just the two of you"],
     preview: ["Choose your date rhythm", "Get matched date ideas", "Log each date and build a streak"],
@@ -147,7 +147,7 @@ const otherEntries: JourneyCatalogEntry[] = [
   {
     id: "home", title: "Home Project", blurb: "Tackle your next home project as a team.",
     icon: "construct-outline", category: "Home",
-    overview: "Describe a project and Before+ builds a phased, step-by-step roadmap you can work through together — checking off tasks as you go.",
+    overview: "Describe a project and Becoming+ builds a phased, step-by-step roadmap you can work through together — checking off tasks as you go.",
     duration: "Varies", dailyCommitment: "Your pace",
     benefits: ["A clear plan, not overwhelm", "Shared ownership of the work", "Visible progress you both see"],
     preview: ["Name your project", "Get an AI-built task roadmap", "Check off tasks together"],

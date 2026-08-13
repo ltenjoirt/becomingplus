@@ -2,13 +2,17 @@ import { useSyncExternalStore } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 // ── Dev Clock (development testing) ───────────────────────────────────────────
-// A reusable simulated-time abstraction. In production the offset is always 0
-// (the setters are only reachable from the __DEV__-gated Dev Menu, and the
-// persisted offset is only loaded under __DEV__), so `devNow()`/`devTodayStr()`
-// are identical to real time. In development the Dev Menu can advance/rewind
-// time; every date-keyed daily feature that reads `todayStr()` (which now routes
-// through here) shifts accordingly, and the celebration timer + hero read
-// `devNowMs()` so fast-forwarding actually expires the window. The offset is
+// THE app clock — the single answer to "what day is it, for Becoming+".
+//
+// In production the offset is always 0 (the setters are only reachable from the
+// __DEV__-gated Dev Menu, and the persisted offset is only loaded under
+// __DEV__), so `devNow()`/`devTodayStr()` are identical to real time.
+//
+// In development, shifting it moves EVERYTHING date-keyed at once — daily
+// formation, the featured inspiration, the calendar, reflection availability and
+// the historical archive — because all of them already read this and none of
+// them keep a date of their own. That is the reason the Dev Menu has no separate
+// fake-date logic: there is nowhere else for one to live. The offset is
 // persisted so it survives soft reloads.
 // ──────────────────────────────────────────────────────────────────────────────
 
