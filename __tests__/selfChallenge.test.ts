@@ -350,7 +350,7 @@ describe("it uses the app's own architecture", () => {
   });
 
   it("adds ONE compact card to Today, only while a challenge exists", () => {
-    const home = code("app/(tabs)/index.tsx");
+    const home = code("app/(tabs)/home.tsx");
     expect(home).toMatch(/\{\(challenge\.today\.activeChallenge \|\| todaysChallengeDone\) && \(/);
     expect(home).toContain("TODAY'S CHALLENGE");
     // Not the whole menu.

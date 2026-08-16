@@ -27,6 +27,7 @@ import {
   snapshotsEqual, widgetSnapshotFor, EMPTY_SNAPSHOT,
   type WidgetSnapshot,
 } from "./widgetSnapshot";
+import { carryPromptsFor } from "./carryFeed";
 import type { TodayState } from "./todayFlow";
 
 /** The App Group both the app and the widget extension are members of. */
@@ -112,10 +113,22 @@ export function syncWidget(next: WidgetSnapshot): boolean {
   }
 }
 
-/** The convenience the app actually calls: today's record → the widget. */
+/**
+ * The convenience the app actually calls: today's record → the widget.
+ *
+ * The Carry prompts are assembled HERE rather than inside the snapshot, and
+ * from `lib/carryFeed` — the same function the Today screen renders from, given
+ * the same identity and the same date key. That is the whole reason the Lock
+ * Screen and the app say the same thing: there is one feed, and the widget gets
+ * the first few lines of it rather than a supply of its own.
+ */
 export function syncWidgetFromDay(
   state: TodayState | null | undefined,
   todayKey: string,
 ): boolean {
-  return syncWidget(widgetSnapshotFor(state, todayKey));
+  const carry = state?.date === todayKey && state.identity
+    ? carryPromptsFor({ identity: state.identity, dateKey: todayKey,
+                        excludePassageId: state.scriptureId })
+    : [];
+  return syncWidget(widgetSnapshotFor(state, todayKey, carry));
 }

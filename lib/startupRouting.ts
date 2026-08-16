@@ -25,12 +25,42 @@
 // startup, that was every launch. Resetting the app hit the same branch, so
 // "start over" landed on a login screen instead of onboarding.
 //
-// There is likewise no daily-state condition: whether the Foundation is
-// untouched, half-done, finished, or its reflection written, the app opens on
-// Today. The user decides when to enter the flow. The app used to push the
-// daily flow itself on every launch — a descendant of the Us+ "open the
-// check-in on launch" behaviour — which is why this file states the rule
+// There is likewise no daily-state condition: whether the
+// Foundation is untouched, half-done, finished, or its reflection written, the
+// app opens on Today. The user decides when to enter the flow. The app used to
+// push the daily flow itself on every launch — a descendant of the Us+ "open
+// the check-in on launch" behaviour — which is why this file states the rule
 // explicitly rather than leaving it implied by control flow.
+//
+// ── The second decision: has today been set up? ──────────────────────────────
+//
+// `dailyLaunchDestination`, at the bottom of this file, is a SEPARATE rule with
+// its own inputs. Carry is the index route, so a launch already lands there;
+// this only asks whether the user has chosen who they are becoming today, and
+// opens the Foundation flow over Carry when they have not.
+//
+// ── Yes, this opens the setup flow, and here is why that is now safe ─────────
+//
+// The rule above exists because the app used to push the daily flow on every
+// launch — and one of that flow's steps had NO RENDER BRANCH, so the app opened
+// on a pushed screen containing nothing. Two faults: launching into the flow,
+// and a flow that could render nothing.
+//
+// The second is fixed and stays fixed: every step renders, and a test asserts
+// it. What is left is a flow that always shows something, resumed at whichever
+// step the user actually reached. So the launch is allowed to open it — and
+// the guarantees that make it safe are kept explicitly:
+//
+//   • It opens the flow at the STORED step, never at a step the user has not
+//     reached. `resumeAt` owns that; this rule passes no step at all.
+//   • It only fires when today is UNFINISHED. A completed day lands on Carry.
+//   • It is a push over Carry, which is already mounted underneath — so the
+//     Foundation is a sheet the user can dismiss straight back to Carry.
+//   • It decides ONCE per launch, and stands down for a notification tap and
+//     for a flow already on screen.
+//
+// The onboarding gate above still cannot read any of this: separate function,
+// separate input type, and a test asserts its type has no daily field.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type StartupDestination = "loading" | "onboarding" | "today";
@@ -94,3 +124,90 @@ export type DailyStartupContext = {
 // `startupDestination` cannot read daily state or a Firebase session, because
 // neither is among its inputs. Tests assert the shape rather than a tautology
 // that would pass either way.
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Has today been set up?
+//
+//   first open of a new local day   →  the Foundation flow, at BECOME
+//   opened again, still unfinished  →  the Foundation flow, where they left it
+//   opened again, finished          →  Carry, which is where they already are
+//
+// ── The local calendar day is the reset, not a timer ─────────────────────────
+//
+// Nothing here counts hours. `lib/todayFlow`'s `hydrate` returns a FRESH record
+// the moment the stored one's date is not today's local date key, so a new day
+// arrives with no identity and an unfinished flow — and this rule opens it.
+// Yesterday's choice cannot count as today's because yesterday's record is
+// never today's record.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type DailyLaunchDestination = "foundation" | "stay";
+
+export type DailyLaunchInputs = {
+  /**
+   * Today's record has loaded.
+   *
+   * Deciding before it lands would read an empty record as an unfinished day
+   * and open the flow over someone who had already finished it.
+   */
+  dayLoaded: boolean;
+  /**
+   * Today's Foundation is finished — GO LIVE IT has been pressed for TODAY.
+   *
+   * Anything short of that is unfinished, including "identity chosen but the
+   * rest not done". That is deliberate: a half-built day should reopen where it
+   * was left rather than be treated as complete, and `resumeAt` means the user
+   * is returned to their step rather than asked to choose again.
+   */
+  setUpToday: boolean;
+  /** This launch has already been decided. The decision belongs to the launch. */
+  alreadyRouted: boolean;
+  /**
+   * Something with a specific destination already owns this launch — a tapped
+   * notification, in practice (see lib/launchIntent). It asked for somewhere;
+   * a general rule does not overrule it.
+   */
+  launchClaimed: boolean;
+  /** The flow is already on screen — after onboarding hands off into it. */
+  onFlow: boolean;
+};
+
+export type DailyLaunchDecision = {
+  destination: DailyLaunchDestination;
+  reason: string;
+};
+
+/**
+ * Does this launch open today's Foundation, or stay on Carry?
+ *
+ * "stay" means Carry, which is where the route already put it. This function
+ * can move a launch into the Foundation flow and nowhere else — it cannot reach
+ * onboarding, cannot reach any other screen, and cannot keep anyone from Carry.
+ */
+export function dailyLaunchDestination(i: DailyLaunchInputs): DailyLaunchDecision {
+  if (!i.dayLoaded) {
+    return { destination: "stay", reason: "Today's record has not loaded yet." };
+  }
+  if (i.alreadyRouted) {
+    return { destination: "stay", reason: "This launch has already been decided." };
+  }
+  if (i.launchClaimed) {
+    return {
+      destination: "stay",
+      reason: "A notification tap owns this launch — it decides where it goes.",
+    };
+  }
+  if (i.onFlow) {
+    return { destination: "stay", reason: "The Foundation flow is already open." };
+  }
+  if (i.setUpToday) {
+    return {
+      destination: "stay",
+      reason: "Today is already set up — Carry, with today's identity.",
+    };
+  }
+  return {
+    destination: "foundation",
+    reason: "Today has no finished Foundation yet — open it where they left it.",
+  };
+}

@@ -129,7 +129,8 @@ describe("completion behaviour", () => {
 });
 
 // ── Phase 4E: five-tab navigation ────────────────────────────────────────────
-// Mirrors TAB_ROUTES in app/(tabs)/_layout.tsx and TABS in BottomTabBar.
+// Mirrors TAB_ROUTES in app/(tabs)/_layout.tsx. The bar is gone; the routes and
+// this resolution logic are unchanged (see components/NavMenuButton).
 const TAB_ROUTES = ["index", "journey", "goals", "wisdom", "me"] as const;
 const TAB_LABELS = ["Home", "Journey", "Grow", "Wisdom", "Me"] as const;
 

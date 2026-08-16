@@ -40,6 +40,8 @@ type Ctx = {
   /** Every stored day, for the weekly Growth Wheel. Not used by the daily flow. */
   days:    TodayState[];
   loading: boolean;
+  /** The local copy has been read. Network-independent; what startup waits on. */
+  localLoaded: boolean;
   /** Action ids given recently, newest first. Local only. */
   recentActionIds: string[];
   /** Persists a day. Resolves false when the remote write failed. */
@@ -50,7 +52,7 @@ type Ctx = {
 const defaultState: TodayState = { date: "", step: "receive" };
 
 const TodayCtx = createContext<Ctx>({
-  today: defaultState, days: [], loading: true, recentActionIds: [],
+  today: defaultState, days: [], loading: true, localLoaded: false, recentActionIds: [],
   save: async () => true, rememberAction: () => {},
 });
 
@@ -59,6 +61,17 @@ export function TodayProvider({ children }: { children: React.ReactNode }) {
   const dateKey = useLocalDateKey();            // re-renders at local midnight
   const [days, setDays]   = useState<Record<string, TodayState>>({});
   const [loading, setLoad] = useState(true);
+  /**
+   * The LOCAL read is done — the AsyncStorage copy has been applied, or there
+   * was none.
+   *
+   * Separate from `loading`, which also waits on the Firestore listener. The
+   * launch needs to know whether today has an identity BEFORE it draws the
+   * first screen, and a day is stored locally first; waiting on the network for
+   * that would let a bad connection hold the app on its splash. So this is the
+   * flag startup reads, and `loading` stays what it always was.
+   */
+  const [localLoaded, setLocalLoaded] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
   const daysRef = useRef(days);
   useEffect(() => { daysRef.current = days; }, [days]);
@@ -72,7 +85,10 @@ export function TodayProvider({ children }: { children: React.ReactNode }) {
           setDays(prev => ({ ...cached, ...prev }));   // never clobber live data
         } catch {}
       })
-      .catch(() => {});
+      .catch(() => {})
+      // Whatever happened — cache hit, empty, or unreadable — the local answer
+      // is now the best one available, and startup can act on it.
+      .finally(() => setLocalLoaded(true));
     AsyncStorage.getItem(RECENT_KEY)
       .then(raw => { if (raw) try { setRecent(JSON.parse(raw)); } catch {} })
       .catch(() => {});
@@ -158,6 +174,7 @@ export function TodayProvider({ children }: { children: React.ReactNode }) {
       today,
       days: Object.values(days),
       loading,
+      localLoaded,
       recentActionIds: recent,
       save, rememberAction,
     }}>

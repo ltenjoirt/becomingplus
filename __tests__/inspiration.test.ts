@@ -678,7 +678,7 @@ describe("the screens keep the philosophy", () => {
 });
 
 describe("nothing else in Becoming+ was disturbed", () => {
-  const home = read("app/(tabs)/index.tsx");
+  const home = read("app/(tabs)/home.tsx");
 
   it("offers no way to browse more from Home", () => {
     // One inspiration a day, so a "See All" would promise something that does
@@ -730,7 +730,7 @@ describe("nothing else in Becoming+ was disturbed", () => {
 
   it("keeps the content data out of the screens", () => {
     for (const rel of [
-      "app/inspiration.tsx", "app/inspiration-detail.tsx", "app/(tabs)/index.tsx",
+      "app/inspiration.tsx", "app/inspiration-detail.tsx", "app/(tabs)/home.tsx",
     ]) {
       const src = read(rel);
       expect(src).not.toMatch(/inspiration:\s*"/);

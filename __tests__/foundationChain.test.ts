@@ -94,14 +94,14 @@ describe("LIVE practices the same Foundation", () => {
   });
 
   it("draws on the theme CARRY is about, for a typed identity", () => {
-    const c = buildFoundation({ dateKey: on(12), identity: "Better listener" });
+    const c = buildFoundation({ dateKey: on(12), identity: "Better listener at work" });
     expect(c.carry!.theme).toBe("listening");
     // The action belongs to an identity that leads with the same idea.
     expect(IDENTITY_THEMES[c.action!.identity!]).toContain("listening");
   });
 
   it("never reaches the generic area library for a recognised identity", () => {
-    const identities = [...IDENTITY_WORDS, "Better listener", "Less anxious", "More forgiving"];
+    const identities = [...IDENTITY_WORDS, "Better listener at work", "Less anxious", "More forgiving at home"];
     for (const id of identities) {
       const c = buildFoundation({ dateKey: on(12), identity: id });
       expect({ id, fromIdentityLibrary: IDENTITY_ACTIONS.includes(c.action!) })
@@ -142,8 +142,8 @@ describe("nothing downstream of BECOME is a choice", () => {
 // ── 5. Custom identities ────────────────────────────────────────────────────
 describe("a typed identity gets a coherent chain, not generic filler", () => {
   it.each([
-    ["Better listener", "listening"],
-    ["More forgiving",  "conflict"],
+    ["Better listener at work", "listening"],
+    ["More forgiving at home",  "conflict"],
     ["Less anxious",    "patience"],
     ["More generous",   "generosity"],
   ])("builds Scripture, truth and action for %s", (typed, theme) => {
@@ -158,7 +158,7 @@ describe("a typed identity gets a coherent chain, not generic filler", () => {
   });
 
   it("finds actions by theme when no built-in identity matches", () => {
-    expect(actionsForIdentity("Better listener", true)).toHaveLength(0);
+    expect(actionsForIdentity("Better listener at work", true)).toHaveLength(0);
     const byTheme = actionsForThemes(["listening"], true);
     expect(byTheme.length).toBeGreaterThan(0);
     // Scored on the ACTION's own themes now — a practice is tagged with what it
@@ -380,7 +380,7 @@ describe("LIVE always resolves an action", () => {
 
   it("gives an action for a typed identity, understood or not", () => {
     for (const typed of [
-      "Better listener", "Less anxious", "More forgiving", "More intentional",
+      "Better listener at work", "Less anxious", "More forgiving at home", "More intentional",
       "qqzzxx", "", "   ",
     ]) {
       const c = buildFoundation({ dateKey: on(12), identity: typed });
@@ -394,7 +394,7 @@ describe("LIVE always resolves an action", () => {
     expect(actionForFoundation({ identity: "Patient", dateKey: on(12) })!.identity).toBe("Patient");
     // 2 — a custom word we understood: an identity that shares its themes.
     const custom = actionForFoundation({
-      identity: "Better listener", themes: ["listening"], dateKey: on(12),
+      identity: "Better listener at work", themes: ["listening"], dateKey: on(12),
     })!;
     expect(IDENTITY_THEMES[custom.identity!]).toContain("listening");
     // 3 — a word we did not understand: a real action from the area library.

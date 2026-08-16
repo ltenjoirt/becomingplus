@@ -1,466 +1,536 @@
-import React, { useMemo } from "react";
-import { View, Text, ScrollView, Pressable, StyleSheet } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  View, Text, Pressable, StyleSheet, Animated, Share, ScrollView,
+  useWindowDimensions, NativeSyntheticEvent, NativeScrollEvent,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
 import { useTheme, FullThemeColors } from "../../context/ThemeContext";
 import { useToday } from "../../context/TodayContext";
-import { useStreak } from "../../context/StreakContext";
-import { useSpeakLife } from "../../context/SpeakLifeContext";
-import { useConnect } from "../../context/ConnectContext";
-import { useInspiration } from "../../context/InspirationContext";
-import { useSelfChallenge } from "../../context/SelfChallengeContext";
-
-import { NAV_CLEARANCE } from "../../constants/navigation";
-import { devNow } from "../../lib/devClock";
 import { useLocalDateKey } from "../../lib/dailyCycle";
 import { haptic } from "../../lib/haptics";
-import { useFoundationScripture } from "../../lib/foundationScripture";
-import { formationSummary, type FormationSummary } from "../../lib/todayFlow";
-import { faithEnabled } from "../../constants/onboardingContent";
-import { useUser } from "../../context/UserContext";
-import { getFeaturedInspiration, isSaved } from "../../lib/inspiration";
-import { TodaysInspirationCard } from "../../components/TodaysInspirationCard";
-import { ExpandableCalendar } from "../../components/ExpandableCalendar";
-import { isFuture } from "../../lib/calendarGrid";
-import { challengeLabel } from "../../lib/selfChallenge";
-import {
-  useReflectionTimeReached, reflectionCardState, REFLECTION_CARD_COPY,
-} from "../../lib/reflectionTime";
+import { carryFeedFor, carryShareText, type CarryCard } from "../../lib/carryFeed";
+import { useSavedCarry } from "../../lib/carrySaved";
+import { useStartupResolved } from "../../lib/dailyStartup";
+import { IdentityLibrary } from "../../components/IdentityLibrary";
+import { CARRY_COPY } from "../../constants/carryContent";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Home — one question, answered by one screen: what am I becoming today?
+// CARRY IT WITH YOU.
 //
-//   Today                              ● 4
-//   S  M  T  W  T  F  S
+// One prompt. One screen. Swipe up for the next.
 //
-//   RECEIVE
-//   Today's Scripture                      ›
-//   Proverbs 10:19
+//   ┌───────────────────────────┐
+//   │  ‹        PATIENT         │
+//   │                           │
+//   │                           │
+//   │   "The pause before you   │
+//   │    answer is where        │
+//   │    patience happens."     │
+//   │                           │
+//   │         THOUGHT           │
+//   │                           │
+//   │   ♡      Swipe up ⌃     ⤴ │
+//   └───────────────────────────┘
 //
-//   MORE FOR TODAY
-//      Speak Life                          ○
-//      Connect                             ○
+// ── This is the home experience ──────────────────────────────────────────────
 //
-// ── One card, not four ───────────────────────────────────────────────────────
+// The app opens here. Not a dashboard describing the product, and not a pushed
+// screen over one — the route "/" IS today's identity content, which is why no
+// launch-time rule is needed to send anyone to it.
 //
-// BECOME → RECEIVE → CARRY → LIVE is ONE experience. Showing it as four Home
-// rows made it read as four unrelated chores and put the internals of a flow on
-// a dashboard. Home now shows a single card standing for the whole thing;
-// the steps live entirely inside /today, where the four-dot indicator already
-// communicates position.
+// The morning flow lives at /today and finishes at GO LIVE IT, which lands
+// back here. After that this is somewhere to RETURN to — at 11am, in a queue at
+// 4pm — built to be opened for fifteen seconds and closed again. Nothing here
+// is completed, no step is advanced, and leaving after one prompt is using it
+// correctly. The only thing it writes is a saved prompt, on request.
 //
-// ── Home owns no state ───────────────────────────────────────────────────────
+// ── The one control that leaves ──────────────────────────────────────────────
 //
-// The card is derived by `formationSummary()` from the SAME `TodayState` the
-// flow runs on. Nothing here stores, caches or computes progress of its own.
-// Completion is earned: the card only shows the check once scripture, truth,
-// identity AND livedAt all exist — viewing RECEIVE completes nothing. Speak
-// Life and Connect read their own existing daily stores the same way.
+// A small four-square button in the bottom-left corner, and it has exactly ONE
+// purpose: it opens TODAY'S FOUNDATION. It is not a menu, not a drawer, and
+// not a list of app sections. Four squares → the Foundation, every time.
 //
-// ── What this replaced ───────────────────────────────────────────────────────
+// A vertical column of thoughts was the previous attempt and it read as an
+// article. One thought with the whole screen to itself is a different act: it
+// is looked at rather than read, which is what a person actually needs when
+// they have lost the thread of the day.
 //
-// The greeting, the rotating headline, the large Today card, the priority-card
-// grid, the Your Journey statistics block and the standalone Proverb card are
-// gone from this screen. No feature was deleted — every route, store and
-// library still exists (see the phase report); Home simply stopped being a
-// dashboard. Proverb of the Day now feeds RECEIVE rather than standing alone.
+// ── Everything here belongs to today's identity ──────────────────────────────
+//
+// `state.identity` is the only content input. Patient gives patience, Kind
+// gives kindness; there is no path to a general pool (see lib/carryFeed). The
+// word sits at the top of every screen so the user always knows WHY they are
+// being shown this — it is the answer to a question they asked this morning,
+// not a quote of the day.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export default function HomeScreen() {
-  const insets = useSafeAreaInsets();
-  const router = useRouter();
+/**
+ * How far the four-square button sits above the bottom.
+ *
+ * Level with the swipe indicator, which starts at the same `insets.bottom + 14`
+ * — so the bottom edge of the screen reads as one line: the button in the
+ * corner, the indicator centred. They never collide: the button is at left 20
+ * and the indicator is centred and `pointerEvents="none"`.
+ *
+ * Added to `insets.bottom`, so it clears the home indicator by the full safe
+ * area on a notched device and still has a margin on a bezelled one.
+ */
+const FOUNDATION_LIFT = 14;
+
+/**
+ * How far the save/share pair sits above the bottom.
+ *
+ * Clears the utility row underneath it with an even gap above it. Added to
+ * `insets.bottom` rather than hardcoded, so the spacing is identical on a
+ * device with a home indicator and one with a bezel.
+ */
+const ACTIONS_LIFT = 132;
+
+/** The even gap between share and heart. */
+const ACTIONS_GAP = 24;
+
+export default function CarryScreen() {
+  const insets   = useSafeAreaInsets();
+  const router   = useRouter();
   const { colors } = useTheme();
   const S = useMemo(() => makeStyles(colors), [colors]);
 
   const dateKey = useLocalDateKey();          // re-renders at local midnight
-  const now     = devNow();
+  const { today, loading } = useToday();
+  const { saved, toggle } = useSavedCarry();
+  // Whether this launch has decided where it is going (see lib/dailyStartup).
+  const startupResolved = useStartupResolved();
 
-  const { today } = useToday();
-  const { streak } = useStreak();
-  const speakLife  = useSpeakLife();
-  const connect    = useConnect();
-  const { user }   = useUser();
-  const inspiration = useInspiration();
-  const challenge   = useSelfChallenge();
-
-  // Optional. Deliberately NOT tied to formation completion or the streak —
-  // nothing here can make someone feel behind.
+  // ── Two identities, deliberately ──────────────────────────────────────────
   //
-  // ONE featured inspiration, the same one all day. The category it comes from
-  // rotates day to day; see getFeaturedInspiration.
-  const faithOn = faithEnabled(user?.faithPreference);
-  const featured = useMemo(
-    () => getFeaturedInspiration(faithOn, now),
-    [faithOn, dateKey],   // eslint-disable-line react-hooks/exhaustive-deps
+  //   committed  what the user chose this morning. Lives on the day record,
+  //              drives Today's Foundation, the widget and the streak.
+  //   viewing    what is on screen right now. Lives here, and nowhere else.
+  //
+  // Tapping a word in the Identity Library moves `viewing` and nothing else, so
+  // browsing Courageous while committed to Patient leaves today's Patient. The
+  // override is local state — never written to the day record, never persisted
+  // — so it cannot outlive the session or leak into anything that reads the
+  // day.
+  const committed = today.identity?.trim() ?? "";
+  const [browsing, setBrowsing] = useState<string | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+
+  // Today's choice wins whenever it changes — a new day, or a changed mind in
+  // the morning flow, resets what is being viewed to what was actually chosen.
+  useEffect(() => { setBrowsing(null); }, [committed, dateKey]);
+
+  const identity = browsing ?? committed;
+
+  // Today's prompts, fixed for the whole day. Reopening at teatime finds the
+  // same running order — a re-roll on every visit would make this a slot
+  // machine rather than something to come back to.
+  const cards = useMemo(
+    () => carryFeedFor({
+      identity,
+      dateKey,
+      excludePassageId: today.scriptureId,
+    }),
+    [identity, today.scriptureId, dateKey],
   );
 
-  // RECEIVE's preview, for before the flow has been opened today. The SAME hook
-  // the flow itself uses, so Home can never advertise a different verse than the
-  // one RECEIVE goes on to show. Blank until it resolves — a placeholder verse
-  // would be a wrong one.
-  const { passage: proverb } = useFoundationScripture();
+  // ── The pager ─────────────────────────────────────────────────────────────
+  //
+  // A paging ScrollView rather than a gesture: vertical paging is exactly what
+  // it does natively, including the rubber-band at both ends and the momentum
+  // that makes a flick feel like a flick. Nothing here needs to interrupt it.
+  const { height: WINDOW_H } = useWindowDimensions();
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const [index, setIndex] = useState(0);
+  const pager = useRef<ScrollView>(null);
 
-  // ONE card standing for the whole flow — derived from Today's record.
-  const formation = useMemo(
-    () => formationSummary(today, proverb?.reference ?? ""),
-    [today, proverb?.reference],
-  );
+  // A page is exactly as tall as the pager's own viewport, MEASURED rather than
+  // computed. Subtracting a header height and two safe-area insets by hand is
+  // how paging ends up a few points out on one device and fine on another; the
+  // window height is only the value used for the first frame.
+  const [viewportH, setViewportH] = useState(0);
+  const pageH = Math.max(1, viewportH || WINDOW_H - insets.top - insets.bottom);
 
-  // ── Reflect Tonight ───────────────────────────────────────────────────────
-  // Availability is COMPUTED from the clock, so reopening the app hours after
-  // the chosen time shows the card immediately — there is no missed event.
-  // Foundation completion and Reflection completion are separate facts; a
-  // finished Foundation never implies a finished Reflection.
-  const timeReached = useReflectionTimeReached(user?.reflectionTime);
-  const reflectionCard = reflectionCardState({
-    timeReached,
-    foundationComplete: formation.status === "complete",
-    reflectionComplete: !!today.reflection?.reflectionCompleted,
-  });
+  // ── A new identity starts at the beginning ────────────────────────────────
+  //
+  // Two things carried over when the viewed identity changed: `index`, which
+  // the counter and the heart/share both read, and the scroll offset itself.
+  // Resetting only the first would be worse than neither — the counter would
+  // read 1 / 9 while the pager sat on the ninth card, and the heart would act
+  // on a card the user could not see.
+  //
+  // Keyed on `identity`, so it fires when — and only when — the word actually
+  // changes: opening the library and closing it again, or reselecting the word
+  // already being viewed, leaves the position alone. A change to today's
+  // committed identity resets it too, which is right for the same reason.
+  useEffect(() => {
+    setIndex(0);
+    scrollY.setValue(0);
+    // No animation: this is not the user moving through the feed, it is a
+    // different feed arriving.
+    pager.current?.scrollTo({ y: 0, animated: false });
+  }, [identity]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Collapses to a single check once done, rather than staying as a task.
-  const doneChallenge = challenge.today.completedChallenges[0] ?? null;
-  const todaysChallengeDone = !challenge.today.activeChallenge && !!doneChallenge;
-
-  const open = (path: string) => { haptic("light"); router.push(path as any); };
-
-  /**
-   * Tapping a date in the calendar.
-   *
-   * A day that has happened opens its own recap screen. Today does nothing —
-   * the user is already looking at it. A future day has no formation yet, so
-   * there is nothing to open and nothing to say.
-   */
-  const openDay = (key: string) => {
-    if (key === dateKey || isFuture(key, dateKey)) return;
-    open(`/daily-recap?date=${key}`);
+  const onPaged = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const next = Math.round(e.nativeEvent.contentOffset.y / pageH);
+    if (next === index) return;
+    // The same light tap the formation pager uses when a page settles.
+    haptic("light");
+    setIndex(next);
   };
 
-  // The title row. Lives inside the calendar drawer so it stays put while the
-  // month opens beneath it — and so a drag can start on it.
-  const headerRow = (
-    <View style={S.header}>
-      <View style={S.headerSide} />
-      <Text style={S.headerTitle}>Today</Text>
-      <View style={[S.headerSide, { alignItems: "flex-end" }]}>
-        {streak.personal > 0 && (
-          <View style={S.streakPill} accessibilityLabel={`${streak.personal} day streak`}>
-            <Ionicons name="ellipse" size={6} color={colors.primary} />
-            <Text style={S.streakText}>{streak.personal}</Text>
-          </View>
-        )}
-      </View>
-    </View>
-  );
+  /**
+   * The four-square button's only destination.
+   *
+   * `resumeAt` inside the flow decides WHERE in it the user lands: a finished
+   * day opens on Today's Foundation itself, an unfinished one picks up where it
+   * was left. This screen does not decide that and must not — it opens the
+   * flow and lets the flow place them.
+   */
+  const openFoundation = () => { haptic("light"); router.push("/today" as never); };
 
-  return (
-    <ExpandableCalendar
-      selected={dateKey}
-      today={dateKey}
-      onSelectDate={openDay}
-      activeDates={streak.history}
-      header={headerRow}
-      colors={colors}
-      topInset={insets.top}
-    >
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: insets.bottom + NAV_CLEARANCE }}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* ── The formation flow — one card, four steps behind it ───────── */}
-        <View style={S.list}>
-          <FormationCard
-            summary={formation}
-            onPress={() => open("/today")}
-            colors={colors}
-            S={S}
-          />
+  // ── Before anything is known ──────────────────────────────────────────────
+  //
+  // Two moments where this screen must draw NOTHING rather than draw the empty
+  // state below:
+  //
+  //   • today's record is still loading — there may well be an identity
+  //   • it has loaded with no identity, and the launch has not yet decided
+  //     whether the Foundation is opening over this screen
+  //
+  // In both, "Nothing to carry yet." would be a wrong answer shown to someone
+  // who has not yet been asked the question. So the screen holds the painted
+  // background — the same ground the splash fades into, which is what makes the
+  // handover read as one continuous load rather than a flash.
+  //
+  // Once the launch HAS decided and there is still no identity — the user
+  // dismissed the Foundation without choosing — the empty state below is the
+  // right answer, and it shows.
+  if (loading || (!identity && !startupResolved)) {
+    return <View style={S.screen} />;
+  }
+
+  // Nothing to carry until BECOME has been answered. The button that opens this
+  // screen is only shown once there is an identity, so this is the direct-link
+  // and cleared-day case — it explains itself rather than showing a blank pager.
+  if (!identity || cards.length === 0) {
+    return (
+      <View style={[S.screen, { paddingTop: insets.top }]}>
+        <Header colors={colors} S={S} />
+        <View style={S.empty}>
+          <Text style={S.emptyTitle}>Nothing to carry yet.</Text>
+          <Text style={S.emptyBody}>
+            Choose who you're becoming today, and this fills with prompts for it.
+          </Text>
+          <Pressable
+            onPress={() => router.push("/today?step=become" as never)}
+            style={S.emptyCta}
+            accessibilityRole="button"
+            accessibilityLabel="Build today's Foundation"
+          >
+            <Text style={[S.emptyCtaText, { color: colors.purple }]}>
+              BUILD TODAY'S FOUNDATION
+            </Text>
+          </Pressable>
         </View>
 
-        {/* ── Reflect Tonight ──────────────────────────────────────────────
-            Hidden before the chosen time — the day is not over, and adding an
-            unfinished task to it would be the opposite of what this is for.
-            Once complete it STAYS for the rest of the day, as evidence the loop
-            closed rather than as something still to do. */}
-        {reflectionCard !== "hidden" && (
-          <View style={S.list}>
-            <Pressable
-              onPress={() => open(reflectionCard === "complete" ? "/today" : "/today?reflect=1")}
-              style={[
-                S.reflectRow,
-                reflectionCard !== "complete" && { borderColor: colors.primary + "45" },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={
-                `${REFLECTION_CARD_COPY[reflectionCard].title}. ` +
-                `${REFLECTION_CARD_COPY[reflectionCard].subtitle}`
-              }
-            >
-              <Ionicons
-                name={reflectionCard === "complete" ? "moon" : "moon-outline"}
-                size={19}
-                color={reflectionCard === "complete" ? colors.primaryText : colors.mutedForeground}
-              />
-              <View style={{ flex: 1 }}>
-                <Text style={S.reflectTitle}>{REFLECTION_CARD_COPY[reflectionCard].title}</Text>
-                <Text style={S.reflectSub}>{REFLECTION_CARD_COPY[reflectionCard].subtitle}</Text>
-              </View>
-              {reflectionCard === "complete" ? (
-                <View style={[S.check, { backgroundColor: colors.primary, borderColor: colors.primary }]}>
-                  <Ionicons name="checkmark" size={14} color={colors.onPrimary} />
-                </View>
-              ) : (
-                <Ionicons name="chevron-forward" size={18} color={colors.mutedForeground} />
-              )}
-            </Pressable>
-          </View>
+      {/* ── Today's Foundation ─────────────────────────────────────────────
+          One button, one destination. Bottom-left, below the centred save and
+          share row and clear of the prompt in the middle of the screen.
+
+          It is NOT a menu. Four squares open the Foundation and nothing
+          else — the day's structured grounding, which the user can come back
+          to whenever they want without leaving whichever prompt they were on
+          for good. */}
+      <Pressable
+        onPress={openFoundation}
+        hitSlop={10}
+        style={[S.foundationBtn, { bottom: insets.bottom + FOUNDATION_LIFT }]}
+        accessibilityRole="button"
+        accessibilityLabel={
+          identity
+            ? `Today's Foundation. You're becoming ${identity}.`
+            : "Today's Foundation"
+        }
+      >
+        <Ionicons name="grid-outline" size={19} color={colors.foreground} />
+      </Pressable>
+      </View>
+    );
+  }
+
+  // The prompt the controls act on. Clamped, because a rotation mid-scroll can
+  // briefly round to a page that no longer exists.
+  const current = cards[Math.min(index, cards.length - 1)];
+  const isSaved = !!saved[current.id];
+
+  const onSave = () => {
+    haptic(isSaved ? "light" : "success");
+    toggle(current, identity);
+  };
+
+  const onShare = () => {
+    haptic("light");
+    Share.share({ message: carryShareText(current, identity) }).catch(() => {});
+  };
+
+  return (
+    <View style={[S.screen, { paddingTop: insets.top }]}>
+      {/* ── The identity, and the way into the library ────────────────────
+          Above every prompt and never moving: the content travels, the reason
+          it is being shown stays put.
+
+          The word looks exactly as it did — same size, weight, colour and
+          tracking. It simply became tappable, with a hairline chevron beside
+          it and the press opacity a Pressable gives for free. It is not a
+          button, and is deliberately not styled as one. */}
+      <Header colors={colors} S={S}>
+        <Pressable
+          onPress={() => { haptic("light"); setLibraryOpen(true); }}
+          hitSlop={12}
+          style={({ pressed }) => [S.headerTap, pressed && { opacity: 0.55 }]}
+          accessibilityRole="button"
+          accessibilityLabel={`${identity}. Browse the identity library.`}
+        >
+          <Text style={S.headerIdentity}>{identity.toUpperCase()}</Text>
+          <Ionicons name="chevron-down" size={11} color={colors.mutedForeground} />
+        </Pressable>
+      </Header>
+
+      <Animated.ScrollView
+        ref={pager as never}
+        pagingEnabled
+        showsVerticalScrollIndicator={false}
+        decelerationRate="fast"
+        onLayout={e => setViewportH(e.nativeEvent.layout.height)}
+        onMomentumScrollEnd={onPaged}
+        scrollEventThrottle={16}
+        onScroll={Animated.event(
+          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+          { useNativeDriver: true },
         )}
+        style={{ flex: 1 }}
+      >
+        {cards.map(card => (
+          <CarryPage key={card.id} card={card} height={pageH} colors={colors} S={S} />
+        ))}
+      </Animated.ScrollView>
 
-        {/* ── Supporting actions ─────────────────────────────────────────── */}
-        <Text style={S.sectionLabel}>MORE FOR TODAY</Text>
 
-        <SupportRow
-          title="Speak Life"
-          subtitle="Speak truth over yourself"
-          done={speakLife.completedToday}
-          onPress={() => open("/speak-life")}
-          colors={colors} S={S}
-        />
-        <SupportRow
-          title="Connect"
-          subtitle="Pour into someone today"
-          done={connect.completedToday}
-          onPress={() => open("/connect")}
-          colors={colors} S={S}
-        />
+      {/* ── Today's Foundation ─────────────────────────────────────────────
+          One button, one destination. Bottom-left, below the centred save and
+          share row and clear of the prompt in the middle of the screen.
 
-        {/* ── Today's challenge ───────────────────────────────────────────
-            Present ONLY while one is accepted, and gone once it is done — the
-            four Challenge Yourself entry points stay on Grow rather than moving
-            in here. Nothing about it touches formation or the streak. */}
-        {(challenge.today.activeChallenge || todaysChallengeDone) && (
-          <>
-            <Text style={S.sectionLabel}>TODAY'S CHALLENGE</Text>
-            <Pressable
-              onPress={() => open("/challenge-yourself")}
-              style={S.challengeRow}
-              accessibilityRole="button"
-              accessibilityLabel={
-                challenge.today.activeChallenge
-                  ? `Today's challenge. ${challengeLabel(challenge.today.activeChallenge.type)}. ${challenge.today.activeChallenge.title}`
-                  : "Today's challenge, complete"
-              }
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={S.challengeType}>
-                  {challengeLabel((challenge.today.activeChallenge ?? doneChallenge)!.type)}
-                </Text>
-                {challenge.today.activeChallenge && (
-                  <Text style={S.challengeTitle} numberOfLines={2}>
-                    {challenge.today.activeChallenge.title}
-                  </Text>
-                )}
-              </View>
-              {todaysChallengeDone ? (
-                <View style={[S.check, { backgroundColor: colors.primary, borderColor: colors.primary }]}>
-                  <Ionicons name="checkmark" size={14} color={colors.onPrimary} />
-                </View>
-              ) : (
-                <Ionicons name="chevron-forward" size={18} color={colors.mutedForeground} />
-              )}
-            </Pressable>
-          </>
-        )}
+          It is NOT a menu. Four squares open the Foundation and nothing
+          else — the day's structured grounding, which the user can come back
+          to whenever they want without leaving whichever prompt they were on
+          for good. */}
+      <Pressable
+        onPress={openFoundation}
+        hitSlop={10}
+        style={[S.foundationBtn, { bottom: insets.bottom + FOUNDATION_LIFT }]}
+        accessibilityRole="button"
+        accessibilityLabel={
+          identity
+            ? `Today's Foundation. You're becoming ${identity}.`
+            : "Today's Foundation"
+        }
+      >
+        <Ionicons name="grid-outline" size={19} color={colors.foreground} />
+      </Pressable>
 
-        {/* ── Inspiration ────────────────────────────────────────────────────
-            Optional, and last on the page so it never competes with the
-            formation card. ONE inspiration a day, so there is nothing to browse
-            and no way in — tapping the card turns it over to its question
-            rather than leaving the screen. */}
-        {featured && (
-          <>
-            <Text style={S.inspLabel}>INSPIRATION</Text>
+      {/* ── Save and share ───────────────────────────────────────────────
+          Together, centred, and directly under the words they act on — share
+          on the left, heart on the right. They belong to the card, so they sit
+          with it rather than in the corners of the screen with the controls
+          that leave it.
 
-            <TodaysInspirationCard
-              item={featured}
-              saved={isSaved(inspiration.saved, featured.id)}
-              onToggleSave={() => inspiration.toggleSaved(featured)}
-              colors={colors}
-              style={S.inspCard}
-            />
-          </>
-        )}
-      
-        
-      </ScrollView>
-    </ExpandableCalendar>
+          Placed off `insets.bottom` like everything else here, so the gap above
+          the utility row is the same on every iPhone. */}
+      <View style={[S.actions, { bottom: insets.bottom + ACTIONS_LIFT }]}>
+        <Pressable onPress={onShare} hitSlop={14} style={S.actionBtn}
+          accessibilityRole="button" accessibilityLabel="Share this prompt">
+          <Ionicons name="share-outline" size={22} color={colors.mutedForeground} />
+        </Pressable>
+
+        <Pressable onPress={onSave} hitSlop={14} style={S.actionBtn}
+          accessibilityRole="button"
+          accessibilityState={{ selected: isSaved }}
+          accessibilityLabel={isSaved ? "Saved. Tap to remove." : "Save this prompt"}>
+          <Ionicons
+            name={isSaved ? "heart" : "heart-outline"}
+            size={22}
+            color={isSaved ? colors.purple : colors.mutedForeground}
+          />
+        </Pressable>
+      </View>
+
+      {/* The one instruction, while it is still needed. A permanent arrow is
+          a permanent unfinished instruction, so it becomes the position. */}
+      {/* Browsing only: `setBrowsing` moves what is on screen and never
+          touches the day record. */}
+      <IdentityLibrary
+        visible={libraryOpen}
+        current={identity}
+        onSelect={word => { setBrowsing(word); setLibraryOpen(false); }}
+        onClose={() => setLibraryOpen(false)}
+      />
+
+      <View style={[S.bar, { paddingBottom: insets.bottom + 14 }]} pointerEvents="none">
+        <View style={S.barMiddle}>
+          {index === 0 ? (
+            <>
+              <Text style={S.hintText}>{CARRY_COPY.swipe}</Text>
+              <Ionicons name="chevron-up" size={15} color={colors.mutedForeground} />
+            </>
+          ) : (
+            <Text style={S.hintText}>{index + 1} / {cards.length}</Text>
+          )}
+        </View>
+      </View>
+    </View>
   );
 }
 
 /**
- * The single formation card.
+ * The screen's own header — the identity, and nothing else.
  *
- * Three states, one card: not started shows today's reference and a forward
- * chevron; in progress shows CONTINUE with "n of 4"; complete shows the blue
- * check. Tapping always opens /today, which resumes at the stored step — the
- * flow itself owns where the user is, this card only reports it.
+ * No back arrow: this is where the app opens, so there is nothing behind it.
  */
-function FormationCard({ summary, onPress, colors, S }: {
-  summary: FormationSummary; onPress: () => void;
+function Header({ children, colors, S }: {
+  children?: React.ReactNode;
   colors: FullThemeColors; S: ReturnType<typeof makeStyles>;
 }) {
-  const done       = summary.status === "complete";
-  const inProgress = summary.status === "in_progress";
-
   return (
-    <Pressable
-      onPress={onPress}
-      style={[S.formationCard, inProgress && { borderColor: colors.primary + "45" }]}
-      accessibilityRole="button"
-      accessibilityLabel={
-        `${summary.label}. ${summary.title}. ${summary.detail}` +
-        (inProgress ? ` ${summary.doneCount} of ${summary.total} steps done.` : "") +
-        (done ? " Complete." : "")
-      }
-    >
-      <View style={{ flex: 1 }}>
-        <Text style={[S.formationLabel, inProgress && { color: colors.primaryText }]}>
-          {summary.label}
-        </Text>
-        <Text style={S.formationTitle}>{summary.title}</Text>
-        <Text style={S.formationDetail} numberOfLines={2}>{summary.detail}</Text>
-
-        {/* Progress is shown only while there is progress to report. */}
-        {inProgress && (
-          <View style={S.formationProgress}>
-            {Array.from({ length: summary.total }, (_, i) => (
-              <View
-                key={i}
-                style={[S.formationTick,
-                        i < summary.doneCount && { backgroundColor: colors.primary }]}
-              />
-            ))}
-            <Text style={S.formationCount}>
-              {summary.doneCount} of {summary.total}
-            </Text>
-          </View>
-        )}
-      </View>
-
-      {done ? (
-        <View style={[S.check, { backgroundColor: colors.primary, borderColor: colors.primary }]}>
-          <Ionicons name="checkmark" size={14} color={colors.onPrimary} />
-        </View>
-      ) : (
-        <Ionicons name="chevron-forward" size={18} color={colors.mutedForeground} />
-      )}
-    </Pressable>
+    <View style={S.header}>
+      <View style={S.headerMiddle}>{children}</View>
+    </View>
   );
 }
 
-/** Speak Life / Connect — same row shape, quieter, and no rail. */
-function SupportRow({ title, subtitle, done, onPress, colors, S }: {
-  title: string; subtitle: string; done: boolean; onPress: () => void;
+/**
+ * One card, centred, with the whole screen to itself.
+ *
+ * The kind sits ABOVE the words, as a small heading: it says what the reader is
+ * about to read — a thought, something to do, something to say — so they arrive
+ * at the sentence already knowing how to take it.
+ *
+ * It stays small, uppercase and letter-spaced in the Scripture blue, well under
+ * the weight of the text beneath it. The words are still the thing on the
+ * screen; the label is a signpost to them.
+ */
+function CarryPage({ card, height, colors, S }: {
+  card: CarryCard; height: number;
   colors: FullThemeColors; S: ReturnType<typeof makeStyles>;
 }) {
   return (
-    <Pressable
-      onPress={onPress}
-      style={S.supportRow}
-      accessibilityRole="button"
-      accessibilityLabel={`${title}. ${subtitle}. ${done ? "Done" : "Not done"}`}
-    >
-      <View style={{ flex: 1 }}>
-        <Text style={S.supportTitle}>{title}</Text>
-        <Text style={S.supportSub}>{subtitle}</Text>
-      </View>
-      <View style={[S.check, done && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
-        {done && <Ionicons name="checkmark" size={14} color={colors.onPrimary} />}
-      </View>
-    </Pressable>
+    <View style={[S.page, { height }]}
+      // Read in the order it is drawn, so the heading introduces the words to
+      // a screen reader exactly as it does to a reader.
+      accessible accessibilityLabel={`${card.label}. ${card.text}`}>
+      <Text style={[S.kind, { color: colors.purple }]}>{card.label}</Text>
+
+      <Text style={[
+        S.prompt,
+        // A long card steps down a size rather than running past the fold.
+        card.text.length > 88 && S.promptLong,
+      ]}>
+        {card.text}
+      </Text>
+    </View>
   );
 }
 
 const makeStyles = (c: FullThemeColors) => StyleSheet.create({
-  // ── Header ────────────────────────────────────────────────────────────────
-  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 20, marginBottom: 22 },
-  headerSide:  { width: 76, justifyContent: "center" },
-  headerTitle: {
-    flex: 1, fontSize: 20, fontWeight: "800", color: c.foreground,
-    textAlign: "center", letterSpacing: -0.3,
-  },
-  streakPill: {
-    flexDirection: "row", alignItems: "center", gap: 5,
-    paddingHorizontal: 10, paddingVertical: 5, borderRadius: 99,
-    backgroundColor: c.card, borderWidth: 1, borderColor: c.border,
-  },
-  streakText: { fontSize: 13, fontWeight: "800", color: c.foreground },
+  screen: { flex: 1, backgroundColor: c.background },
 
-
-  // ── Formation sequence ────────────────────────────────────────────────────
-  list: { paddingHorizontal: 20 },
-  formationCard: {
-    flexDirection: "row", alignItems: "center", gap: 14,
-    backgroundColor: c.card, borderRadius: 22,
-    borderWidth: 1, borderColor: c.border + "70",
-    paddingVertical: 24, paddingHorizontal: 20,
-  },
-  formationLabel:  { fontSize: 10, fontWeight: "800", color: c.mutedForeground, letterSpacing: 1.3 },
-  formationTitle:  { fontSize: 21, fontWeight: "800", color: c.foreground, marginTop: 7, letterSpacing: -0.4 },
-  formationDetail: { fontSize: 14.5, lineHeight: 21, color: c.mutedForeground, marginTop: 7 },
-  formationProgress: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 16 },
-  formationTick: { width: 22, height: 3, borderRadius: 2, backgroundColor: c.border },
-  formationCount: { fontSize: 11.5, fontWeight: "700", color: c.mutedForeground, marginLeft: 6 },
-
-  check: {
-    width: 26, height: 26, borderRadius: 13, marginTop: 2,
-    borderWidth: 1.5, borderColor: c.border,
-    alignItems: "center", justifyContent: "center",
-  },
-
-  // ── Supporting actions ────────────────────────────────────────────────────
-  sectionLabel: {
-    fontSize: 10, fontWeight: "800", color: c.mutedForeground,
-    letterSpacing: 1.3, marginTop: 34, marginBottom: 12, paddingHorizontal: 20,
-  },
-  supportRow: {
+  header: {
     flexDirection: "row", alignItems: "center",
-    marginHorizontal: 20, marginBottom: 9,
-    paddingVertical: 16, paddingHorizontal: 18,
-    borderRadius: 18, borderWidth: 1, borderColor: c.border + "70",
+    paddingHorizontal: 16, paddingBottom: 4, height: 52,
   },
-  supportTitle: { fontSize: 15.5, fontWeight: "700", color: c.foreground },
-  supportSub:   { fontSize: 13, color: c.mutedForeground, marginTop: 2 },
+  backBtn:      { width: 40, height: 40, justifyContent: "center" },
+  headerMiddle: { flex: 1, alignItems: "center" },
+  // Subtle on purpose: it is the reason for the screen, not the content of it.
+  // The tap target. Lays the word and its chevron out in a row and adds
+  // nothing else — no padding, no background, no border.
+  headerTap: { flexDirection: "row", alignItems: "center", gap: 6 },
+  headerIdentity: {
+    fontSize: 12, fontWeight: "800", color: c.mutedForeground,
+    letterSpacing: 2.4, textAlign: "center",
+  },
 
-  // ── Reflect Tonight ───────────────────────────────────────────────────────
-  reflectRow: {
-    flexDirection: "row", alignItems: "center", gap: 14,
-    marginTop: 12, paddingVertical: 18, paddingHorizontal: 18,
-    borderRadius: 18, borderWidth: 1, borderColor: c.border + "70",
+  // ── A page ────────────────────────────────────────────────────────────────
+  // Centred both ways, with generous side margins. The margins are the design:
+  // a shorter line is read more slowly, which is the point of the screen.
+  page: {
+    justifyContent: "center", alignItems: "center",
+    paddingHorizontal: 38, paddingBottom: 56,
+  },
+
+  prompt: {
+    fontSize: 27, lineHeight: 39, fontWeight: "700", color: c.foreground,
+    letterSpacing: -0.5, textAlign: "center",
+  },
+  promptLong: { fontSize: 23, lineHeight: 34 },
+
+  // Above the words now, so the gap belongs underneath it. Small enough that
+  // it introduces the sentence rather than competing with it.
+  kind: {
+    fontSize: 10, fontWeight: "800", letterSpacing: 2, marginBottom: 28,
+  },
+
+  // ── Today's Foundation ────────────────────────────────────────────────────
+  // The app's own surface language — card, hairline border, soft lift — rather
+  // than a translucent overlay: Becoming+ is a white app, and glass would be a
+  // second design system arriving for one control.
+  foundationBtn: {
+    position: "absolute", left: 20,
+    width: 44, height: 44, borderRadius: 22,
+    alignItems: "center", justifyContent: "center",
     backgroundColor: c.card,
-  },
-  reflectTitle: { fontSize: 16, fontWeight: "800", color: c.foreground, letterSpacing: -0.2 },
-  reflectSub:   { fontSize: 13.5, color: c.mutedForeground, marginTop: 3 },
-
-  // ── Today's challenge ─────────────────────────────────────────────────────
-  challengeRow: {
-    flexDirection: "row", alignItems: "center", gap: 14,
-    marginHorizontal: 20, paddingVertical: 16, paddingHorizontal: 18,
-    borderRadius: 18, borderWidth: 1, borderColor: c.border + "70",
-  },
-  challengeType:  { fontSize: 10, fontWeight: "800", color: c.mutedForeground, letterSpacing: 1.2 },
-  challengeTitle: { fontSize: 15.5, lineHeight: 23, fontWeight: "700", color: c.foreground, marginTop: 5 },
-
-  // ── Inspiration ───────────────────────────────────────────────────────────
-  // Carries the spacing the old header row used to own, so the label sits
-  // exactly where it did and nothing wraps it.
-  inspLabel: {
-    fontSize: 10, fontWeight: "800", color: c.mutedForeground, letterSpacing: 1.3,
-    paddingHorizontal: 20, marginTop: 38, marginBottom: 12,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: c.border,
+    shadowColor: "#000", shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08, shadowRadius: 10, elevation: 3,
   },
 
-  // The card owns its own surface; Home only places it.
-  inspCard: { marginHorizontal: 20 },
+  // ── Save and share ────────────────────────────────────────────────────────
+  // Centred as a pair under the card. Share first, heart second.
+  actions: {
+    position: "absolute", left: 0, right: 0,
+    flexDirection: "row", alignItems: "center", justifyContent: "center",
+    gap: ACTIONS_GAP,
+  },
+  actionBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+
+  // ── The swipe indicator ───────────────────────────────────────────────────
+  bar: {
+    position: "absolute", left: 0, right: 0, bottom: 0,
+    flexDirection: "row", alignItems: "center", justifyContent: "center",
+    paddingHorizontal: 26, paddingTop: 10,
+  },
+  // Holds the row at the height the two buttons used to give it, so taking
+  // them out of it does not move the indicator down.
+  barMiddle: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center",
+    gap: 5, height: 44,
+  },
+  hintText:  { fontSize: 11, fontWeight: "700", color: c.mutedForeground, letterSpacing: 1.2 },
+
+  // ── No identity yet ───────────────────────────────────────────────────────
+  empty: {
+    flex: 1, alignItems: "center", justifyContent: "center",
+    paddingHorizontal: 38, gap: 12,
+  },
+  emptyTitle: {
+    fontSize: 24, lineHeight: 32, fontWeight: "800", color: c.foreground,
+    letterSpacing: -0.5, textAlign: "center",
+  },
+  emptyBody: {
+    fontSize: 15.5, lineHeight: 24, color: c.mutedForeground, textAlign: "center",
+  },
+  emptyCta:     { paddingVertical: 14, marginTop: 10 },
+  emptyCtaText: { fontSize: 13, fontWeight: "800", letterSpacing: 1.1 },
 });

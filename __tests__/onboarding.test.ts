@@ -34,9 +34,9 @@ const screen = () => read("app/onboarding.tsx");
 
 describe("it teaches one loop, in order", () => {
   it("has twelve steps", () => {
-    expect(TOTAL_ONBOARDING_STEPS).toBe(13);
-    expect(ONBOARDING_STEPS).toHaveLength(13);
-    expect(new Set(ONBOARDING_STEPS).size).toBe(13);
+    expect(TOTAL_ONBOARDING_STEPS).toBe(12);
+    expect(ONBOARDING_STEPS).toHaveLength(12);
+    expect(new Set(ONBOARDING_STEPS).size).toBe(12);
   });
 
   it("walks BECOME → RECEIVE → CARRY → LIVE → REFLECT in that order", () => {
@@ -69,7 +69,32 @@ describe("it teaches one loop, in order", () => {
   });
 
   it("ends on the personal steps, not the explanation", () => {
-    expect(ONBOARDING_STEPS.slice(-4)).toEqual(["personalize", "intention", "reflectionTime", "ready"]);
+    expect(ONBOARDING_STEPS.slice(-3)).toEqual(["personalize", "reflectionTime", "ready"]);
+  });
+
+  it("no longer asks them to finish a sentence", () => {
+    // The intention step was removed from onboarding. The profile FIELD stays —
+    // anyone who already answered keeps their words — but nothing collects one
+    // any more, and the flow runs straight from personalize to the reminder.
+    expect(ONBOARDING_STEPS).not.toContain("intention" as any);
+    const s = screen();
+    expect(s).not.toContain("Finish this sentence.");
+    expect(s).not.toMatch(/INTENTION_PREFIX|INTENTION_PLACEHOLDERS|becomingIntention/);
+  });
+
+  it("leaves no gap where the step was", () => {
+    // Every page index from 0 upward is present exactly once, and the last page
+    // is addressed by `last` rather than a literal — so the progress bar, the
+    // swipe bounds and the pages all agree.
+    const s = screen();
+    const idxs = [...s.matchAll(/<Page [^>]*active=\{idx === (\d+)\}/g)].map(m => Number(m[1]));
+    const pages = idxs.sort((a, b) => a - b);
+    expect(pages).toEqual([...Array(TOTAL_ONBOARDING_STEPS - 1).keys()]);
+    expect(s).toMatch(/active=\{idx === last\}/);
+    // And each CTA hands on to the very next page.
+    for (const n of pages) {
+      expect({ from: n, hasNext: s.includes(`goTo(${n + 1})`) }).toEqual({ from: n, hasNext: true });
+    }
   });
 
   it("carries the copy the brief specified", () => {
@@ -87,7 +112,6 @@ describe("it teaches one loop, in order", () => {
       "Come back tonight.",
       "Watch the days add up.",
       "What are you trying to become better at?",
-      "Finish this sentence.",
       "Don't become better someday.",
       "Become better today.",
       "BUILD TODAY'S FOUNDATION",
@@ -188,7 +212,7 @@ describe("one pager, not twelve routes", () => {
 
   it("holds selections above the pages so going back keeps them", () => {
     expect(s()).toMatch(/const \[focus, setFocus\] = useState<string\[\]>/);
-    expect(s()).toMatch(/const \[intention, setIntention\] = useState/);
+    expect(s()).toMatch(/const \[reflectTime, setReflectTime\] = useState/);
   });
 });
 
@@ -243,21 +267,16 @@ describe("the answers actually steer the app", () => {
     const s = code("app/onboarding.tsx");
     expect(s).toMatch(/becomingFocus: focus/);
     expect(s).toMatch(/growthAreas: areasForFocus\(focus\)/);
-    expect(s).toMatch(/becomingIntention: intention\.trim\(\) \|\| undefined/);
   });
 
   it("persists through the existing writer, not a new one", () => {
     const s = code("app/onboarding.tsx");
     expect(s).toContain("finishOnboarding(");
     expect(s).not.toMatch(/setDoc|collection\(|AsyncStorage/);
-    // And the profile carries the new fields end to end.
+    // The profile still CARRIES becomingIntention end to end, so an existing
+    // answer survives a sync — onboarding just no longer writes one.
     expect(read("context/UserContext.tsx")).toContain("becomingIntention");
     expect(read("lib/accountService.ts")).toContain("becomingIntention");
-  });
-
-  it("offers the intention example lines", () => {
-    expect(INTENTION_PLACEHOLDERS).toContain("keeps his word.");
-    expect(screen()).toContain("SKIP FOR NOW");
   });
 });
 

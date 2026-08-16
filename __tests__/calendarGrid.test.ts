@@ -262,7 +262,7 @@ describe("the drag is bounded and works both ways", () => {
 });
 
 describe("Home keeps its shape", () => {
-  const home = read("app/(tabs)/index.tsx");
+  const home = read("app/(tabs)/home.tsx");
 
   it("still scrolls its own content", () => {
     expect(home).toContain("<ScrollView");

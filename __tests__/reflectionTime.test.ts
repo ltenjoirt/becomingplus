@@ -161,7 +161,7 @@ describe("Foundation and Reflection are separate facts", () => {
   });
 
   it("the Today card reads them as two separate values", () => {
-    const home = code("app/(tabs)/index.tsx");
+    const home = code("app/(tabs)/home.tsx");
     expect(home).toMatch(/foundationComplete: formation\.status === "complete"/);
     expect(home).toMatch(/reflectionComplete: !!today\.reflection\?\.reflectionCompleted/);
   });
@@ -195,7 +195,7 @@ describe("entering reflection", () => {
     expect(today).toContain("<EveningReflection");
     expect(today).toMatch(/enterReflection\(state\)/);
     // The card routes into the existing screen.
-    expect(code("app/(tabs)/index.tsx")).toContain("/today?reflect=1");
+    expect(code("app/(tabs)/home.tsx")).toContain("/today?reflect=1");
   });
 
   it("never opens itself over the user", () => {

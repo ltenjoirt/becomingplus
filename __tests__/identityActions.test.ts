@@ -112,7 +112,7 @@ describe("LIVE practices the identity BECOME recorded", () => {
   it("forgives case and stray spaces, and guesses nothing else", () => {
     expect(builtInIdentity("humble")).toBe("Humble");
     expect(builtInIdentity("  PATIENT ")).toBe("Patient");
-    expect(builtInIdentity("Better listener")).toBeNull();
+    expect(builtInIdentity("Better listener at work")).toBeNull();
     expect(builtInIdentity("")).toBeNull();
     expect(builtInIdentity(undefined)).toBeNull();
     expect(pickActionForIdentity("humble", true, [], null, first)!.identity).toBe("Humble");
@@ -156,7 +156,7 @@ describe("the same identity does not mean the same task", () => {
 
 describe("a custom identity is preserved, never converted", () => {
   it("falls back to the existing library rather than inventing an action", () => {
-    const picked = pickActionForIdentity("Better listener", true, [], null, first);
+    const picked = pickActionForIdentity("Better listener at work", true, [], null, first);
     expect(picked).not.toBeNull();
     expect(picked!.identity).toBeUndefined();
     // It is a real action from the shipped library — nothing was generated.
@@ -165,11 +165,11 @@ describe("a custom identity is preserved, never converted", () => {
   });
 
   it("keeps the user's own word on the record, exactly as entered", () => {
-    let s = withIdentity(day(), "Better listener");
+    let s = withIdentity(day(), "Better listener at work");
     const picked = pickActionForIdentity(s.identity, true, [], null, first)!;
     s = withAction(s, picked.id, picked.area, s.identity);
-    expect(s.identity).toBe("Better listener");
-    expect(s.actionIdentity).toBe("Better listener");
+    expect(s.identity).toBe("Better listener at work");
+    expect(s.actionIdentity).toBe("Better listener at work");
     expect(actionFitsIdentity(s)).toBe(true);
   });
 

@@ -303,16 +303,12 @@ export const IDENTITY_AFFIRMATIONS: Record<string, string> = {
   Faithful:      "I will keep showing up, even when progress feels slow.",
   Attentive:     "I can notice what others need and respond with care.",
   Kind:          "I can choose kindness in the way I speak and respond today.",
-  Understanding: "I can listen long enough to understand before I react.",
   Compassionate: "I can move toward someone's difficulty instead of away from it.",
-  Forgiving:     "I can release resentment and choose grace today.",
   Gentle:        "I can be firm about what matters and gentle in how I say it.",
   Grateful:      "I am becoming someone who notices what is already good.",
   Selfless:      "I will put someone else first without keeping score.",
-  Loving:        "I can act like the people around me matter, because they do.",
   Wise:          "I will think past today before I decide.",
   Calm:          "I can lower the temperature instead of matching it.",
-  Encouraging:   "I can say the good thing out loud instead of assuming they know.",
   Respectful:    "I can treat everyone I meet today as someone, not something.",
   Responsible:   "I will own my part without an excuse attached.",
   Consistent:    "I am becoming someone who does it again today.",
@@ -332,6 +328,32 @@ export const IDENTITY_AFFIRMATIONS: Record<string, string> = {
   Bold:          "I will say it, ask it, or start it today.",
   Helpful:       "I will do the thing nobody asked me to do.",
   "Slow to Anger": "I can let the first reaction pass before I speak.",
+
+  // The FAITH category.
+  Trusting:      "I can move forward without knowing every answer.",
+  Obedient:      "I will do what is right even when it costs me something.",
+  Prayerful:     "I will bring this to God before I carry it by myself.",
+  Hopeful:       "I will not let today decide what I believe about tomorrow.",
+
+  // The CHARACTER category.
+  "Self-Controlled": "I can want it and not take it.",
+
+  // ── The RELATIONSHIPS category ──────────────────────────────────────────
+  // One line per role, first person and speakable, distinct from every other
+  // identity's line (a test holds them apart).
+  "Better Husband":      "I will love my wife through what I actually do today.",
+  "Better Wife":         "I will build my husband up with the words I choose today.",
+  "Better Father":       "I can be someone my children find easy to come to.",
+  "Better Mother":       "I can be warm with my children before I am efficient.",
+  "Better Son":          "I can honour my parents in the way I show up this week.",
+  "Better Daughter":     "I can love my parents as they are now, not as they were.",
+  "Better Brother":      "I can be the one who closes the distance first.",
+  "Better Sister":       "I can show up for my family before anyone asks me to.",
+  "Better Friend":       "I can be someone whose friendship is easy to count on.",
+  "Better Listener":     "I can let people finish before I decide what I think.",
+  "Better Communicator": "I can say the real thing clearly and kindly.",
+  "More Forgiving":      "I can stop rehearsing what they did to me.",
+  "More Encouraging":    "I can say out loud the good I see in people.",
 };
 
 /** Speak Life's own cap, so an identity line can never overflow the card. */

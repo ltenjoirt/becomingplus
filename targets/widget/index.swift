@@ -16,8 +16,10 @@ import SwiftUI
 //
 // The app writes one small JSON snapshot into the shared App Group whenever
 // today's Foundation is saved (see lib/widgetBridge.ts). This target NEVER
-// derives content of its own: no verse selection, no truth generation, no
-// clock-based rotation. It is a view of what the app already recorded.
+// derives content of its own: no verse selection, no truth generation, and no
+// rotation it invented — the CARRY IT WITH YOU lines arrive already chosen, each
+// stamped with the local hour the app wants it shown. It is a view of what the
+// app already recorded.
 //
 // ── Staleness ────────────────────────────────────────────────────────────────
 //
@@ -33,13 +35,26 @@ import SwiftUI
 private let appGroup = "group.com.andrewmckenzie.becomingplus"
 private let storageKey = "todaysFoundation"
 
+/// One CARRY IT WITH YOU line, and the local hour it takes over at.
+///
+/// Both values are decided by the app. This target does not choose, rotate on a
+/// clock of its own, or hold any content: it draws whichever line the schedule
+/// it was handed has reached.
+struct CarryPrompt: Codable {
+    var hour: Int
+    var text: String
+}
+
 struct DayFoundation: Codable {
     var date: String
     var identity: String
     var carryTruth: String
+    /// Optional so a snapshot written by an older build still decodes.
+    var carry: [CarryPrompt]?
     var status: String
 
-    static let empty = DayFoundation(date: "", identity: "", carryTruth: "", status: "empty")
+    static let empty = DayFoundation(
+        date: "", identity: "", carryTruth: "", carry: [], status: "empty")
 
     /// The snapshot only counts if it belongs to the local day being drawn.
     ///
@@ -47,6 +62,17 @@ struct DayFoundation: Codable {
     /// part-built still has the thing this widget is mostly for.
     func forToday(_ todayKey: String) -> DayFoundation {
         (date == todayKey && !identity.isEmpty) ? self : .empty
+    }
+
+    /// What to show under the identity at a given hour.
+    ///
+    /// Before the first prompt, the truth the user accepted this morning. After
+    /// it, the last prompt whose hour has passed — so a phone picked up at 9pm
+    /// shows the evening line rather than replaying breakfast.
+    func line(atHour hour: Int) -> String {
+        var body = carryTruth
+        for prompt in carry ?? [] where prompt.hour <= hour { body = prompt.text }
+        return body
     }
 }
 
@@ -72,28 +98,52 @@ private func readFoundation() -> DayFoundation {
 struct Entry: TimelineEntry {
     let date: Date
     let foundation: DayFoundation
+    /// The line already resolved for this entry's hour, by DayFoundation.
+    let body: String
+}
+
+private func entry(_ foundation: DayFoundation, at date: Date) -> Entry {
+    let hour = Calendar.current.component(.hour, from: date)
+    return Entry(date: date, foundation: foundation, body: foundation.line(atHour: hour))
 }
 
 struct Provider: TimelineProvider {
     func placeholder(in context: Context) -> Entry {
-        Entry(date: Date(), foundation: DayFoundation(
+        entry(DayFoundation(
             date: localDateKey(), identity: "Patient",
-            carryTruth: "Slow progress is still progress.", status: "building"))
+            carryTruth: "Slow progress is still progress.",
+            carry: [], status: "building"), at: Date())
     }
 
     func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
-        completion(Entry(date: Date(), foundation: readFoundation()))
+        completion(entry(readFoundation(), at: Date()))
     }
 
-    /// One entry now, and a refresh at the next local midnight — which is the
-    /// only moment the content can go stale without the app telling us.
+    /// One entry now, one at each remaining Carry hour, and a refresh at the
+    /// next local midnight.
+    ///
+    /// The hours come from the app's snapshot, so the Lock Screen changes to the
+    /// same lines the Carry feed is showing inside the app — one system, not
+    /// two. Midnight is still the backstop, because it is the only moment the
+    /// content can go stale without the app telling us.
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
         let now = Date()
-        let entry = Entry(date: now, foundation: readFoundation())
-        let midnight = Calendar.current.nextDate(
+        let calendar = Calendar.current
+        let foundation = readFoundation()
+
+        var entries = [entry(foundation, at: now)]
+        for prompt in foundation.carry ?? [] {
+            guard
+                let at = calendar.date(bySettingHour: prompt.hour, minute: 0, second: 0, of: now),
+                at > now
+            else { continue }
+            entries.append(entry(foundation, at: at))
+        }
+
+        let midnight = calendar.nextDate(
             after: now, matching: DateComponents(hour: 0, minute: 0),
             matchingPolicy: .nextTime) ?? now.addingTimeInterval(3600)
-        completion(Timeline(entries: [entry], policy: .after(midnight)))
+        completion(Timeline(entries: entries, policy: .after(midnight)))
     }
 }
 
@@ -144,8 +194,11 @@ struct FoundationWidgetView: View {
                 // Two lines, tight, and allowed to shrink slightly before it
                 // gives up any words. `fixedSize` vertically stops the stack
                 // squeezing it back to one line when the slot is short.
-                if !entry.foundation.carryTruth.isEmpty && family != .accessoryInline {
-                    Text(entry.foundation.carryTruth)
+                //
+                // The morning's truth, then each Carry prompt as the day passes
+                // — resolved by the app's schedule, never by this view.
+                if !entry.body.isEmpty && family != .accessoryInline {
+                    Text(entry.body)
                         .font(.system(size: 10.5, weight: .regular))
                         .lineSpacing(0)
                         .lineLimit(2)

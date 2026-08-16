@@ -2,26 +2,28 @@ import { useRef, useEffect } from "react";
 import { View, Animated } from "react-native";
 import { Tabs, useRouter, usePathname } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { BottomTabBar } from "../../components/BottomTabBar";
 import { useTheme } from "../../context/ThemeContext";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Bottom tabs — a floating glass capsule tab bar with equal, drift-proof slots.
+// The route group, with no tab bar and no menu.
 //
-// Appearance, the five equal slots, the slot-contained active pill, badges,
-// spacing, and safe-area handling all live in components/BottomTabBar (a custom
-// tab bar rendered ONCE here). This layout just registers the routes (order
-// matters), keeps the last-tab memory and the tab-change opacity flash, and
-// hands rendering to BottomTabBar. Routes and navigation behavior are unchanged.
+// `index` is CARRY IT WITH YOU — the app opens on today's identity content
+// rather than on a dashboard describing it. Because that is settled by the
+// ROUTE, no launch-time rule is needed to send anyone there, and none exists.
+//
+// The one control that leaves Carry is the four-square button drawn by the
+// screen itself, and it has exactly one destination: /today, the Foundation.
+//
+// ── Nothing was deleted to do that ───────────────────────────────────────────
+//
+// The former Home dashboard is `home.tsx`, whole and unedited. Grow, Me,
+// Journey, Wisdom and Challenges are all still registered screens with their
+// paths unchanged. What they do NOT currently have is an entry point: the
+// bottom bar held them, and this change removes it without replacing it,
+// deliberately — see the note in the handover. Wiring them back up is a
+// navigation decision that has not been made yet, not an accident.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// THREE primary tabs, in this order: Today · Grow · Me.
-//
-// `journey`, `wisdom` and `challenges` are deliberately absent from this list.
-// All three remain REGISTERED routes below with href: null — their screens,
-// data and functionality are untouched and every path into them still resolves;
-// they simply no longer occupy a primary slot. See the tab bar for where each
-// is reached from.
 const TAB_ROUTES = ["index", "goals", "me"] as const;
 type TabRoute = typeof TAB_ROUTES[number];
 
@@ -85,15 +87,19 @@ export default function TabsLayout() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <Animated.View style={{ flex: 1, backgroundColor: colors.background, opacity: contentOp }}>
         <Tabs
-          tabBar={(props) => <BottomTabBar {...props} />}
+          tabBar={() => null}
           screenOptions={{
             headerShown: false,
             sceneStyle: { backgroundColor: colors.background },
           }}
         >
           <Tabs.Screen name="index" />
-          <Tabs.Screen name="goals" />
-          <Tabs.Screen name="me" />
+          {/* The former Home dashboard. Kept whole and still routable — it was
+              not redesigned or deleted, it simply stopped being what the app
+              opens on. */}
+          <Tabs.Screen name="home"  options={{ href: null }} />
+          <Tabs.Screen name="goals" options={{ href: null }} />
+          <Tabs.Screen name="me"    options={{ href: null }} />
           {/* Registered so these still resolve, but href: null keeps them out
               of the tab bar. Nothing about the screens themselves changed. */}
           <Tabs.Screen name="journey"    options={{ href: null }} />
@@ -101,6 +107,7 @@ export default function TabsLayout() {
           <Tabs.Screen name="challenges" options={{ href: null }} />
         </Tabs>
       </Animated.View>
+
     </View>
   );
 }

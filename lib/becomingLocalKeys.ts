@@ -23,6 +23,7 @@ export const BECOMING_LOCAL_KEYS: string[] = [
   // The daily loop
   "becomingplus_today_v1",
   "becomingplus_today_recent_actions_v1",
+  "becomingplus_carry_saved_v1",
   "beforeplus_speak_life_v1",
   "becomingplus_connect_v1",
 

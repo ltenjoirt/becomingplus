@@ -55,6 +55,7 @@ describe("the snapshot is today's Foundation", () => {
       date: TODAY,
       identity: "Present",
       carryTruth: "Be where your feet are.",
+      carry: [],                                   // supplied by the caller
       status: "building",
     });
   });
@@ -117,7 +118,8 @@ describe("the snapshot is today's Foundation", () => {
     }, new Date(2026, 7, 12));
 
     const snap = widgetSnapshotFor(s, TODAY);
-    expect(Object.keys(snap).sort()).toEqual(["carryTruth", "date", "identity", "status"]);
+    expect(Object.keys(snap).sort())
+      .toEqual(["carry", "carryTruth", "date", "identity", "status"]);
     const json = JSON.stringify(snap);
     for (const leaked of [
       "Proverbs", "p011", "idn_present_phone", "A private sentence.", "mostly",
@@ -189,7 +191,7 @@ describe("yesterday's Foundation is never shown as today's", () => {
     // Same record, next local day.
     syncWidgetFromDay(s, "2026-08-13");
     expect(JSON.parse(written.at(-1)!.value!)).toEqual({
-      date: "2026-08-13", identity: "", carryTruth: "", status: "empty",
+      date: "2026-08-13", identity: "", carryTruth: "", carry: [], status: "empty",
     });
   });
 
@@ -426,3 +428,4 @@ describe("the widget and the app agree", () => {
     }
   });
 });
+

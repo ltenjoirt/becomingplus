@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Stack, useRouter } from "expo-router";
+import { Stack, useRouter, usePathname } from "expo-router";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { View, ActivityIndicator, Modal, Text, Pressable, StyleSheet, TextInput, Share, Animated, Image, useWindowDimensions } from "react-native";
@@ -31,7 +31,7 @@ import { MyThreeProvider } from "../context/MyThreeContext";
 import { GrowthWheelProvider } from "../context/GrowthWheelContext";
 import { SingleSeasonProvider } from "../context/SingleSeasonContext";
 import { DatingToolkitProvider } from "../context/DatingToolkitContext";
-import { TodayProvider } from "../context/TodayContext";
+import { TodayProvider, useToday } from "../context/TodayContext";
 import { RecalibrateProvider } from "../context/RecalibrateContext";
 import { JourneyProvider } from "../context/JourneyContext";
 import { ConnectProvider } from "../context/ConnectContext";
@@ -41,11 +41,13 @@ import { Notifications } from "../lib/notificationService";
 import { savePushToken } from "../lib/accountService";
 import { Ionicons } from "@expo/vector-icons";
 import Onboarding from "./onboarding";
-import { startupDestination } from "../lib/startupRouting";
+import { startupDestination, dailyLaunchDestination } from "../lib/startupRouting";
 import { useReflectionReminder } from "../lib/useReflectionReminder";
 import FirstJourney from "./first-journey";
 import { generateNudges } from "../lib/accountabilityEngine";
 import { signalProvidersUnmounted } from "../lib/deletionState";
+import { claimLaunch, launchClaimed } from "../lib/launchIntent";
+import { resolveStartup } from "../lib/dailyStartup";
 import { DevToolsProvider } from "../providers/DevToolsProvider";
 
 const ACCT_KEY = "usplus_accountability_v1";
@@ -82,6 +84,9 @@ function NotificationResponseHandler() {
   useEffect(() => {
     const handle = (data: Record<string, any> | undefined) => {
       if (!data) return;
+      // This launch has a destination of its own, so the daily rule stands
+      // down for it — someone who tapped a notification asked for somewhere.
+      claimLaunch();
       // Multiplayer game deep links are gone with the games (Phase 2). A stale
       // notification from an old install simply does nothing.
       if (data.type === "sketchGuessTurn" || data.sessionId) return;
@@ -197,6 +202,65 @@ function StartupScreen({ failed, onRetry }: { failed?: boolean; onRetry?: () => 
 // RECEIVE card until they do. The ONLY intentional jump into RECEIVE is the
 // final onboarding button, which is first-run behaviour and not a launch rule.
 
+/**
+ * The first open of a new day opens today's Foundation.
+ *
+ * Becoming+ is one decision a day, and everything the app shows is built from
+ * it — so on a day with no finished Foundation, the app opens the flow over
+ * Carry rather than showing Carry with nothing to carry. Once the day is set
+ * up, every later open lands on Carry and this does nothing.
+ *
+ * ── The reset is the local calendar day ──────────────────────────────────────
+ *
+ * Not a timer. `useToday` hydrates through `lib/todayFlow`, which returns a
+ * FRESH record the moment the stored one's date is not today's local date key.
+ * Yesterday's identity cannot count as today's because yesterday's record is
+ * not today's record — so the first open after midnight finds an unfinished
+ * day and opens the flow at BECOME.
+ *
+ * ── A half-finished day is not a finished one ────────────────────────────────
+ *
+ * `/today` with NO step parameter, so `resumeAt` decides where inside the flow
+ * the user lands. Quitting midway and reopening returns them to the step they
+ * reached — never back to choosing an identity they already chose, and never
+ * past one they never answered.
+ *
+ * The rule itself lives in lib/startupRouting, where it can be read and tested
+ * without mounting anything. This component only decides WHEN to ask: once, on
+ * the first render after today's record has loaded.
+ */
+function DailyFlowLauncher() {
+  const router   = useRouter();
+  const pathname = usePathname();
+  const { today, loading } = useToday();
+  const decided  = React.useRef(false);
+
+  React.useEffect(() => {
+    if (loading) return;
+    const { destination } = dailyLaunchDestination({
+      dayLoaded:     true,
+      setUpToday:    !!today.livedAt,
+      alreadyRouted: decided.current,
+      launchClaimed: launchClaimed(),
+      // Onboarding hands off straight into the flow. Pushing a second copy of
+      // it on top of the first would leave a screen behind the one they finish.
+      onFlow:        pathname.startsWith("/today"),
+    });
+    // Asked and answered, whatever the answer was. The launch decision is made
+    // once and never revisited for the life of this session.
+    decided.current = true;
+    // A push, so Carry stays mounted underneath and the Foundation is a sheet
+    // the user can dismiss straight back to it.
+    if (destination === "foundation") router.push("/today" as never);
+    // Carry is holding the painted background until this lands, so that it
+    // never draws "Nothing to carry yet." in the frames before the Foundation
+    // arrives. Released here, and only here — after the push is issued.
+    resolveStartup();
+  }, [loading, today.livedAt]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  return null;
+}
+
 function AccountabilityChecker() {
   const { goals }           = useGoals();
   const { user }            = useUser();
@@ -300,6 +364,13 @@ function AppShell() {
   //
   // Computed BEFORE any early return, so the cross-fade effect below is an
   // unconditional hook. See the gate further down for the rule itself.
+  // Today's record, for the splash gate below. The daily identity is part of
+  // "has this launch finished loading", not something to discover afterwards.
+  //
+  // `localLoaded`, NOT `loading`: the local copy is the one startup needs, and
+  // it arrives without the network. See the note on the splash gate.
+  const { localLoaded: dayReady } = useToday();
+
   const { destination, reason } = startupDestination({
     isLoaded,
     onboardingComplete,
@@ -325,13 +396,23 @@ function AppShell() {
     }).start();
   }, [destination, splashDone]);
 
-  // The splash waits for local state and NOTHING else.
+  // The splash waits for local state, and for today's LOCAL record.
   //
-  // It used to also hold for today's Daily Check-In status, so the launch could
-  // make a "check-in decision" — the last of the Us+ startup behaviour. Becoming+
-  // has no check-in and makes no daily decision at launch, so waiting on daily
-  // state only delayed the splash for something nobody reads.
-  const splashReady = isLoaded;
+  // The day is not extra state to fetch once the app is up: the whole first
+  // screen depends on whether an identity has been chosen today, so drawing
+  // anything before that is known means drawing something that may be wrong.
+  // Waiting is the difference between
+  //
+  //   splash → Foundation                     (what this is)
+  //   splash → empty Carry → Foundation       (the flash this fixes)
+  //
+  // ── Still nothing but local state ────────────────────────────────────────
+  //
+  // `localLoaded` is one AsyncStorage read and resolves on success, on empty
+  // and on failure. It is deliberately NOT `loading`, which also waits on the
+  // Firestore listener — gating the splash on that would let a bad connection
+  // hold the launch, which is the one thing this gate must never do.
+  const splashReady = isLoaded && dayReady;
 
   // Splash plays first and waits internally for `isLoaded` before fading out, so
   // there is no separate blank/white gate after it — the moment splash hands
@@ -418,7 +499,22 @@ function AppShell() {
             headerShown: false,
             contentStyle: { backgroundColor: colors.background },
           }}
-        />
+        >
+          {/* Today's Foundation is a SHEET over Carry.
+              `transparentModal` is what lets the screen underneath show
+              through as the user drags this one down — with an opaque card,
+              a dismiss gesture would reveal the navigator's background rather
+              than the Carry card they were on. The screen itself still paints
+              its own opaque background, so at rest it looks exactly as it did.
+
+              `slide_from_bottom` keeps the way it arrives matching the way it
+              leaves. The gesture itself lives in app/today.tsx. */}
+          <Stack.Screen
+            name="today"
+            options={{ presentation: "transparentModal", animation: "slide_from_bottom" }}
+          />
+        </Stack>
+        <DailyFlowLauncher />
         <AccountabilityChecker />
         <NotificationResponseHandler />
         {showFirstJourney && (

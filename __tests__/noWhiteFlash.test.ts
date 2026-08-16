@@ -105,10 +105,23 @@ describe("no root-level container is hardcoded light", () => {
 describe("the destination is painted before it has content", () => {
   it("today paints its own root, and loads inside it", () => {
     const src = code("app/today.tsx");
-    const rootIdx = src.indexOf('<View style={{ flex: 1, backgroundColor: colors.background }}>');
-    expect(rootIdx).toBeGreaterThan(-1);
-    // The async branch renders INSIDE that painted root, never instead of it.
-    expect(src.indexOf("loading ?")).toBeGreaterThan(rootIdx);
+    // The paint moved one level in when Today's Foundation became a sheet: the
+    // OUTER container has to stay transparent so the Carry screen shows through
+    // as it is dragged down, and the sheet itself carries the background. The
+    // guarantee is unchanged — something opaque is painted before any async
+    // branch renders, so a loading frame can never be a white one.
+    const sheetIdx = src.indexOf("backgroundColor: colors.background,");
+    expect(sheetIdx).toBeGreaterThan(-1);
+    expect(src.slice(sheetIdx - 200, sheetIdx)).toContain("Animated.View");
+    // The async branch renders INSIDE that painted sheet, never instead of it.
+    expect(src.indexOf("loading ?")).toBeGreaterThan(sheetIdx);
+  });
+
+  it("keeps the sheet's own ground opaque, and only the card transparent", () => {
+    // `transparentModal` is what lets Carry show through during the drag. If
+    // the screen itself were also transparent, every frame of it would be.
+    expect(code("app/_layout.tsx")).toContain('presentation: "transparentModal"');
+    expect(code("app/today.tsx")).toMatch(/<View style=\{\{ flex: 1 \}\}>/);
   });
 
   it("onboarding paints its root too, so the screen it leaves is dark as well", () => {

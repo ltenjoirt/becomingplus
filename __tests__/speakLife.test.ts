@@ -473,7 +473,7 @@ describe("the affirmation is today's BECOME identity", () => {
     ["Humble",  /listen|right/i],
     ["Kind",    /kindness/i],
     ["Present", /attention/i],
-    ["Forgiving", /resentment|grace/i],
+    ["More Forgiving", /rehears|forgiv|score/i],
   ])("gives %s an affirmation about it", (identity, expected) => {
     const a = affirmationForIdentity(identity)!;
     expect(a).not.toBeNull();
@@ -549,8 +549,8 @@ describe("Speak Life reads the saved Foundation", () => {
 
 describe("a typed identity is never answered with something unrelated", () => {
   it.each([
-    ["Better listener",   "Attentive"],
-    ["More forgiving",    "Forgiving"],
+    ["Better listener at work", "Attentive"],
+    ["More forgiving at home", "More Forgiving"],
     ["Less anxious",      "Patient"],
     ["More generous",     "Generous"],
   ])("answers %s with the nearest identity's line", (typed, _expected) => {

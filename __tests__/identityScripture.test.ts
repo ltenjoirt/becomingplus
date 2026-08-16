@@ -16,6 +16,11 @@ import {
 } from "../lib/todayFlow";
 import { foundationScripture } from "../lib/proverbOfTheDay";
 import { localDateKey } from "../lib/dailyCycle";
+import { foundationScripturesFor } from "../constants/identityContent";
+import fs from "fs";
+import path from "path";
+
+const readSrc = (rel: string) => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
 
 // ─────────────────────────────────────────────────────────────────────────────
 // BECOME → RECEIVE.
@@ -46,7 +51,7 @@ describe("every identity means something", () => {
     expect(themesForIdentity("Humble")[0]).toBe("humility");
     expect(themesForIdentity("  humble ")[0]).toBe("humility");
     expect(builtInIdentityWord("PATIENT")).toBe("Patient");
-    expect(builtInIdentityWord("Better listener")).toBeNull();
+    expect(builtInIdentityWord("Better listener at work")).toBeNull();
   });
 
   it("finds nothing rather than guessing when a word means nothing to us", () => {
@@ -62,7 +67,8 @@ describe("every identity means something", () => {
 describe("today's Proverbs chapter is searched first", () => {
   it("uses a genuine match from the day's own chapter", () => {
     // The 12th → Proverbs 12, whose passages are about correction and counsel.
-    const r = scriptureForIdentity({ dateKey: on(12), identity: "Humble" });
+    // An identity with no curated pool, so the chapter rule is what runs.
+    const r = scriptureForIdentity({ dateKey: on(12), identity: "Teachable" });
     expect(r.source).toBe("todays_chapter");
     expect(r.passage!.reference).toMatch(/^Proverbs 12:/);
     expect(matchesGenuinely(r.passage!, r.themes)).toBe(true);
@@ -70,6 +76,9 @@ describe("today's Proverbs chapter is searched first", () => {
 
   it("stays in the chapter for every identity that chapter can answer", () => {
     for (const word of IDENTITY_WORDS) {
+      // An identity with a hand-picked pool answers from it first, by design —
+      // see "a curated pool comes before the matcher" below.
+      if (foundationScripturesFor(word).length > 0) continue;
       for (let d = 1; d <= 31; d++) {
         const r = scriptureForIdentity({ dateKey: on(d), identity: word });
         const chapter = chapterOf(d)!.passages;
@@ -96,13 +105,15 @@ describe("a chapter with nothing to say is left", () => {
     const themes = themesForIdentity("Generous");
     expect(chapterOf(12)!.passages.some(p => matchesGenuinely(p, themes))).toBe(false);
 
-    const r = scriptureForIdentity({ dateKey: on(12), identity: "Generous" });
+    const r = scriptureForIdentity({ dateKey: on(12), identity: "Supportive" });
     expect(r.source).toBe("broader_bible");
     expect(matchesGenuinely(r.passage!, themes)).toBe(true);
   });
 
   it("never forces an unrelated verse just to stay in today's chapter", () => {
     for (const word of IDENTITY_WORDS) {
+      // A curated pool answers first, by design.
+      if (foundationScripturesFor(word).length > 0) continue;
       for (let d = 1; d <= 31; d++) {
         const r = scriptureForIdentity({ dateKey: on(d), identity: word });
         // Whatever pool it came from, it must genuinely speak to the identity.
@@ -123,11 +134,62 @@ describe("a chapter with nothing to say is left", () => {
   });
 
   it("ranks the fallback by how much the verse is actually about it", () => {
-    const r = scriptureForIdentity({ dateKey: on(12), identity: "Patient" });
-    const best = Math.max(...FALLBACK_PASSAGES
-      .filter(p => matchesGenuinely(p, r.themes))
-      .map(p => identityMatchScore(p, r.themes)));
-    expect(identityMatchScore(r.passage!, r.themes)).toBe(best);
+    // Found rather than hardcoded: any identity/day that actually reaches the
+    // broader Bible exercises the ranking, and the pair stays valid as the
+    // libraries and the curated pools change.
+    let checked = 0;
+    for (const word of IDENTITY_WORDS) {
+      for (let d = 1; d <= 31 && checked < 8; d++) {
+        const r = scriptureForIdentity({ dateKey: on(d), identity: word });
+        if (r.source !== "broader_bible") continue;
+        const best = Math.max(...FALLBACK_PASSAGES
+          .filter(p => matchesGenuinely(p, r.themes))
+          .map(p => identityMatchScore(p, r.themes)));
+        expect({ word, d, score: identityMatchScore(r.passage!, r.themes) })
+          .toEqual({ word, d, score: best });
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+});
+
+// ── 2b. A curated pool comes first ──────────────────────────────────────────
+//
+// An identity can carry its own hand-picked passages (constants/identityContent).
+// Where one exists it precedes the matcher entirely: a person decided which
+// verses speak to this word, and the matcher is what the app does in the
+// absence of that decision.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("a curated pool comes before the matcher", () => {
+  it("answers from the pool on every day of the month", () => {
+    const pool = foundationScripturesFor("Patient");
+    expect(pool.length).toBeGreaterThan(0);
+    for (let d = 1; d <= 31; d++) {
+      const r = scriptureForIdentity({ dateKey: on(d), identity: "Patient" });
+      expect({ d, source: r.source }).toEqual({ d, source: "curated" });
+      expect({ d, inPool: pool.includes(r.passage!.id) }).toEqual({ d, inPool: true });
+    }
+  });
+
+  it("takes the pool as written, without re-judging it", () => {
+    // No genuine-match filter: the curation IS the judgement, and a deliberate
+    // choice must not be silently dropped by the matcher's own rules.
+    const fn = readSrc("lib/identityScripture.ts");
+    const picker = fn.slice(fn.indexOf("function pickCurated"), fn.indexOf("function bestOf"));
+    expect(picker).not.toContain("matchesGenuinely");
+    expect(picker).not.toContain("identityMatchScore");
+    // But an id that no longer resolves is skipped rather than crashing.
+    expect(picker).toContain("filter((p): p is ProverbPassage => !!p)");
+  });
+
+  it("leaves every identity without one exactly as it was", () => {
+    for (const word of IDENTITY_WORDS) {
+      if (foundationScripturesFor(word).length > 0) continue;
+      const r = scriptureForIdentity({ dateKey: on(9), identity: word });
+      expect({ word, source: r.source }).not.toEqual({ word, source: "curated" });
+    }
   });
 });
 
@@ -136,7 +198,7 @@ describe("a typed identity is read for meaning", () => {
   it.each([
     ["A better listener",  "listening"],
     ["Less anxious",       "patience"],
-    ["More forgiving",     "conflict"],
+    ["More forgiving at home",     "conflict"],
     ["More intentional",   "decisions"],
     ["More loving",        "relationships"],
     ["More responsible",   "responsibility"],
@@ -324,6 +386,8 @@ describe("the wheel's wider set", () => {
 
   it("answers every new identity with genuinely relevant Scripture", () => {
     for (const word of IDENTITY_WORDS) {
+      // A curated pool answers first, by design.
+      if (foundationScripturesFor(word).length > 0) continue;
       for (let d = 1; d <= 31; d++) {
         const r = scriptureForIdentity({ dateKey: on(d), identity: word });
         expect({ word, d, found: !!r.passage }).toEqual({ word, d, found: true });
@@ -337,6 +401,8 @@ describe("the wheel's wider set", () => {
     // The rule is unchanged: the broader Bible is reached ONLY when the day's
     // own chapter has nothing that genuinely speaks to the identity.
     for (const word of IDENTITY_WORDS) {
+      // Except where a pool was hand-picked for the word, which precedes both.
+      if (foundationScripturesFor(word).length > 0) continue;
       for (let d = 1; d <= 31; d++) {
         const r = scriptureForIdentity({ dateKey: on(d), identity: word });
         const chapterCanAnswer = chapterOf(d)!.passages
@@ -349,7 +415,7 @@ describe("the wheel's wider set", () => {
 
   it("reads the new words when they are typed rather than tapped", () => {
     for (const [typed, theme] of [
-      ["More forgiving", "conflict"], ["More grateful", "humility"],
+      ["More forgiving at home", "conflict"], ["More grateful", "humility"],
       ["More encouraging", "communication"], ["More focused", "discipline"],
       ["Less defensive", "communication"], ["More confident", "character"],
     ] as [string, string][]) {
@@ -439,7 +505,7 @@ describe("the CTA names the choice", () => {
 
   it("declines to force a typed phrase into a sentence", () => {
     // "I'll Become more patient with my kids" is not English worth shipping.
-    for (const typed of ["More patient with my kids", "Better listener", "Less defensive"]) {
+    for (const typed of ["More patient with my kids", "Better listener at work", "Less defensive"]) {
       expect(becomeCta(typed)).toBe(TODAY_COPY.become.cta);
     }
   });

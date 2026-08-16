@@ -53,16 +53,12 @@ export const IDENTITY_THEMES: Record<IdentityWord, ProverbTheme[]> = {
   // theme is what the word most means, because the match test only counts a
   // passage that speaks to the top half of this list.
   Kind:            ["relationships", "generosity", "communication", "character"],
-  Understanding:   ["listening", "patience", "humility", "relationships"],
   Compassionate:   ["relationships", "generosity", "listening", "humility"],
-  Forgiving:       ["conflict", "humility", "relationships", "patience"],
   Gentle:          ["communication", "patience", "anger", "relationships"],
   Grateful:        ["humility", "faith", "character", "relationships"],
   Selfless:        ["generosity", "humility", "relationships", "friendship"],
-  Loving:          ["relationships", "generosity", "friendship", "character"],
   Wise:            ["wisdom", "decisions", "listening", "humility"],
   Calm:            ["self_control", "patience", "anger", "character"],
-  Encouraging:     ["communication", "friendship", "relationships", "generosity"],
   Respectful:      ["humility", "communication", "relationships", "character"],
   Responsible:     ["responsibility", "integrity", "work", "discipline"],
   Consistent:      ["discipline", "responsibility", "work", "patience"],
@@ -82,6 +78,41 @@ export const IDENTITY_THEMES: Record<IdentityWord, ProverbTheme[]> = {
   Bold:            ["character", "faith", "decisions", "communication"],
   Helpful:         ["generosity", "responsibility", "relationships", "friendship"],
   "Slow to Anger": ["anger", "patience", "self_control", "communication"],
+
+  // The FAITH category. First theme is what the word most means, as above.
+  Trusting:  ["faith", "patience", "humility", "decisions"],
+  Obedient:  ["faith", "discipline", "responsibility", "integrity"],
+  Prayerful: ["faith", "humility", "listening", "wisdom"],
+  Hopeful:   ["faith", "patience", "character", "decisions"],
+
+  // The CHARACTER category.
+  "Self-Controlled": ["self_control", "discipline", "anger", "character"],
+
+  // ── The RELATIONSHIPS category ────────────────────────────────────────────
+  //
+  // Every one of these leads with "relationships" or the specific relational
+  // skill it is about, then narrows. The ordering rule is unchanged: the first
+  // theme is what the word most means, because `identityMatchScore` weights
+  // position, and the curated-pool test requires every hand-picked passage to
+  // share at least one theme with the identity it was chosen for.
+  //
+  // No new themes were invented for these. `ProverbTheme` carries four
+  // exhaustive Record maps, and "relationships", "responsibility",
+  // "communication", "listening", "generosity", "conflict" and "humility"
+  // describe these roles honestly without a "marriage" or "parenting" theme.
+  "Better Husband":      ["relationships", "generosity", "responsibility", "listening"],
+  "Better Wife":         ["relationships", "communication", "generosity", "character"],
+  "Better Father":       ["responsibility", "relationships", "patience", "discipline"],
+  "Better Mother":       ["relationships", "patience", "generosity", "communication"],
+  "Better Son":          ["humility", "relationships", "responsibility", "listening"],
+  "Better Daughter":     ["relationships", "humility", "listening", "patience"],
+  "Better Brother":      ["friendship", "relationships", "conflict", "generosity"],
+  "Better Sister":       ["relationships", "friendship", "generosity", "communication"],
+  "Better Friend":       ["friendship", "relationships", "integrity", "generosity"],
+  "Better Listener":     ["listening", "patience", "humility", "relationships"],
+  "Better Communicator": ["communication", "wisdom", "listening", "relationships"],
+  "More Forgiving":      ["conflict", "relationships", "humility", "generosity"],
+  "More Encouraging":    ["communication", "generosity", "relationships", "friendship"],
 };
 
 /**
@@ -116,10 +147,15 @@ export const CONCEPT_KEYWORDS: Record<ProverbTheme, string[]> = {
                    "compassion", "warm", "support", "present with"],
   friendship:     ["friend", "loyal", "companion", "community"],
   generosity:     ["generous", "generosity", "giving", "give", "serve", "service", "help",
-                   "sharing", "share", "selfless"],
+                   "sharing", "share", "selfless",
+                   // Identity Library word: Servant-Hearted. "servant" does not
+                   // contain "serve", so it needs its own stem.
+                   "servant"],
   responsibility: ["responsib", "accountab", "reliable", "dependable", "own it", "follow-through"],
   faith:          ["faith", "trust", "pray", "godly", "spiritual", "surrender", "anxious",
-                   "anxiety", "worry", "worried", "fear", "afraid", "brave", "courag", "bold"],
+                   "anxiety", "worry", "worried", "fear", "afraid", "brave", "courag", "bold",
+                   // Identity Library words: Obedient, Hopeful.
+                   "obedien", "hope"],
   wisdom:         ["wise", "wisdom", "learn", "curious", "understand", "discern", "teach"],
   decisions:      ["intentional", "deliberate", "decisive", "purposeful", "plan", "choos",
                    "decide", "decision"],

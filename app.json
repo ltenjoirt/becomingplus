@@ -17,7 +17,7 @@
       "bundleIdentifier": "com.andrewmckenzie.becomingplus",
       "googleServicesFile": "./GoogleService-Info.plist",
       "usesAppleSignIn": true,
-      "buildNumber": "2",
+      "buildNumber": "4",
       "infoPlist": {
         "NSCameraUsageDescription": "Becoming+ uses your camera only when you choose to take a photo to add to one of your own entries.",
         "NSPhotoLibraryUsageDescription": "Becoming+ accesses your photo library only when you choose to add an image to one of your own entries.",

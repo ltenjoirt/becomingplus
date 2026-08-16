@@ -21,6 +21,20 @@ export type WidgetStatus =
   /** GO LIVE IT was pressed. Frozen for the rest of the local day. */
   | "complete";
 
+/**
+ * One CARRY IT WITH YOU prompt, and the local hour it takes over at.
+ *
+ * The app decides both. Nothing is derived here or in Swift: the widget is
+ * handed a small schedule and draws whichever line the clock has reached, so
+ * the words on the Lock Screen are always words the Carry feed is showing
+ * inside the app.
+ */
+export type WidgetCarryPrompt = {
+  /** Local hour, 0-23. */
+  hour: number;
+  text: string;
+};
+
 export type WidgetSnapshot = {
   /** Local YYYY-MM-DD the values belong to. The widget's own staleness check. */
   date: string;
@@ -28,6 +42,14 @@ export type WidgetSnapshot = {
   identity: string;
   /** CARRY. Empty until it has been saved. */
   carryTruth: string;
+  /**
+   * The day's Carry prompts, in the order the app shows them.
+   *
+   * NOT private, and not the whole feed: Scripture is filtered out before it
+   * reaches here, exactly as it always has been. These are Becoming+'s own
+   * short lines for the identity the user chose.
+   */
+  carry: WidgetCarryPrompt[];
   status: WidgetStatus;
 };
 
@@ -56,7 +78,7 @@ export const WIDGET_EMPTY_HINT   = "Tap to build today's Foundation.";
 export const WIDGET_TRUTH_MAX = 90;
 
 export const EMPTY_SNAPSHOT: WidgetSnapshot = {
-  date: "", identity: "", carryTruth: "", status: "empty",
+  date: "", identity: "", carryTruth: "", carry: [], status: "empty",
 };
 
 /** Trim to a whole word where possible, then ellipsis. */
@@ -82,6 +104,14 @@ export function truncateTruth(text: string, max = WIDGET_TRUTH_MAX): string {
 export function widgetSnapshotFor(
   state: TodayState | null | undefined,
   todayKey: string,
+  /**
+   * The day's Carry prompts, built by the caller from the app's own feed.
+   *
+   * Passed IN rather than derived here on purpose: this module reports what was
+   * saved and selects nothing, which is what keeps the widget incapable of
+   * showing a thought the app is not also showing.
+   */
+  carry: readonly WidgetCarryPrompt[] = [],
 ): WidgetSnapshot {
   if (!state || state.date !== todayKey) return { ...EMPTY_SNAPSHOT, date: todayKey };
 
@@ -92,7 +122,14 @@ export function widgetSnapshotFor(
     : identity || carryTruth ? "building"
     : "empty";
 
-  return { date: todayKey, identity, carryTruth, status };
+  return {
+    date: todayKey, identity, carryTruth, status,
+    // No identity means no Foundation, and a prompt for a word nobody chose
+    // would be exactly the untethered motivation this feature is not.
+    carry: identity
+      ? carry.map(p => ({ hour: p.hour, text: truncateTruth(p.text) }))
+      : [],
+  };
 }
 
 /** True when two snapshots would render identically — the refresh guard. */
@@ -100,7 +137,9 @@ export function snapshotsEqual(a: WidgetSnapshot, b: WidgetSnapshot): boolean {
   return a.date === b.date
     && a.identity === b.identity
     && a.carryTruth === b.carryTruth
-    && a.status === b.status;
+    && a.status === b.status
+    && a.carry.length === b.carry.length
+    && a.carry.every((p, i) => p.hour === b.carry[i].hour && p.text === b.carry[i].text);
 }
 
 /**
@@ -130,7 +169,14 @@ export type WidgetLines = {
   body: string;
 };
 
-export function widgetLines(s: WidgetSnapshot): WidgetLines {
+/**
+ * @param atHour the local hour being drawn. Omitted means the morning: the
+ *               truth the user accepted at CARRY. As the day passes each Carry
+ *               prompt takes over in turn, so the Lock Screen keeps saying
+ *               something about the same identity rather than one line the user
+ *               stopped reading before lunch.
+ */
+export function widgetLines(s: WidgetSnapshot, atHour?: number): WidgetLines {
   if (!s.identity) {
     return {
       brand: WIDGET_BRAND, label: "",
@@ -142,8 +188,24 @@ export function widgetLines(s: WidgetSnapshot): WidgetLines {
     label:    WIDGET_IDENTITY_LABEL,
     // As the user chose it. The label above carries the emphasis.
     headline: s.identity,
-    body:     s.carryTruth,
+    body:     activeCarryPrompt(s, atHour)?.text ?? s.carryTruth,
   };
+}
+
+/**
+ * The prompt in force at a given hour, or null before the first one.
+ *
+ * The LAST prompt whose hour has passed wins, so a widget woken at 9pm shows
+ * the evening line rather than replaying the morning's.
+ */
+export function activeCarryPrompt(
+  s: WidgetSnapshot,
+  atHour?: number,
+): WidgetCarryPrompt | null {
+  if (atHour === undefined || !s.carry.length) return null;
+  let active: WidgetCarryPrompt | null = null;
+  for (const p of s.carry) if (p.hour <= atHour) active = p;
+  return active;
 }
 
 /**

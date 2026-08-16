@@ -20,12 +20,12 @@ import type { BecomingAreaId } from "./becomingAreas";
 export type OnboardingStepId =
   | "welcome" | "idea" | "system"
   | "become" | "receive" | "carry" | "live" | "reflect"
-  | "calendar" | "personalize" | "intention" | "reflectionTime" | "ready";
+  | "calendar" | "personalize" | "reflectionTime" | "ready";
 
 export const ONBOARDING_STEPS: OnboardingStepId[] = [
   "welcome", "idea", "system",
   "become", "receive", "carry", "live", "reflect",
-  "calendar", "personalize", "intention", "reflectionTime", "ready",
+  "calendar", "personalize", "reflectionTime", "ready",
 ];
 
 export const TOTAL_ONBOARDING_STEPS = ONBOARDING_STEPS.length;

@@ -109,7 +109,7 @@ describe("none of it can reach a user", () => {
     // a reroll path, and production always passes the real day.
     const src = read("lib/inspiration.ts");
     expect(src).toMatch(/const day = localDayIndex\(date\) \+ inspirationDayNudge\(\);/);
-    for (const rel of ["app/inspiration.tsx", "app/(tabs)/index.tsx", "components/TodaysInspirationCard.tsx"]) {
+    for (const rel of ["app/inspiration.tsx", "app/(tabs)/home.tsx", "components/TodaysInspirationCard.tsx"]) {
       expect({ rel, reroll: /refresh|reroll|shuffle|newInspiration/i.test(code(rel)) })
         .toEqual({ rel, reroll: false });
     }
@@ -239,7 +239,7 @@ describe("every listed screen exists", () => {
     for (const route of DEV_ROUTES) {
       const bare = normalizeDevPath(route.pathname);
       const rel = bare === "/(tabs)/" || bare === "/(tabs)"
-        ? "app/(tabs)/index.tsx"
+        ? "app/(tabs)/home.tsx"
         : `app${bare}.tsx`;
       expect({ name: route.displayName, exists: fs.existsSync(path.join(__dirname, "..", rel)) })
         .toEqual({ name: route.displayName, exists: true });
@@ -350,7 +350,7 @@ describe("every button is actually wired", () => {
     expect(overlay).toContain("accessibilityElementsHidden");
     expect(overlay).toMatch(/position: "absolute"/);
     // No production screen imports it.
-    for (const rel of ["app/(tabs)/index.tsx", "app/today.tsx", "app/inspiration.tsx",
+    for (const rel of ["app/(tabs)/home.tsx", "app/today.tsx", "app/inspiration.tsx",
                        "app/daily-recap.tsx"]) {
       expect({ rel, imports: read(rel).includes("DevDebugLabels") })
         .toEqual({ rel, imports: false });

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  View, Text, ScrollView, Pressable, TextInput, StyleSheet, Animated, Easing,
+  View, Text, ScrollView, Pressable, StyleSheet, Animated, Easing,
   KeyboardAvoidingView, Platform, useWindowDimensions, Alert, ActivityIndicator, Image,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,7 +23,6 @@ import {
   EXAMPLE_IDENTITIES, DEMO_DEFAULT, demoFoundationFor, type DemoIdentity,
   REFLECT_PREVIEW,
   FOCUS_OPTIONS, areasForFocus, faithPreferenceFor,
-  INTENTION_PLACEHOLDERS, INTENTION_PREFIX, INTENTION_MAX_LENGTH,
   REFLECTION_TIME_COPY,
 } from "../constants/onboardingFlow";
 import { translation, DEFAULT_TRANSLATION_ID } from "../constants/bibleTranslations";
@@ -73,7 +72,6 @@ export default function OnboardingScreen() {
 
   const [idx, setIdx] = useState(0);
   const [focus, setFocus] = useState<string[]>(user?.becomingFocus ?? []);
-  const [intention, setIntention] = useState(user?.becomingIntention ?? "");
   const [reflectTime, setReflectTime] = useState(user?.reflectionTime ?? DEFAULT_REFLECTION_TIME);
   const [finishing, setFinishing] = useState(false);
 
@@ -159,7 +157,6 @@ export default function OnboardingScreen() {
 
         // ── The answers this onboarding actually asks for ──────────────────
         becomingFocus: focus,
-        becomingIntention: intention.trim() || undefined,
         // Skipping keeps the sensible default rather than turning it off — the
         // card is the second half of the loop, not an opt-in extra.
         reflectionTime: reflectTime,
@@ -450,35 +447,8 @@ export default function OnboardingScreen() {
               <CTA label="CONTINUE" onPress={() => goTo(10)} S={S} />
             </Page>
 
-            {/* ── 11 · Intention ───────────────────────────────────────── */}
+            {/* ── 11 · Reflection time ─────────────────────────────────── */}
             <Page width={W} bottom={insets.bottom} active={idx === 10} S={S}>
-              <Text style={S.title}>Finish this sentence.</Text>
-              <Text style={S.prefix}>{INTENTION_PREFIX}</Text>
-              <TextInput
-                value={intention}
-                onChangeText={setIntention}
-                placeholder={INTENTION_PLACEHOLDERS[0]}
-                placeholderTextColor={colors.mutedForeground}
-                multiline
-                maxLength={INTENTION_MAX_LENGTH}
-                style={S.input}
-                textAlignVertical="top"
-                accessibilityLabel="I want to become someone who"
-              />
-              <View style={S.examples}>
-                {INTENTION_PLACEHOLDERS.slice(1).map(e => (
-                  <Text key={e} style={S.example}>{e}</Text>
-                ))}
-              </View>
-              <CTA label="CONTINUE" onPress={() => goTo(11)} S={S} />
-              <Pressable onPress={() => goTo(11)} style={S.skip}
-                accessibilityRole="button" accessibilityLabel="Skip for now">
-                <Text style={S.skipText}>SKIP FOR NOW</Text>
-              </Pressable>
-            </Page>
-
-            {/* ── 12 · Reflection time ─────────────────────────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === 11} S={S}>
               <Text style={S.title}>{REFLECTION_TIME_COPY.title}</Text>
               <Text style={S.lead}>{REFLECTION_TIME_COPY.lead}</Text>
 
@@ -500,8 +470,8 @@ export default function OnboardingScreen() {
               </View>
 
               <Text style={S.lead}>{REFLECTION_TIME_COPY.note}</Text>
-              <CTA label={REFLECTION_TIME_COPY.cta} onPress={() => goTo(12)} S={S} />
-              <Pressable onPress={() => goTo(12)} style={S.skip}
+              <CTA label={REFLECTION_TIME_COPY.cta} onPress={() => goTo(11)} S={S} />
+              <Pressable onPress={() => goTo(11)} style={S.skip}
                 accessibilityRole="button" accessibilityLabel={REFLECTION_TIME_COPY.skip}>
                 <Text style={S.skipText}>{REFLECTION_TIME_COPY.skip}</Text>
               </Pressable>
@@ -740,15 +710,6 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   horizons: { flexDirection: "row", gap: 14, marginTop: 26, alignSelf: "center" },
   horizon:  { fontSize: 15, fontWeight: "800", color: c.foreground },
 
-  prefix: { fontSize: 19, lineHeight: 28, fontWeight: "700", color: c.foreground, marginTop: 22 },
-  input: {
-    marginTop: 14, minHeight: 120, borderRadius: 18,
-    borderWidth: 1, borderColor: c.border, backgroundColor: c.card,
-    paddingHorizontal: 16, paddingVertical: 14,
-    fontSize: 17, lineHeight: 25, color: c.foreground,
-  },
-  examples: { marginTop: 18, gap: 5 },
-  example:  { fontSize: 14.5, lineHeight: 21, color: c.mutedForeground },
 
   cta: {
     marginTop: 34, paddingVertical: 17, borderRadius: 18,

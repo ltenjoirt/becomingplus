@@ -144,7 +144,7 @@ describe("the Growth Wheel is monochromatic but readable", () => {
 const ALLOWED_STATUS_COLORS = ["#DC2626"];
 
 const ACTIVE_SURFACES = [
-  "app/(tabs)/index.tsx", "app/(tabs)/goals.tsx", "app/(tabs)/me.tsx",
+  "app/(tabs)/index.tsx", "app/(tabs)/home.tsx", "app/(tabs)/goals.tsx", "app/(tabs)/me.tsx",
   "app/(tabs)/journey.tsx", "app/(tabs)/wisdom.tsx",
   "app/today.tsx", "app/speak-life.tsx", "app/connect.tsx",
   "app/becoming-statement.tsx", "app/recalibrate.tsx",
@@ -156,7 +156,7 @@ const ACTIVE_SURFACES = [
   "components/ChallengeKit.tsx", "app/onboarding.tsx",
   "components/FoundationStaircase.tsx", "components/OrdinaryDaysAssembly.tsx",
   "app/inspiration-detail.tsx", "app/saved-inspirations.tsx", "app/daily-recap.tsx",
-  "components/BottomTabBar.tsx", "components/GrowthWheelChart.tsx",
+  "components/GrowthWheelChart.tsx",
   "components/ExpandableCalendar.tsx", "components/TodaysInspirationCard.tsx",
   "components/ProverbOfTheDayCard.tsx", "components/PreparationScreen.tsx",
   "components/SpinWheel.tsx",

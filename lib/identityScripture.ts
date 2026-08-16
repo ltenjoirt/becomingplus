@@ -4,10 +4,15 @@
 // BECOME is now the first step, so the identity is the primary signal for the
 // day's Scripture. The order is fixed and it matters:
 //
+//   0. the identity's OWN pool   → a passage hand-picked for this word
 //   1. today's date              → today's Proverbs chapter
 //   2. the identity's themes     → the best genuine match INSIDE that chapter
 //   3. no genuine match there    → the broader Bible, by the same themes
 //   4. no themes at all          → the caller's existing date-based selection
+//
+// Step 0 is new and only applies where an identity has been written into
+// constants/identityContent. Everything below it is untouched, so an identity
+// with no curated pool behaves exactly as it always has.
 //
 // ── Never force a match ──────────────────────────────────────────────────────
 //
@@ -28,7 +33,10 @@ import { ALL_PASSAGES, type ProverbPassage, type ProverbTheme } from "../constan
 import {
   IDENTITY_THEMES, CONCEPT_KEYWORDS, FALLBACK_PASSAGES, fallbackPassageById,
 } from "../constants/identityScripture";
+import { relationshipPassageById } from "../constants/relationshipScripture";
 import { IDENTITY_WORDS, type IdentityWord } from "../constants/todayContent";
+import { libraryEntryFor } from "../constants/identityLibrary";
+import { foundationScripturesFor } from "../constants/identityContent";
 import { activeScripturePlan } from "./scripturePlan";
 
 /**
@@ -54,7 +62,12 @@ export function matchesGenuinely(
 }
 
 /** Where a chosen passage came from. Recorded so the choice can be explained. */
-export type ScriptureSource = "todays_chapter" | "broader_bible" | "none";
+export type ScriptureSource =
+  /** The identity's own hand-picked pool (constants/identityContent). */
+  | "curated"
+  | "todays_chapter"
+  | "broader_bible"
+  | "none";
 
 export type IdentityScripture = {
   passage: ProverbPassage | null;
@@ -82,6 +95,12 @@ export function builtInIdentityWord(identity?: string | null): IdentityWord | nu
 export function themesForIdentity(identity?: string | null): ProverbTheme[] {
   const built = builtInIdentityWord(identity);
   if (built) return [...IDENTITY_THEMES[built]];
+
+  // A browse-only word from the Identity Library carries its own curated
+  // themes. The keyword matcher below would answer for most of them, but far
+  // too narrowly — "Trusting" reaches faith and stops, which is true and thin.
+  const curated = libraryEntryFor(identity)?.themes;
+  if (curated?.length) return [...curated];
 
   const text = (identity ?? "").trim().toLowerCase().replace(/[^a-z\s-]/g, "");
   if (!text) return [];
@@ -132,6 +151,41 @@ function seedOf(key: string): number {
   return h;
 }
 
+/**
+ * Today's verse from an identity's CURATED pool.
+ *
+ * No scoring and no genuine-match test, unlike `bestOf` below: the pool was
+ * chosen by hand for this identity, so the judgement has already been made and
+ * second-guessing it here would let a deliberate choice be silently dropped.
+ * What is left is which one to show today, and that is the same rule the rest
+ * of the file uses — unseen first, then whatever was seen longest ago, then a
+ * stable rotation on the date so it holds still for the whole day.
+ *
+ * An id that no longer resolves is skipped rather than crashing: content can be
+ * removed from the libraries, and a curated list is written by hand.
+ */
+function pickCurated(
+  ids: readonly string[],
+  dateKey: string,
+  recentIds: readonly string[],
+): ProverbPassage | null {
+  const pool = ids
+    .map(id => anyScriptureById(id))
+    .filter((p): p is ProverbPassage => !!p);
+  if (pool.length === 0) return null;
+
+  const seed = seedOf(dateKey);
+  const ranked = pool
+    .map((p, i) => ({ p, seen: recentIds.indexOf(p.id), i }))
+    .sort((a, b) => {
+      const aSeen = a.seen === -1 ? Infinity : a.seen;
+      const bSeen = b.seen === -1 ? Infinity : b.seen;
+      if (aSeen !== bSeen) return bSeen - aSeen;
+      return ((seed + a.i) % pool.length) - ((seed + b.i) % pool.length);
+    });
+  return ranked[0]!.p;
+}
+
 /** Best-scoring passage in a pool, or null when nothing reaches MIN_MATCH. */
 function bestOf(
   pool: readonly ProverbPassage[],
@@ -170,9 +224,21 @@ export type IdentityDraw = {
  */
 export function scriptureForIdentity(o: IdentityDraw): IdentityScripture {
   const themes = themesForIdentity(o.identity);
-  if (themes.length === 0) return { passage: null, source: "none", themes };
-
   const recentIds = o.recentIds ?? [];
+
+  // 0 — the identity's OWN pool, when one has been written.
+  //
+  // Ahead of everything else, including today's chapter. A curated list is a
+  // person deciding which passages actually speak to this word; the matcher
+  // below is the app guessing well in the absence of that. Where both exist,
+  // the decision wins.
+  //
+  // Identities without a curated pool are unaffected — `foundationScripturesFor`
+  // returns an empty list and the original order below runs exactly as before.
+  const curated = pickCurated(foundationScripturesFor(o.identity), o.dateKey, recentIds);
+  if (curated) return { passage: curated, source: "curated", themes };
+
+  if (themes.length === 0) return { passage: null, source: "none", themes };
 
   // 1 & 2 — today's chapter first, always.
   const chapter = activeScripturePlan().eligibleFor(o.dateKey).passages;
@@ -187,12 +253,21 @@ export function scriptureForIdentity(o: IdentityDraw): IdentityScripture {
 }
 
 /**
- * Resolve a saved scripture id from EITHER library.
+ * Resolve a saved scripture id from ANY library.
  *
  * A day's record only stores the id, so this is what lets an archived day that
  * received a fallback verse still render its Scripture.
+ *
+ * Three pools now: Proverbs, the broader-Bible fallback pool, and the relational
+ * pool added for the RELATIONSHIPS identities (marriage, parenting, honouring a
+ * parent, siblings, friendship — none of which the first two contain). Order is
+ * irrelevant to correctness because ids are unique across all three, and a test
+ * holds them unique.
  */
 export function anyScriptureById(id?: string | null): ProverbPassage | null {
   if (!id) return null;
-  return ALL_PASSAGES.find(p => p.id === id) ?? fallbackPassageById(id) ?? null;
+  return ALL_PASSAGES.find(p => p.id === id)
+    ?? fallbackPassageById(id)
+    ?? relationshipPassageById(id)
+    ?? null;
 }

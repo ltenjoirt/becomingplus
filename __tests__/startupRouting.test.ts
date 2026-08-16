@@ -91,12 +91,40 @@ describe("daily state cannot move the launch", () => {
   });
 });
 
-describe("the auto-launch is gone", () => {
+describe("the auto-launch, and what makes it safe now", () => {
   const layout = () => code("app/_layout.tsx");
 
-  it("no longer pushes the daily flow on launch", () => {
-    expect(layout()).not.toContain("TodayLauncher");
-    expect(layout()).not.toMatch(/router\.push\("\/today"/);
+  // The old auto-launch was TWO faults: it pushed the daily flow on every
+  // launch, AND that flow had a step with no render branch — so the app opened
+  // on a pushed screen containing nothing.
+  //
+  // The second fault is fixed and stays fixed (see "every step renders"
+  // below), so the first is no longer dangerous and is deliberate again: the
+  // first open of a new day opens today's Foundation. What is protected here
+  // is the set of conditions that keep it from becoming the old bug.
+  it("opens the daily flow, but only through the tested rule", () => {
+    const src = layout();
+    expect(src).toContain("function DailyFlowLauncher");
+    expect(src).toContain("dailyLaunchDestination(");
+    // Never a bare push decided inline — the rule owns the decision.
+    expect(src).toMatch(/if \(destination === "foundation"\) router\.push\("\/today"/);
+    expect((src.match(/router\.push\("\/today"/g) ?? []).length).toBe(1);
+  });
+
+  it("never opens a step the user has not reached", () => {
+    // No step parameter: `resumeAt` decides where inside the flow they land,
+    // which is what makes reopening a half-finished day return them to it.
+    const src = layout();
+    expect(src).not.toContain('router.push("/today?step=');
+    expect(code("lib/todayFlow.ts")).toContain("export function resumeAt");
+  });
+
+  it("decides once, and stands down for anything more specific", () => {
+    const src = layout();
+    expect(src).toContain("alreadyRouted: decided.current");
+    expect(src).toContain("launchClaimed: launchClaimed()");
+    expect(src).toMatch(/onFlow:\s+pathname\.startsWith\("\/today"\)/);
+    expect(src).toContain("claimLaunch();");
   });
 
   it("keeps no Us+ launch condition", () => {
@@ -189,8 +217,25 @@ describe("the network cannot hold a launch", () => {
     expect(authBranch).not.toContain("setIsLoaded(true)");
   });
 
-  it("waits on nothing but isLoaded before rendering", () => {
-    expect(code("app/_layout.tsx")).toMatch(/const splashReady = isLoaded;/);
+  it("waits on local state only before rendering", () => {
+    // The splash also waits for today's LOCAL record now, so the first screen
+    // is known before anything draws — no flash of an empty Carry on the way
+    // into choosing an identity.
+    //
+    // Still local-only, which is what this test is for: `localLoaded` is one
+    // AsyncStorage read that resolves on success, on empty and on failure.
+    // Gating on `loading` would have waited for the Firestore listener and let
+    // a bad connection hold the launch.
+    const src = code("app/_layout.tsx");
+    expect(src).toMatch(/const splashReady = isLoaded && dayReady;/);
+    expect(src).toContain("const { localLoaded: dayReady } = useToday();");
+    expect(src).not.toMatch(/splashReady = [^;]*\bloading\b/);
+
+    const ctx = code("context/TodayContext.tsx");
+    // Set from the AsyncStorage read, never from the snapshot listener.
+    expect(ctx).toMatch(/\.finally\(\(\) => setLocalLoaded\(true\)\)/);
+    const listener = ctx.slice(ctx.indexOf("onSnapshot("));
+    expect(listener).not.toContain("setLocalLoaded");
   });
 });
 

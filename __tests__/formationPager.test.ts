@@ -198,11 +198,15 @@ describe("CTAs move exactly one page", () => {
     expect(resumeAt(partial, "receive")).toBe("receive");
   });
 
-  it("closes the flow only from GO LIVE IT", () => {
+  it("closes the flow only from GO LIVE IT, and hands the day over", () => {
     const s = src();
-    const onLive = s.slice(s.indexOf("const onLive"), s.indexOf("const onLive") + 400);
+    const onLive = s.slice(s.indexOf("const onLive"), s.indexOf("const onFinishReflection"));
     expect(onLive).toContain("withLived(state, now)");
-    expect(onLive).toContain("leave()");
+    // The flow does not return to itself. It replaces — so the finished setup
+    // is not left under Carry for Back to land on.
+    // The tab root IS Carry, so this lands on today's prompts.
+    expect(onLive).toContain("closeSheet();");
+    expect(onLive).not.toContain("leave()");
   });
 
   it("leaves the pager once the day is live", () => {
@@ -255,9 +259,44 @@ describe("reflection is not offered twice", () => {
     expect(src_).toMatch(/label="Reflect on today" onPress=\{onToQuestions\}/);
   });
 
-  it("lets the Growth Wheel follow Today's Action with its own spacing", () => {
-    // recalPrompt carries marginTop and a rule, so nothing was left behind to
-    // hold the gap open.
-    expect(read("app/today.tsx")).toMatch(/recalPrompt: \{\s*marginTop: 34/);
+  it("ends the day's record on Today's Action", () => {
+    // Nothing follows it: the recalibrate prompt was removed, and so was the
+    // Carry card and the rule that sat above it. No button, no CTA, no section
+    // replaced either.
+    const src = code("app/today.tsx");
+    expect(src).not.toContain("carrySection");
+    expect(src).not.toContain("recalPrompt");
+    expect(src).not.toContain("CarryEntry");
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The weekly zoom-out is not part of the daily flow.
+//
+// Today is about ONE word, all day. An invitation to go and look at a wheel of
+// twelve areas is a different question asked at the worst moment — and the
+// screen it interrupted is now the one the user is meant to reopen at 4pm.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("the Growth Wheel is elsewhere", () => {
+  it("no longer interrupts the day with a recalibrate prompt", () => {
+    const src_ = code("app/today.tsx");
+    for (const gone of [
+      "Time to recalibrate.",
+      "Take a minute to look at who you're becoming.",
+      "View My Growth Wheel",
+      "isRecalibrationDue",
+      "/recalibrate",
+    ]) {
+      expect({ gone, present: src_.includes(gone) }).toEqual({ gone, present: false });
+    }
+  });
+
+  it("is still reachable — it moved, it was not removed", () => {
+    const goals = read("app/(tabs)/goals.tsx");
+    expect(goals).toContain("Growth Wheel");
+    expect(goals).toContain("/growth-wheel");
+    expect(fs.existsSync(path.join(__dirname, "..", "app/growth-wheel.tsx"))).toBe(true);
+    expect(fs.existsSync(path.join(__dirname, "..", "app/recalibrate.tsx"))).toBe(true);
   });
 });

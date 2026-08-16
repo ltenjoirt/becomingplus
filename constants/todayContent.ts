@@ -274,16 +274,12 @@ export const IDENTITY_OPTIONS = [
   // The wheel's wider range. Same rules: one ordinary word, and something a
   // person could actually practice between now and bedtime.
   { id: "idt_kind",        word: "Kind",          meaning: "Choose the warmer option." },
-  { id: "idt_understand",  word: "Understanding", meaning: "Assume there's a reason." },
   { id: "idt_compassion",  word: "Compassionate", meaning: "Move toward someone's difficulty." },
-  { id: "idt_forgiving",   word: "Forgiving",     meaning: "Let one thing go." },
   { id: "idt_gentle",      word: "Gentle",        meaning: "Soften how you say it." },
   { id: "idt_grateful",    word: "Grateful",      meaning: "Notice what's already good." },
   { id: "idt_selfless",    word: "Selfless",      meaning: "Put someone ahead of yourself." },
-  { id: "idt_loving",      word: "Loving",        meaning: "Act like they matter." },
   { id: "idt_wise",        word: "Wise",          meaning: "Think past today." },
   { id: "idt_calm",        word: "Calm",          meaning: "Lower the temperature." },
-  { id: "idt_encourage",   word: "Encouraging",   meaning: "Say the good thing out loud." },
   { id: "idt_respectful",  word: "Respectful",    meaning: "Treat everyone as someone." },
   { id: "idt_responsible", word: "Responsible",   meaning: "Own your part of it." },
   { id: "idt_consistent",  word: "Consistent",    meaning: "Do it again today." },
@@ -303,9 +299,42 @@ export const IDENTITY_OPTIONS = [
   { id: "idt_bold",        word: "Bold",          meaning: "Say it, ask it, start it." },
   { id: "idt_helpful",     word: "Helpful",       meaning: "Do the unasked thing." },
   { id: "idt_slow_anger",  word: "Slow to Anger", meaning: "Let the first reaction pass." },
+
+  // The FAITH category of the Identity Library. Added only once each had its
+  // own four content pools, its own LIVE actions and its own Speak Life line —
+  // the rule is content first, then the picker entry.
+  { id: "idt_trusting",    word: "Trusting",      meaning: "Stop trying to control it." },
+  { id: "idt_obedient",    word: "Obedient",      meaning: "Do what you already know is right." },
+  { id: "idt_prayerful",   word: "Prayerful",     meaning: "Talk to God before anyone else." },
+  { id: "idt_hopeful",     word: "Hopeful",       meaning: "Look past today's evidence." },
+  // The CHARACTER category. Same rule: content first, then the picker entry.
+  { id: "idt_selfctrl",    word: "Self-Controlled", meaning: "Pause before the impulse." },
+
+  // The RELATIONSHIPS category — who I am to the people closest to me.
+  //
+  // These are the first identities named as a ROLE rather than a trait, and the
+  // display convention follows the two multi-word words already here ("Slow to
+  // Anger", "Quick to Listen"): plain title case, spaces, no punctuation. The
+  // Carry header uppercases them, so "Better Husband" reads BETTER HUSBAND.
+  //
+  // Same rule as every category before it: four full content pools, seven LIVE
+  // actions and a Speak Life line before the picker entry exists.
+  { id: "idt_bt_husband",  word: "Better Husband",      meaning: "Serve her before she asks." },
+  { id: "idt_bt_wife",     word: "Better Wife",         meaning: "Build him up out loud." },
+  { id: "idt_bt_father",   word: "Better Father",       meaning: "Be reachable today." },
+  { id: "idt_bt_mother",   word: "Better Mother",       meaning: "Be warm before you are efficient." },
+  { id: "idt_bt_son",      word: "Better Son",          meaning: "Call before you need something." },
+  { id: "idt_bt_daughter", word: "Better Daughter",     meaning: "Honour them as they are now." },
+  { id: "idt_bt_brother",  word: "Better Brother",      meaning: "Close the distance first." },
+  { id: "idt_bt_sister",   word: "Better Sister",       meaning: "Show up without being asked." },
+  { id: "idt_bt_friend",   word: "Better Friend",       meaning: "Follow up on what they told you." },
+  { id: "idt_bt_listener", word: "Better Listener",     meaning: "Let them finish." },
+  { id: "idt_bt_commun",   word: "Better Communicator", meaning: "Say the thing clearly." },
+  { id: "idt_mr_forgive",  word: "More Forgiving",      meaning: "Stop rehearsing what they did." },
+  { id: "idt_mr_encour",   word: "More Encouraging",    meaning: "Name what you see in them." },
 ] as const satisfies readonly IdentityOption[];
 
-/** The ten words BECOME offers. A custom identity is any string that isn't one. */
+/** Every word BECOME offers. A custom identity is any string that isn't one. */
 export type IdentityWord = (typeof IDENTITY_OPTIONS)[number]["word"];
 
 export const IDENTITY_WORDS: readonly IdentityWord[] = IDENTITY_OPTIONS.map(o => o.word);

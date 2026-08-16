@@ -36,12 +36,12 @@ import {
 import { IdentityWheel } from "../components/IdentityWheel";
 import { actionById } from "../lib/becomingActions";
 import { migrateGrowthAreas, type BecomingAreaId } from "../constants/becomingAreas";
-import { currentFocus, isRecalibrationDue } from "../lib/recalibration";
+import { currentFocus } from "../lib/recalibration";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Today — the morning loop.
 //
-//   BECOME → RECEIVE → CARRY → LIVE → (quiet summary)
+//   BECOME → RECEIVE → CARRY → LIVE → (the day) → REFLECT
 //
 // A guided flow, not a dashboard. ONE step and ONE primary action are visible at
 // a time; nothing else on the screen competes with the CTA.
@@ -50,9 +50,21 @@ import { currentFocus, isRecalibrationDue } from "../lib/recalibration";
 // Day engine, My 3, and the Becoming Action library. This screen sequences them;
 // it owns no content of its own.
 //
-// After GO LIVE IT the screen collapses to a summary and stays there. It does
-// not restart, congratulate, or offer a next thing. That restraint is the
-// product: five minutes here, the rest of the day out there.
+// ── After GO LIVE IT ─────────────────────────────────────────────────────────
+//
+// The flow ENDS. `onLive` saves, records the streak and leaves — the user is
+// handed back to their day rather than to another screen to get through. The
+// quiet state they can return to shows the identity, the Scripture it rests on,
+// what they carried and what they said they would do.
+//
+// It ENDS on TODAY'S ACTION. Carry is not offered here at all — it is its own
+// experience, reached from the four-square button on it. The two answer
+// different questions: this page is what I am becoming and how I will practice
+// it today; Carry is the short reminders I come back to while doing so.
+//
+// Nothing here congratulates, scores, or offers a different feature. The weekly
+// Growth Wheel lives on Goals, where zooming out belongs; the daily flow stays
+// on the one word the user chose this morning.
 // ─────────────────────────────────────────────────────────────────────────────
 
 function greetingForHour(h: number): string {
@@ -193,7 +205,80 @@ export default function TodayScreen() {
   const furthestIdx  = stepIndex(furthestStep);
   const paging       = inMorningFlow(state);   // no pager in living / reflect
 
-  const { width: PAGE_W } = useWindowDimensions();
+  const { width: PAGE_W, height: WINDOW_H } = useWindowDimensions();
+
+  // ── Dismissing the sheet ──────────────────────────────────────────────────
+  //
+  // Today's Foundation is presented over Carry (see the Stack.Screen options in
+  // app/_layout), so it can be dragged down and let go the way an iOS sheet is.
+  //
+  // The whole difficulty is telling a DISMISS from a SCROLL, and the rule is
+  // the one every sheet uses: the drag only becomes a dismissal when the
+  // content is already at the top. `atTop` is tracked from the ScrollView's own
+  // offset rather than guessed, so pulling down mid-page scrolls as normal and
+  // pulling down at the top picks the sheet up — with no dead zone between them.
+  const sheetY  = useRef(new Animated.Value(0)).current;
+  const atTop   = useRef(true);
+  const dismissing = useRef(false);
+  // The page's own scroll view, so the two gestures can run together rather
+  // than competing — see `simultaneousWithExternalGesture` below.
+  // Typed as the component ref RNGH expects for an external native gesture.
+  const pageScroll = useRef<React.ComponentType<{}>>(undefined as never);
+
+  /** Past this, releasing completes the dismissal. About a fifth of the screen. */
+  const DISMISS_DISTANCE = Math.max(90, WINDOW_H * 0.2);
+  /** Or a flick: fast enough downward, and distance stops mattering. */
+  const DISMISS_VELOCITY = 900;
+
+  const closeSheet = () => {
+    if (dismissing.current) return;
+    dismissing.current = true;
+    // Carry on down and off, so the screen leaves the way it was being pushed
+    // rather than snapping away from under the finger.
+    Animated.timing(sheetY, {
+      toValue: WINDOW_H, duration: 200, useNativeDriver: true,
+    }).start(() => leave());
+  };
+
+  const settleSheet = () => {
+    Animated.spring(sheetY, {
+      toValue: 0, useNativeDriver: true,
+      damping: 26, stiffness: 260, mass: 0.9, overshootClamping: true,
+      restDisplacementThreshold: 0.4, restSpeedThreshold: 0.4,
+    }).start();
+  };
+
+  /**
+   * Drag down to dismiss.
+   *
+   * Only ever downward: `translationY` below zero is ignored, so an upward
+   * drag at the top of the page does nothing rather than lifting the sheet
+   * past its own header. `activeOffsetY([-9999, 12])` means the gesture cannot
+   * claim an upward movement at all, which is what leaves ordinary scrolling
+   * completely untouched.
+   */
+  const dismissGesture = Gesture.Pan()
+    .activeOffsetY([-9999, 12])
+    // Both at once. Without this, a downward pull anywhere in the page would
+    // activate the pan and CANCEL the scroll — so someone reading the bottom of
+    // the Foundation could not scroll back up. Running simultaneously lets the
+    // scroll do its job while the pan sits gated behind `atTop`.
+    .simultaneousWithExternalGesture(pageScroll)
+    .onUpdate(e => {
+      if (dismissing.current) return;
+      if (!atTop.current || e.translationY <= 0) return;
+      sheetY.setValue(e.translationY);
+    })
+    .onEnd(e => {
+      if (dismissing.current) return;
+      const dragged = e.translationY;
+      if (!atTop.current || dragged <= 0) return settleSheet();
+      const farEnough  = dragged > DISMISS_DISTANCE;
+      const fastEnough = e.velocityY > DISMISS_VELOCITY && dragged > 24;
+      if (farEnough || fastEnough) return closeSheet();
+      // Only a little: back where it was, and nothing happened.
+      settleSheet();
+    });
 
   // THE source of truth for where the pager is. The back arrow, the CTAs, the
   // swipe and the dots all read and write this one number — nothing keeps a
@@ -320,9 +405,6 @@ export default function TodayScreen() {
     return areas[dayNo % areas.length];
   }, [recalHistory, user?.growthAreas, dateKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A quiet invitation, never a blocking modal and never a timer.
-  const recalDue = isRecalibrationDue(recalHistory, now);
-
   // ── LIVE content ──────────────────────────────────────────────────────────
   //
   // The action practices the identity BECOME recorded — `state.identity` is the
@@ -408,9 +490,17 @@ export default function TodayScreen() {
     haptic("success");
     save(withLived(state, now));
     // The final commitment. Everything before this is editable; this is the
-    // point the formation is done, so the flow closes and hands back to Today.
-    // The quiet post-Live state and Reflect remain reachable from Home's card.
-    leave();
+    // point the formation is done — so the flow CLOSES and the day begins.
+    //
+    // Straight into CARRY, because that is what the setup was for: the user
+    // has just decided who they are becoming, and Carry is that decision in
+    // their pocket for the rest of the day.
+    //
+    // Out the same way the X and the drag go: the Foundation is a sheet over
+    // Carry, so finishing it slides the sheet away and reveals the Carry
+    // underneath — already mounted, on the card they were on. Replacing the
+    // route instead would build a second Carry and lose that.
+    closeSheet();
     // Completing the loop is what "active today" means in Becoming+. Without
     // this nothing wrote streak.history any more, so Home's week strip could
     // never highlight a past day. Uses the existing store — no new system.
@@ -455,6 +545,9 @@ export default function TodayScreen() {
           // Inside the pager, Back is previous-step navigation. It only leaves
           // the flow from RECEIVE, where there is no previous step.
           if (paging && visibleIdx > 0) return goTo(visibleIdx - 1);
+          // Closing Today's Foundation goes out the same way the drag does, so
+          // the two dismissals are one motion rather than two behaviours.
+          if (!paging) return closeSheet();
           leave();
         }}
         hitSlop={14} style={S.backBtn}
@@ -462,9 +555,16 @@ export default function TodayScreen() {
         accessibilityLabel={
           step === "reflect_write" ? "Back to today's review"
           : paging && visibleIdx > 0 ? `Back to ${STEP_ORDER[visibleIdx - 1]}`
-          : "Close Today"
+          : "Close Today's Foundation"
         }>
-        <Ionicons name="chevron-back" size={24} color={colors.foreground} />
+        {/* Inside the pager this steps BACK one step, so it is an arrow. On
+            Today's Foundation there is no previous step — it closes the sheet,
+            so it is a close. */}
+        <Ionicons
+          name={paging && visibleIdx > 0 ? "chevron-back" : "close"}
+          size={24}
+          color={colors.foreground}
+        />
       </Pressable>
 
       {/* Position, not progress. The elongated dot is simply where the pager
@@ -487,12 +587,21 @@ export default function TodayScreen() {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    // Transparent: the sheet below paints the background, so as it is dragged
+    // down the Carry screen behind this route shows through.
+    <View style={{ flex: 1 }}>
       {/* ── The evening reflection ──────────────────────────────────────────
           The step that used to render nothing at all. It is a branch, not a
           route — adding a route would have left the dead one behind. It brings
           its own header and keyboard handling, so it replaces the screen rather
           than nesting inside it. */}
+      <Animated.View
+        style={{
+          flex: 1,
+          backgroundColor: colors.background,
+          transform: [{ translateY: sheetY }],
+        }}
+      >
       {step === "reflect_write" ? (
           loading ? (
             <View style={S.fallback}>
@@ -700,10 +809,27 @@ export default function TodayScreen() {
           </Animated.View>
         </GestureDetector>
         ) : (
+        /* Today's Foundation. The drag lives here and not on the pager: the
+           morning flow is a sequence being worked through, and a stray
+           downward swipe must not throw someone out of it half-finished. */
+        <GestureDetector gesture={dismissGesture}>
         <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: insets.bottom + 48 }}
+          ref={pageScroll as never}
+          // The sheet already rubber-bands under the finger; leaving the
+          // scroll's own bounce on top of it makes one drag look like two
+          // things moving.
+          bounces={false}
+          // A little more than the pager's 48: with the Carry card gone,
+          // TODAY'S ACTION is the last thing on the page, and a final line
+          // sitting close to the home indicator reads as cut off.
+          contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: insets.bottom + 64 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          // What tells a dismiss from a scroll. Read from the scroll position
+          // itself, so the handover happens exactly at the top of the content
+          // and nowhere else.
+          scrollEventThrottle={16}
+          onScroll={e => { atTop.current = e.nativeEvent.contentOffset.y <= 0; }}
         >
             {/* ── The quiet state, the review, and the finished day ────────────
                 `complete` is included deliberately: it is a real step the flow
@@ -712,21 +838,34 @@ export default function TodayScreen() {
                 step that exists must render something. */}
             {(step === "living" || step === "reflect_review" || step === "complete") && (
               <>
-                {step === "reflect_review"
-                  ? <Text style={S.title}>How did today go?</Text>
-                  : <Text style={S.stepLabel}>TODAY</Text>}
+                {/* The evening review still announces itself. The day itself
+                    does not: it opens on the word the user chose, with no
+                    "TODAY" eyebrow above it explaining which day it is. */}
+                {step === "reflect_review" && <Text style={S.title}>How did today go?</Text>}
 
-                {/* The whole Foundation, in the order it was built. The
-                    reflection entry shows it too — the point of the screen is
-                    to be reminded of the day you set out to have before you say
-                    how it went, and that starts with who you chose to be. */}
+                {/* ── The anchor ───────────────────────────────────────────
+                    The identity is the largest thing on the screen, and it is
+                    first, because everything under it was chosen for it. This
+                    is not a line in a summary — it is the heading the whole
+                    day sits beneath. */}
                 <Text style={S.summaryLabel}>YOU'RE BECOMING</Text>
-                <Text style={S.summaryValue}>{state.identity ?? ""}</Text>
+                <Text style={S.identityHero}>{state.identity ?? ""}</Text>
 
-                <Text style={S.summaryLabel}>SCRIPTURE</Text>
-                <Text style={S.summaryValue}>
-                  {state.scriptureRef ?? proverb?.reference ?? ""}
+                {/* ── TODAY'S FOUNDATION ───────────────────────────────────
+                    The verse itself, not just its citation. The old screen
+                    printed "Proverbs 15:33" and stopped, which asked the user
+                    to remember Scripture rather than read it — and the whole
+                    point of coming back at 4pm is to read it again. */}
+                <Text style={S.summaryLabel}>TODAY'S FOUNDATION</Text>
+                <Text style={[S.foundationRef, { color: colors.purple }]}>
+                  {state.scriptureRef ?? scripture?.reference ?? ""}
                 </Text>
+                {!!scripture?.text && (
+                  <>
+                    <Text style={S.foundationVerse}>{scripture.text}</Text>
+                    <Text style={S.credit}>{scripture.attribution}</Text>
+                  </>
+                )}
 
                 <Text style={S.summaryLabel}>CARRYING</Text>
                 <Text style={S.summaryValue}>{state.truth ?? ""}</Text>
@@ -745,44 +884,23 @@ export default function TodayScreen() {
                 ) : step === "reflect_review" ? (
                   <PrimaryCTA label="Reflect on today" onPress={onToQuestions}
                     colors={colors} S={S} />
-                ) : (
-                  <>
-                    {/* No reflection prompt here any more. Reflect Tonight
-                        appears on Today at the hour the user chose, so offering
-                        it again on this screen would be a second door to the
-                        same room — and one that ignores their chosen time. */}
-
-                    {/* Weekly zoom-out. Offered, never imposed — no modal, no
-                        interruption, and it simply isn't here once done. */}
-                    {recalDue && (
-                      <Pressable
-                        onPress={() => router.push("/recalibrate" as any)}
-                        style={S.recalPrompt}
-                        accessibilityRole="button"
-                        accessibilityLabel="Time to recalibrate. View my Growth Wheel"
-                      >
-                        <Text style={S.recalTitle}>Time to recalibrate.</Text>
-                        <Text style={S.recalSub}>
-                          Take a minute to look at who you're becoming.
-                        </Text>
-                        <View style={S.recalCta}>
-                          <Text style={[S.recalCtaText, { color: colors.purple }]}>
-                            View My Growth Wheel
-                          </Text>
-                          <Ionicons name="arrow-forward" size={15} color={colors.purple} />
-                        </View>
-                      </Pressable>
-                    )}
-                  </>
-                )}
+                ) : null}
+                {/* TODAY'S ACTION is the end of this screen.
+                    Nothing follows it, deliberately: no reflection prompt (it
+                    is offered at the hour the user chose, not here), and no
+                    Carry card. Carry is its own experience, reached from the
+                    four-square button on it — a door to it at the bottom of
+                    this page made the two read as one thing. */}
               </>
             )}
 
         </ScrollView>
+        </GestureDetector>
         )}
         </KeyboardAvoidingView>
         </>
       )}
+      </Animated.View>
     </View>
   );
 }
@@ -860,15 +978,21 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
     marginTop: 40, textAlign: "center",
   },
 
-  recalPrompt: {
-    marginTop: 34, paddingTop: 26,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border,
-    alignItems: "center",
+  // ── The day's anchor ──────────────────────────────────────────────────────
+  // The chosen word, at the size of a decision rather than of a summary line.
+  identityHero: {
+    fontSize: 38, lineHeight: 44, fontWeight: "800",
+    color: c.foreground, letterSpacing: -1, marginBottom: 4,
   },
-  recalTitle:  { fontSize: 17, fontWeight: "700", color: c.foreground },
-  recalSub:    { fontSize: 14, lineHeight: 21, color: c.mutedForeground, marginTop: 6, textAlign: "center" },
-  recalCta:    { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 16 },
-  recalCtaText:{ fontSize: 15, fontWeight: "700" },
+
+  // ── TODAY'S FOUNDATION ────────────────────────────────────────────────────
+  // The citation leads in blue, the verse follows in the same italic the
+  // RECEIVE card uses — one Scripture treatment across the app, no second one.
+  foundationRef:   { fontSize: 13.5, fontWeight: "800", letterSpacing: 0.3 },
+  foundationVerse: {
+    fontSize: 18, lineHeight: 29, fontWeight: "600", fontStyle: "italic",
+    color: c.foreground, marginTop: 10,
+  },
 
 
   option: {

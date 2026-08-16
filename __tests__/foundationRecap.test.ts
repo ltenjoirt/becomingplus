@@ -20,6 +20,17 @@ const read = (rel: string) => fs.readFileSync(path.join(__dirname, "..", rel), "
 /** The canonical labels, in the canonical order. */
 const RECAP_ORDER = ["YOU'RE BECOMING", "SCRIPTURE", "CARRYING", "TODAY'S ACTION"];
 
+/**
+ * The same order, as the LIVE day itself labels it.
+ *
+ * On Today the Scripture section is TODAY'S FOUNDATION and shows the verse, not
+ * only its citation — that screen is the one the user reopens through the day
+ * (see CARRY IT WITH YOU), and a reference alone asks them to remember
+ * Scripture rather than read it. The archive, the share card and the evening
+ * reflection are recaps of a finished day and keep SCRIPTURE.
+ */
+const DAILY_ORDER = ["YOU'RE BECOMING", "TODAY'S FOUNDATION", "CARRYING", "TODAY'S ACTION"];
+
 /** Every surface that draws a Foundation recap. */
 const RECAP_SURFACES = [
   "lib/dayRecap.ts",                     // history, calendar day, share card
@@ -73,7 +84,7 @@ describe("a Foundation recap reads in the order it was built", () => {
 
   it("holds that order in the quiet summary and the reflection entry", () => {
     const src = code("app/today.tsx");
-    assertInOrder("today: summary", block(src, "YOU'RE BECOMING", "Today is done."), RECAP_ORDER);
+    assertInOrder("today: summary", block(src, "YOU'RE BECOMING", "Today is done."), DAILY_ORDER);
   });
 
   it("holds it on LIVE's compact recap, in that screen's own casing", () => {
@@ -145,7 +156,7 @@ describe("the reflection entry shows the day it is asking about", () => {
     // identity buried under Carrying. All four are shown now.
     expect(s).not.toContain('{step !== "reflect_review" && (');
     const block = s.slice(s.indexOf('How did today go?'), s.indexOf("Today is done."));
-    for (const label of RECAP_ORDER) expect(block).toContain(label);
+    for (const label of DAILY_ORDER) expect(block).toContain(label);
   });
 
   it("leads into the questions, unchanged", () => {
