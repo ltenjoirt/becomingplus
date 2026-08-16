@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Stack, useRouter, usePathname } from "expo-router";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { View, ActivityIndicator, Modal, Text, Pressable, StyleSheet, TextInput, Share, Animated, Image, useWindowDimensions } from "react-native";
+import { View, ActivityIndicator, Modal, Text, Pressable, StyleSheet, TextInput, Share, Animated, Image, useWindowDimensions, KeyboardAvoidingView, Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
@@ -14,6 +14,8 @@ import {
   PlusJakartaSans_800ExtraBold,
 } from "@expo-google-fonts/plus-jakarta-sans";
 import { UserProvider, useUser } from "../context/UserContext";
+import { FirstNamePrompt } from "../components/FirstNamePrompt";
+import { isUsableFirstName } from "../constants/onboardingFlow";
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
 import { ChallengesProvider } from "../context/ChallengesContext";
 import { GoalsProvider, useGoals } from "../context/GoalsContext";
@@ -344,7 +346,7 @@ function SplashScreen({ ready, onDone }: { ready: boolean; onDone: () => void })
 function AppShell() {
   const {
     onboardingComplete, isLoaded,
-    user, accountId,
+    user, accountId, updateUser,
     isDeletingAccount, firstJourneyComplete, firstJourneyStarted,
   } = useUser();
   const { colors } = useTheme();
@@ -375,6 +377,7 @@ function AppShell() {
     isLoaded,
     onboardingComplete,
     profileOnboardingCompleted: user?.onboardingCompleted === true,
+    hasFirstName: isUsableFirstName(user?.firstName ?? user?.name),
   });
 
   // ── Cross-fade between destinations ──────────────────────────────────────
@@ -459,8 +462,29 @@ function AppShell() {
 
   let mainContent: React.ReactNode;
 
-  if (destination !== "today") {
+  if (destination === "onboarding" || destination === "loading") {
     mainContent = <Onboarding />;
+  } else if (destination === "name") {
+    // ── The one-time first-name gate ────────────────────────────────────────
+    //
+    // Only reachable for someone who onboarded on a build that never asked.
+    // Onboarding asks now, so a new user can never see this. It writes through
+    // updateUser, which persists locally the same way every other profile edit
+    // does, and the destination flips to "today" on the next render — there is
+    // no flag to set and nothing to remember to clear.
+    mainContent = (
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+        <KeyboardAvoidingView
+          style={{ flex: 1, justifyContent: "center", paddingHorizontal: 28 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <FirstNamePrompt
+            initial={user?.firstName ?? user?.name}
+            onSubmit={(n) => updateUser({ firstName: n, name: n })}
+          />
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    );
   } else {
     // ── First Journey: RETIRED (Becoming+) ────────────────────────────────
     //

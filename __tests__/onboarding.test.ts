@@ -33,10 +33,20 @@ const code = (rel: string) =>
 const screen = () => read("app/onboarding.tsx");
 
 describe("it teaches one loop, in order", () => {
-  it("has twelve steps", () => {
-    expect(TOTAL_ONBOARDING_STEPS).toBe(12);
-    expect(ONBOARDING_STEPS).toHaveLength(12);
-    expect(new Set(ONBOARDING_STEPS).size).toBe(12);
+  it("has thirteen steps", () => {
+    // Twelve, plus "What should we call you?" — the only step that asks the
+    // user to type anything.
+    expect(TOTAL_ONBOARDING_STEPS).toBe(13);
+    expect(ONBOARDING_STEPS).toHaveLength(13);
+    expect(new Set(ONBOARDING_STEPS).size).toBe(13);
+  });
+
+  it("asks for a first name straight after the welcome", () => {
+    expect(ONBOARDING_STEPS[0]).toBe("welcome");
+    expect(ONBOARDING_STEPS[1]).toBe("name");
+    // Before every step that greets or personalises anything.
+    expect(ONBOARDING_STEPS.indexOf("name"))
+      .toBeLessThan(ONBOARDING_STEPS.indexOf("personalize"));
   });
 
   it("walks BECOME → RECEIVE → CARRY → LIVE → REFLECT in that order", () => {
@@ -86,14 +96,18 @@ describe("it teaches one loop, in order", () => {
     // Every page index from 0 upward is present exactly once, and the last page
     // is addressed by `last` rather than a literal — so the progress bar, the
     // swipe bounds and the pages all agree.
+    // Pages are addressed by STEP ID now — `idx === at("carry")` — so a step
+    // can be inserted without silently pointing every later CTA at the wrong
+    // page. What is checked is unchanged: every step has exactly one page, in
+    // order, and each CTA hands on to the very next one.
     const s = screen();
-    const idxs = [...s.matchAll(/<Page [^>]*active=\{idx === (\d+)\}/g)].map(m => Number(m[1]));
-    const pages = idxs.sort((a, b) => a - b);
-    expect(pages).toEqual([...Array(TOTAL_ONBOARDING_STEPS - 1).keys()]);
+    const ids = [...s.matchAll(/<Page [^>]*active=\{idx === at\("([^"]+)"\)\}/g)].map(m => m[1]);
+    expect(ids).toEqual(ONBOARDING_STEPS.slice(0, TOTAL_ONBOARDING_STEPS - 1));
     expect(s).toMatch(/active=\{idx === last\}/);
-    // And each CTA hands on to the very next page.
-    for (const n of pages) {
-      expect({ from: n, hasNext: s.includes(`goTo(${n + 1})`) }).toEqual({ from: n, hasNext: true });
+    for (let n = 0; n < TOTAL_ONBOARDING_STEPS - 1; n++) {
+      const next = ONBOARDING_STEPS[n + 1];
+      expect({ from: ONBOARDING_STEPS[n], hasNext: s.includes(`goTo(at("${next}"))`) })
+        .toEqual({ from: ONBOARDING_STEPS[n], hasNext: true });
     }
   });
 
@@ -554,7 +568,7 @@ describe("the staircase says what the screen says", () => {
   it("sits on the Foundation screen with no container around it", () => {
     const on = code("app/onboarding.tsx");
     expect(on).toContain("<FoundationStaircase");
-    expect(on).toMatch(/active=\{idx === 2\}/);
+    expect(on).toMatch(/active=\{idx === at\("system"\)\}/);
     // Above the headline.
     expect(on.indexOf("<FoundationStaircase"))
       .toBeLessThan(on.indexOf("Build your Foundation."));
@@ -667,7 +681,7 @@ describe("the pieces become a plus", () => {
   it("sits above the headline on the ordinary-days screen", () => {
     const on = code("app/onboarding.tsx");
     expect(on).toContain("<OrdinaryDaysAssembly");
-    expect(on).toMatch(/active=\{idx === 1\}/);
+    expect(on).toMatch(/active=\{idx === at\("idea"\)\}/);
     expect(on.indexOf("<OrdinaryDaysAssembly"))
       .toBeLessThan(on.indexOf("Most change doesn't happen all at once."));
   });

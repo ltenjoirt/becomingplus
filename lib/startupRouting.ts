@@ -7,9 +7,14 @@
 //
 // ── The rule ─────────────────────────────────────────────────────────────────
 //
-//   boot → onboarding → TODAY
+//   boot → onboarding → (first name, if missing) → TODAY
 //
 // And nothing else.
+//
+// The name step is a ONE-TIME gate, not a daily one. It fires only when the
+// profile has no first name — which, after onboarding started asking, means
+// only users who onboarded on an earlier build. Once answered it never fires
+// again, and it sits AFTER onboarding so a new user is never asked twice.
 //
 // ── What is deliberately absent ──────────────────────────────────────────────
 //
@@ -63,7 +68,7 @@
 // separate input type, and a test asserts its type has no daily field.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type StartupDestination = "loading" | "onboarding" | "today";
+export type StartupDestination = "loading" | "onboarding" | "name" | "today";
 
 export type StartupInputs = {
   /** Local Becoming+ state has finished loading. */
@@ -72,6 +77,16 @@ export type StartupInputs = {
   onboardingComplete: boolean;
   /** The profile flag, set only by the Becoming+ onboarding. */
   profileOnboardingCompleted: boolean;
+  /**
+   * Whether a first name is stored on the profile.
+   *
+   * Onboarding asks for it, so anyone who completes it arrives with one. This
+   * input exists for the users who DON'T: everyone onboarded on a build from
+   * before the question existed. They are asked once, here, rather than being
+   * greeted "Good evening, You" forever or being sent back through the whole
+   * onboarding to collect one field.
+   */
+  hasFirstName: boolean;
 };
 
 export type StartupDecision = {
@@ -98,6 +113,12 @@ export function startupDestination(i: StartupInputs): StartupDecision {
     return {
       destination: "onboarding",
       reason: "Onboarded on an older build — the Becoming+ onboarding has not been seen.",
+    };
+  }
+  if (!i.hasFirstName) {
+    return {
+      destination: "name",
+      reason: "Onboarded on a build that never asked for a first name.",
     };
   }
   return {

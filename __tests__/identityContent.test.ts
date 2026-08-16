@@ -146,12 +146,15 @@ describe("Foundation Scripture is separated from the feed", () => {
 // ── 3. One identity at a time ───────────────────────────────────────────────
 describe("the migration can proceed one identity at a time", () => {
   it("has moved FAITH, CHARACTER, RELATIONSHIPS and WORK & PURPOSE so far", () => {
-    // Patient + 6 Faith + 12 Character + 13 Relationships + 11 Work & Purpose.
+    // Patient + 6 Faith + 12 Character + 13 Relationships + 11 Work & Purpose
+    // + the 5 survivors of the uncategorised-identity cleanup (Present, Calm,
+    // Confident, Helpful, Compassionate) + Respectful and Slow to Anger, the
+    // last two that were still legacy. Every selectable identity is migrated.
     // Character is 12, not 13: `Forgiving` was retired into `More Forgiving`
     // during the Relationships cleanup, its curated pools merged across.
     // Work & Purpose is 11, not 12: `Hardworking` and `Diligent` were the same
     // word in two registers, so Diligent was renamed rather than duplicated.
-    expect(Object.keys(IDENTITY_CONTENT)).toHaveLength(43);
+    expect(Object.keys(IDENTITY_CONTENT)).toHaveLength(50);
     for (const word of [
       "Patient", "Prayerful", "Kind", "Self-Controlled", "Joyful",
       "Better Husband", "Better Mother", "Better Listener", "More Forgiving",
@@ -162,7 +165,9 @@ describe("the migration can proceed one identity at a time", () => {
     // The FOUR surviving original relationship words are traits rather than
     // roles and cover concepts no role identity does. They stay on the legacy
     // table and still produce a full feed from there.
-    for (const word of ["Compassionate", "Respectful", "Slow to Anger"]) {
+    // EVERY selectable identity is migrated now. What must still be absent is
+    // a word that was retired — a saved day naming one falls back to themes.
+    for (const word of ["Loving", "Encouraging", "Attentive", "Steady"]) {
       expect({ word, migrated: hasIdentityContent(word) }).toEqual({ word, migrated: false });
     }
   });
@@ -208,9 +213,13 @@ describe("the migration can proceed one identity at a time", () => {
     // affirmation.
     expect(patient[0].kind).toBe("thought");
     expect(patient.at(-1)!.kind).toBe("speak_life");
-    // Not migrated: read from the legacy table, unchanged.
-    expect(identityPiecesFor("Compassionate").length).toBe(7);
-    // Unknown: nothing, and the feed falls back to themes.
+    // The legacy table is EMPTY now: Respectful and Slow to Anger were the last
+    // two identities reading from it, and migrating them finished the job the
+    // Partial type was written for. The resolver still consults it, so a table
+    // entry would still win if one were ever added back — what changed is that
+    // no identity needs one.
+    expect(Object.keys(IDENTITY_CARRY)).toEqual([]);
+    // Unknown: nothing here, and the feed falls back to the THEME pools.
     expect(identityPiecesFor("qwertyuiop")).toEqual([]);
     // Retired in the Relationships cleanup — gone from BOTH tables, so a saved
     // day that still names one falls back to themes rather than half-resolving.
@@ -219,6 +228,9 @@ describe("the migration can proceed one identity at a time", () => {
       // Renamed in the WORK & PURPOSE pass — Diligent -> Hardworking,
       // Dependable -> Reliable, Intentional -> Purposeful.
       "Diligent", "Dependable", "Intentional",
+      // Merged in the uncategorised-identity cleanup.
+      "Attentive", "Steady", "Bold", "Supportive", "Empathetic",
+      "Thoughtful", "Consistent", "Selfless", "Graceful",
     ]) {
       expect({ gone, pieces: identityPiecesFor(gone) }).toEqual({ gone, pieces: [] });
     }
@@ -302,7 +314,9 @@ describe("Today's Foundation prefers the curated pool", () => {
 
   it("leaves every other identity's selection exactly as it was", () => {
     // The fallback order is untouched for an identity with no curated pool.
-    for (const word of ["Loving", "Compassionate", "Understanding", "Encouraging"]) {
+    // Words with no curated pool: the two selectable legacy identities, plus
+    // retired ones a saved day might still name.
+    for (const word of ["Loving", "Encouraging", "Understanding", "Attentive"]) {
       const chosen = scriptureForIdentity({ dateKey: "2026-08-15", identity: word });
       expect({ word, source: chosen.source }).not.toEqual({ word, source: "curated" });
       expect({ word, has: !!chosen.passage }).toEqual({ word, has: true });

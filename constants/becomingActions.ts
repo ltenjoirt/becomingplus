@@ -717,15 +717,6 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "Not every point in your life has to be settled by you." },
 
   // ── STEADY ─────────────────────────────────────────────────────────────────
-  { id: "idn_steady_slow", identity: "Steady", area: "character", effort: "today", themes: ["self_control", "patience"],
-    action: "When something goes wrong today, slow down before deciding what to do next.",
-    why: "You don't have to match the chaos around you." },
-  { id: "idn_steady_promise", identity: "Steady", area: "character", effort: "today", themes: ["responsibility", "integrity"],
-    action: "Keep one ordinary promise exactly as you made it.",
-    why: "Reliability is assembled out of unremarkable days like this one." },
-  { id: "idn_steady_tone", identity: "Steady", area: "character", effort: "5min", themes: ["self_control", "character"],
-    action: "Take one piece of bad news today without your tone changing.",
-    why: "How you carry pressure teaches everyone near you how bad it really is." },
 
   // ── FAITHFUL ───────────────────────────────────────────────────────────────
   { id: "idn_faithful_finish", identity: "Faithful", area: "discipline", effort: "today", themes: ["responsibility", "discipline"],
@@ -739,15 +730,6 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "Nobody watches that stretch, and it is where most work is won or lost." },
 
   // ── ATTENTIVE ──────────────────────────────────────────────────────────────
-  { id: "idn_attentive_need", identity: "Attentive", area: "relationships", effort: "today", themes: ["listening", "generosity"], needsSomeone: true,
-    action: "Notice one need around you today and meet it without being asked.",
-    why: "Pay attention long enough to notice what other people miss." },
-  { id: "idn_attentive_detail", identity: "Attentive", area: "relationships", effort: "5min", themes: ["listening", "relationships"], needsSomeone: true,
-    action: "Remember one detail somebody mentions today and raise it again later.",
-    why: "Being remembered is how a person finds out they matter to you." },
-  { id: "idn_attentive_overlooked", identity: "Attentive", area: "relationships", effort: "15min", themes: ["listening", "relationships"], needsSomeone: true,
-    action: "Find the person nobody in the room is talking to.",
-    why: "Notice given where none was expected can change somebody's whole week." },
 
   // ── KIND ───────────────────────────────────────────────────────────────
   { id: "idn_kind_warmer", identity: "Kind", area: "relationships", effort: "5min", themes: ["communication", "relationships"], needsSomeone: true,
@@ -801,15 +783,6 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "Everything you take for granted was once something you hoped for." },
 
   // ── SELFLESS ───────────────────────────────────────────────────────────
-  { id: "idn_selfless_yield", identity: "Selfless", area: "purpose", effort: "today", themes: ["generosity", "humility"], needsSomeone: true,
-    action: "Let someone else have the thing you wanted today.",
-    why: "Wanting less loudly is a skill, and it gets easier with practice." },
-  { id: "idn_selfless_nobody", identity: "Selfless", area: "purpose", effort: "30min", themes: ["generosity", "responsibility"],
-    action: "Do the job nobody wants, and say nothing about having done it.",
-    why: "Announcing it is how you take the payment back." },
-  { id: "idn_selfless_theirs", identity: "Selfless", area: "purpose", effort: "5min", themes: ["listening", "generosity"], needsSomeone: true,
-    action: "Ask what someone else needs before you say what you need.",
-    why: "The order you ask in decides whose day gets organised." },
 
   // ── LOVING ─────────────────────────────────────────────────────────────
 
@@ -860,15 +833,6 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "Most shared messes are waiting for whoever decides to stop waiting." },
 
   // ── CONSISTENT ─────────────────────────────────────────────────────────
-  { id: "idn_consistent_again", identity: "Consistent", area: "discipline", effort: "today", themes: ["discipline", "responsibility"],
-    action: "Do today's version of the thing you did yesterday.",
-    why: "Consistency is unremarkable on any single day. That is the whole trick." },
-  { id: "idn_consistent_pointless", identity: "Consistent", area: "discipline", effort: "15min", themes: ["discipline", "patience"],
-    action: "Keep the habit on the day it feels pointless.",
-    why: "The days it feels pointless are the ones doing the work." },
-  { id: "idn_consistent_first", identity: "Consistent", area: "discipline", effort: "15min", themes: ["discipline", "decisions"],
-    action: "Do the small daily thing before anything else gets your attention.",
-    why: "What survives a busy day is whatever happened before the day started." },
 
   // ── INTENTIONAL ────────────────────────────────────────────────────────
   { id: "idn_intentional_ends", identity: "Purposeful", area: "purpose", effort: "5min", themes: ["decisions", "discipline"],
@@ -893,26 +857,8 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "Shrinking a promise quietly is how people stop believing the next one." },
 
   // ── THOUGHTFUL ─────────────────────────────────────────────────────────
-  { id: "idn_thoughtful_followup", identity: "Thoughtful", area: "relationships", effort: "5min", themes: ["listening", "relationships"], needsSomeone: true,
-    action: "Follow up on something someone told you last week.",
-    why: "Remembering is the part that proves you were actually listening." },
-  { id: "idn_thoughtful_attention", identity: "Thoughtful", area: "relationships", effort: "15min", themes: ["listening", "generosity"], needsSomeone: true,
-    action: "Do the small thing that shows you were paying attention.",
-    why: "Thoughtfulness is memory with legs." },
-  { id: "idn_thoughtful_worried", identity: "Thoughtful", area: "relationships", effort: "5min", themes: ["listening", "friendship"], needsSomeone: true,
-    action: "Ask about the thing they were worried about, by name.",
-    why: "Vague check-ins get vague answers. Specific ones get the truth." },
 
   // ── SUPPORTIVE ─────────────────────────────────────────────────────────
-  { id: "idn_supportive_showup", identity: "Supportive", area: "friendship", effort: "hour", themes: ["friendship", "relationships"], needsSomeone: true,
-    action: "Show up for something that matters to someone else.",
-    why: "Presence is the version of support that cannot be faked by text." },
-  { id: "idn_supportive_howwent", identity: "Supportive", area: "friendship", effort: "5min", themes: ["friendship", "listening"], needsSomeone: true,
-    action: "Ask how the hard thing went, then listen to the answer.",
-    why: "Asking once is politeness. Asking afterwards is friendship." },
-  { id: "idn_supportive_specific", identity: "Supportive", area: "friendship", effort: "5min", themes: ["generosity", "friendship"], needsSomeone: true,
-    action: "Offer specific help instead of saying let me know.",
-    why: "Telling someone to let you know moves the work back onto the person already struggling." },
 
   // ── CONFIDENT ──────────────────────────────────────────────────────────
   { id: "idn_confident_plainly", identity: "Confident", area: "character", effort: "5min", themes: ["communication", "character"], needsSomeone: true,
@@ -970,26 +916,8 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "Not everything said to you requires a reply from you." },
 
   // ── GRACEFUL ───────────────────────────────────────────────────────────
-  { id: "idn_graceful_room", identity: "Graceful", area: "relationships", effort: "today", themes: ["humility", "conflict"], needsSomeone: true,
-    action: "Give someone the room you would want for the same mistake.",
-    why: "The standard you apply to others is the one you will be held to." },
-  { id: "idn_graceful_betterreason", identity: "Graceful", area: "relationships", effort: "5min", themes: ["humility", "relationships"],
-    action: "Assume the better reason for the thing that annoyed you.",
-    why: "There usually is one, and assuming it costs you nothing." },
-  { id: "idn_graceful_saveface", identity: "Graceful", area: "relationships", effort: "5min", themes: ["conflict", "humility"], needsSomeone: true,
-    action: "Let someone save face today.",
-    why: "Being right in a way that humiliates people is a bad trade." },
 
   // ── EMPATHETIC ─────────────────────────────────────────────────────────
-  { id: "idn_empathetic_felt", identity: "Empathetic", area: "relationships", effort: "5min", themes: ["listening", "relationships"], needsSomeone: true,
-    action: "Ask how it felt, not only what happened.",
-    why: "Facts are the outside of a story. People need the inside heard." },
-  { id: "idn_empathetic_hard", identity: "Empathetic", area: "relationships", effort: "5min", themes: ["listening", "communication"], needsSomeone: true,
-    action: "Say that sounds hard before you say anything else.",
-    why: "Advice offered before acknowledgement rarely gets taken." },
-  { id: "idn_empathetic_behind", identity: "Empathetic", area: "relationships", effort: "today", themes: ["listening", "patience"],
-    action: "Imagine the day behind someone's short reply.",
-    why: "Curtness is usually about something that has nothing to do with you." },
 
   // ── CONTENT ────────────────────────────────────────────────────────────
   { id: "idn_content_already", identity: "Content", area: "finances", effort: "5min", themes: ["money", "humility"],
@@ -1014,15 +942,6 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "An open tab is an open invitation to stop." },
 
   // ── BOLD ───────────────────────────────────────────────────────────────
-  { id: "idn_bold_askq", identity: "Bold", area: "character", effort: "5min", themes: ["character", "communication"], needsSomeone: true,
-    action: "Ask the question you have been avoiding asking.",
-    why: "The answer is almost always smaller than the avoidance was." },
-  { id: "idn_bold_beforeready", identity: "Bold", area: "character", effort: "30min", themes: ["character", "decisions"],
-    action: "Start the thing before you feel ready for it.",
-    why: "Readiness usually arrives after the start, not before it." },
-  { id: "idn_bold_yes", identity: "Bold", area: "character", effort: "today", themes: ["character", "faith"],
-    action: "Say yes to the thing that scares you slightly.",
-    why: "Slightly is the right amount. That is the edge that grows." },
 
   // ── HELPFUL ────────────────────────────────────────────────────────────
   { id: "idn_helpful_unasked", identity: "Helpful", area: "purpose", effort: "15min", themes: ["generosity", "responsibility"],
@@ -1145,18 +1064,6 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "Experience makes you fast. It does not make you right." },
 
   // ── STEADY · more ───────────────────────────────────────────────────
-  { id: "idn_steady_samerooms", identity: "Steady", area: "character", effort: "today", themes: ["integrity", "character"], needsSomeone: true,
-    action: "Be the same person in two very different rooms today.",
-    why: "Consistency across audiences is the whole of integrity in practice." },
-  { id: "idn_steady_routine", identity: "Steady", area: "character", effort: "15min", themes: ["discipline", "self_control"],
-    action: "Keep your routine on a day that is trying to break it.",
-    why: "The routine is worth most on exactly the days it is hardest to keep." },
-  { id: "idn_steady_normalspeed", identity: "Steady", area: "character", effort: "15min", themes: ["self_control", "patience"],
-    action: "Handle one urgent thing at normal speed.",
-    why: "Most urgency is borrowed from someone else's poor planning." },
-  { id: "idn_steady_calmnews", identity: "Steady", area: "character", effort: "5min", themes: ["communication", "integrity"], needsSomeone: true,
-    action: "Deliver difficult news calmly, without softening the facts.",
-    why: "Calm and honest is rarer than either one on its own." },
 
   // ── FAITHFUL · more ─────────────────────────────────────────────────
   { id: "idn_faithful_tiny", identity: "Faithful", area: "discipline", effort: "5min", themes: ["integrity", "responsibility"],
@@ -1173,18 +1080,6 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "Nearly finished is a category that quietly swallows years." },
 
   // ── ATTENTIVE · more ────────────────────────────────────────────────
-  { id: "idn_attentive_howare", identity: "Attentive", area: "relationships", effort: "5min", themes: ["listening", "relationships"], needsSomeone: true,
-    action: "Notice how someone actually answers when you ask how they are.",
-    why: "The answer is usually in the pause, not the word." },
-  { id: "idn_attentive_walkpast", identity: "Attentive", area: "relationships", effort: "15min", themes: ["responsibility", "listening"],
-    action: "Fix one small thing you have been walking past all week.",
-    why: "Noticing without acting is just a more polished way of ignoring it." },
-  { id: "idn_attentive_quietest", identity: "Attentive", area: "relationships", effort: "5min", themes: ["listening", "relationships"], needsSomeone: true,
-    action: "Ask the quietest person in the conversation what they think.",
-    why: "The best thought in the room is often held by whoever speaks least." },
-  { id: "idn_attentive_pattern", identity: "Attentive", area: "relationships", effort: "5min", themes: ["listening", "communication"], needsSomeone: true,
-    action: "Notice what someone always does, and say it kindly.",
-    why: "Being seen accurately is rarer than being complimented." },
 
   // ── KIND · more ─────────────────────────────────────────────────────
   { id: "idn_kind_stranger", identity: "Kind", area: "relationships", effort: "5min", themes: ["relationships", "patience"], needsSomeone: true,
@@ -1250,18 +1145,6 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "Enough is a sentence you have to say, or the day will not say it for you." },
 
   // ── SELFLESS · more ─────────────────────────────────────────────────
-  { id: "idn_selfless_golast", identity: "Selfless", area: "purpose", effort: "today", themes: ["humility", "generosity"], needsSomeone: true,
-    action: "Go last today, at least once, on purpose.",
-    why: "Going last is a small thing that rearranges how you see your own claim." },
-  { id: "idn_selfless_theirchoice", identity: "Selfless", area: "purpose", effort: "5min", themes: ["generosity", "relationships"], needsSomeone: true,
-    action: "Let someone else choose, and mean it.",
-    why: "Letting them choose and then sulking is worse than choosing yourself." },
-  { id: "idn_selfless_nevermention", identity: "Selfless", area: "purpose", effort: "15min", themes: ["generosity", "integrity"],
-    action: "Do a good thing you will never mention to anyone.",
-    why: "Telling someone is how you take the payment back." },
-  { id: "idn_selfless_comfort", identity: "Selfless", area: "purpose", effort: "15min", themes: ["generosity", "humility"], needsSomeone: true,
-    action: "Give up something small and comfortable for someone else's sake.",
-    why: "Comfort is where most generosity quietly stops." },
 
   // ── LOVING · more ───────────────────────────────────────────────────
 
@@ -1324,18 +1207,6 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "Soon is a word people learn to stop believing." },
 
   // ── CONSISTENT · more ───────────────────────────────────────────────
-  { id: "idn_consistent_sametime", identity: "Consistent", area: "discipline", effort: "today", themes: ["discipline", "patience"],
-    action: "Do it at the same time today as you did yesterday.",
-    why: "A fixed time removes the daily negotiation you always lose." },
-  { id: "idn_consistent_half", identity: "Consistent", area: "discipline", effort: "15min", themes: ["discipline", "responsibility"],
-    action: "Do half of it rather than skipping it entirely.",
-    why: "Half keeps the streak. Skipping restarts the argument." },
-  { id: "idn_consistent_busyday", identity: "Consistent", area: "discipline", effort: "15min", themes: ["discipline", "work"],
-    action: "Do the thing even though today is busy.",
-    why: "Busy days are the test. Quiet days were never the problem." },
-  { id: "idn_consistent_record", identity: "Consistent", area: "discipline", effort: "5min", themes: ["discipline", "decisions"],
-    action: "Write down that you did it, so tomorrow knows.",
-    why: "What is not recorded gets renegotiated." },
 
   // ── INTENTIONAL · more ──────────────────────────────────────────────
   { id: "idn_intentional_firsthour", identity: "Purposeful", area: "purpose", effort: "5min", themes: ["decisions", "discipline"],
@@ -1366,32 +1237,8 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "Availability you announced and did not keep is worse than none." },
 
   // ── THOUGHTFUL · more ───────────────────────────────────────────────
-  { id: "idn_thoughtful_easiermorning", identity: "Thoughtful", area: "relationships", effort: "15min", themes: ["generosity", "relationships"], needsSomeone: true,
-    action: "Do the thing that makes someone else's morning easier.",
-    why: "Thoughtfulness is mostly timing: before, not after." },
-  { id: "idn_thoughtful_date", identity: "Thoughtful", area: "relationships", effort: "5min", themes: ["relationships", "responsibility"], needsSomeone: true,
-    action: "Mark the date that matters to someone, and act on it.",
-    why: "Remembering is not sentiment. It is a form of attention." },
-  { id: "idn_thoughtful_whathelps", identity: "Thoughtful", area: "relationships", effort: "5min", themes: ["listening", "generosity"], needsSomeone: true,
-    action: "Ask what would actually help before you help.",
-    why: "Unwanted help is work for the person receiving it." },
-  { id: "idn_thoughtful_note", identity: "Thoughtful", area: "relationships", effort: "5min", themes: ["communication", "relationships"], needsSomeone: true,
-    action: "Leave a note for someone who is not expecting one.",
-    why: "Unexpected is most of what makes it land." },
 
   // ── SUPPORTIVE · more ───────────────────────────────────────────────
-  { id: "idn_supportive_takeload", identity: "Supportive", area: "friendship", effort: "30min", themes: ["generosity", "responsibility"], needsSomeone: true,
-    action: "Take one thing off someone's plate without discussing it.",
-    why: "Offering is nice. Removing is help." },
-  { id: "idn_supportive_standwith", identity: "Supportive", area: "friendship", effort: "5min", themes: ["friendship", "character"], needsSomeone: true,
-    action: "Back someone publicly when staying quiet would be easier.",
-    why: "Support that only happens privately is not support to the person exposed." },
-  { id: "idn_supportive_secondchance", identity: "Supportive", area: "friendship", effort: "today", themes: ["friendship", "humility"], needsSomeone: true,
-    action: "Give someone the second chance you would want.",
-    why: "Everyone's worst week looks like their character from the outside." },
-  { id: "idn_supportive_whatsupport", identity: "Supportive", area: "friendship", effort: "5min", themes: ["listening", "friendship"], needsSomeone: true,
-    action: "Ask someone what support would actually look like for them.",
-    why: "Your idea of help and theirs are rarely the same shape." },
 
   // ── CONFIDENT · more ────────────────────────────────────────────────
   { id: "idn_confident_noqualifier", identity: "Confident", area: "character", effort: "5min", themes: ["communication", "character"], needsSomeone: true,
@@ -1464,32 +1311,8 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "Not every open loop needs closing by you." },
 
   // ── GRACEFUL · more ─────────────────────────────────────────────────
-  { id: "idn_graceful_secondlook", identity: "Graceful", area: "relationships", effort: "5min", themes: ["humility", "relationships"], needsSomeone: true,
-    action: "Give someone a second look after a bad first impression.",
-    why: "First impressions are formed on someone's worst five minutes." },
-  { id: "idn_graceful_nocount", identity: "Graceful", area: "relationships", effort: "today", themes: ["humility", "conflict"], needsSomeone: true,
-    action: "Stop counting who has done more.",
-    why: "Scorekeeping guarantees resentment, whichever way the count goes." },
-  { id: "idn_graceful_easeoff", identity: "Graceful", area: "relationships", effort: "5min", themes: ["patience", "relationships"], needsSomeone: true,
-    action: "Ease off someone who is already trying.",
-    why: "Pressure applied to effort mostly produces despair." },
-  { id: "idn_graceful_ownself", identity: "Graceful", area: "relationships", effort: "5min", themes: ["humility", "character"],
-    action: "Give yourself the grace you would give a friend.",
-    why: "The standard you refuse yourself, you will eventually refuse them." },
 
   // ── EMPATHETIC · more ───────────────────────────────────────────────
-  { id: "idn_empathetic_walkthrough", identity: "Empathetic", area: "relationships", effort: "15min", themes: ["listening", "relationships"], needsSomeone: true,
-    action: "Ask someone to walk you through their day.",
-    why: "Detail is where understanding actually lives." },
-  { id: "idn_empathetic_feelfirst", identity: "Empathetic", area: "relationships", effort: "5min", themes: ["listening", "patience"],
-    action: "Sit with how something felt before deciding what to do about it.",
-    why: "Skipping the feeling is how you solve the wrong problem." },
-  { id: "idn_empathetic_theirside", identity: "Empathetic", area: "relationships", effort: "5min", themes: ["listening", "humility"],
-    action: "Describe the situation from the other person's side.",
-    why: "If your version has no reasonable opponent, it is not the situation." },
-  { id: "idn_empathetic_nocompare", identity: "Empathetic", area: "relationships", effort: "5min", themes: ["listening", "communication"], needsSomeone: true,
-    action: "Listen without saying that happened to you too.",
-    why: "Redirecting to your story ends theirs." },
 
   // ── CONTENT · more ──────────────────────────────────────────────────
   { id: "idn_content_nofeed", identity: "Content", area: "finances", effort: "hour", themes: ["influences", "self_control"],
@@ -1520,18 +1343,6 @@ export const IDENTITY_ACTIONS: BecomingAction[] = [
     why: "The first twenty minutes are awful. The rest is the point." },
 
   // ── BOLD · more ─────────────────────────────────────────────────────
-  { id: "idn_bold_unformed", identity: "Bold", area: "character", effort: "5min", themes: ["character", "communication"], needsSomeone: true,
-    action: "Say the idea out loud before it is fully formed.",
-    why: "Fully formed ideas are usually late ideas." },
-  { id: "idn_bold_puttingoff", identity: "Bold", area: "character", effort: "30min", themes: ["character", "conflict"], needsSomeone: true,
-    action: "Have the conversation you have been putting off.",
-    why: "The dread has already cost more than the conversation will." },
-  { id: "idn_bold_underqualified", identity: "Bold", area: "character", effort: "30min", themes: ["character", "decisions"],
-    action: "Put yourself forward for something you feel underqualified for.",
-    why: "Feeling ready is a poor signal and it arrives late." },
-  { id: "idn_bold_plainly", identity: "Bold", area: "character", effort: "5min", themes: ["communication", "integrity"], needsSomeone: true,
-    action: "Say what you want plainly instead of hinting at it.",
-    why: "Hinting protects you from a no and guarantees you do not get a yes." },
 
   // ── HELPFUL · more ──────────────────────────────────────────────────
   { id: "idn_helpful_carry", identity: "Helpful", area: "purpose", effort: "5min", themes: ["generosity", "relationships"], needsSomeone: true,

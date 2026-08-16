@@ -134,11 +134,18 @@ describe("a chapter with nothing to say is left", () => {
   });
 
   it("ranks the fallback by how much the verse is actually about it", () => {
-    // Found rather than hardcoded: any identity/day that actually reaches the
-    // broader Bible exercises the ranking, and the pair stays valid as the
-    // libraries and the curated pools change.
+    // Searched over TYPED identities, not the picker words. Every selectable
+    // identity now has a curated pool, so none of them ever reaches the
+    // fallback — step 0 answers first. A phrase the user types has no pool, so
+    // it still descends to the broader Bible, and that is the path this ranking
+    // exists for. Found rather than hardcoded, so it stays valid as the
+    // libraries change.
+    const typed = [
+      "less anxious", "more generous", "a better listener at work",
+      "more patient with my kids", "more forgiving at home", "less distracted",
+    ];
     let checked = 0;
-    for (const word of IDENTITY_WORDS) {
+    for (const word of typed) {
       for (let d = 1; d <= 31 && checked < 8; d++) {
         const r = scriptureForIdentity({ dateKey: on(d), identity: word });
         if (r.source !== "broader_bible") continue;
@@ -370,10 +377,13 @@ describe("the wheel's wider set", () => {
     }
   });
 
-  it("keeps the original ten, unrenamed", () => {
+  it("keeps the original ten that survive, unrenamed", () => {
+    // The original ten, less the two merged in the uncategorised-identity
+    // cleanup: Steady was absorbed by Calm and Attentive by Present, because a
+    // user would reasonably have expected the same content from either pair.
     const original = [
       "Patient", "Present", "Honest", "Disciplined", "Courageous",
-      "Generous", "Humble", "Steady", "Faithful", "Attentive",
+      "Generous", "Humble", "Faithful",
     ] as const;
     for (const word of original) {
       expect(IDENTITY_WORDS).toContain(word);

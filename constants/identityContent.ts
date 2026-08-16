@@ -831,9 +831,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "What is in my hands today is for someone else too.",
       "Open hands hold more than clenched ones.",
       "Generosity is a habit, not a surplus.",
-      "I underestimate what I could spare.",
+      "Selfless does not mean neglected. Serve from full, not from empty.",
       "Giving quietly is what keeps it a gift.",
-      "The best thing I can give most people is my attention.",
+      "Someone else winning is not a thing taken from you.",
       "Waiting until I can afford it is how nobody ever gives.",
       "What I hold too tightly ends up holding me.",
     ],
@@ -1383,10 +1383,10 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Carrying it costs me more than it costs them.",
       "Rehearsal keeps a wound at exactly the temperature it started.",
       "Forgiving isn't pretending. It's refusing to keep charging interest.",
-      "Waiting to be owed correctly can cost you years.",
+      "Grace is not lowering the standard. It is carrying someone toward it.",
       "The retelling does more damage than the original offence did.",
       "Forgiveness is a decision first and a feeling much later.",
-      "Holding it does not make them sorrier.",
+      "Most people are doing worse than they look.",
       "Most reconciliations are shorter than the dread that precedes them.",
     ],
     affirmations: [
@@ -1407,7 +1407,7 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Do one ordinary kindness for someone who wronged you.",
       "Have the short conversation you have been avoiding, and keep it short.",
       "Write what you are owed, then decide not to collect it.",
-      "Delete the message you have been keeping as evidence.",
+      "Assume the best about one person you would normally read badly.",
     ],
   },
 
@@ -1470,7 +1470,7 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Effort you only give when watched is not effort, it is performance.",
       "The ordinary field in front of you beats the exciting one elsewhere.",
       "Most of what looks like talent up close is just hours.",
-      "Tired is not the same as finished.",
+      "Consistency survives bad days by getting smaller, not by stopping.",
     ],
     affirmations: [
       "I work faithfully even when nobody is watching.",
@@ -1490,7 +1490,7 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Redo the one thing you know you rushed.",
       "Pick up the job everyone has been walking past.",
       "Do the part of today's work that nobody will ever see.",
-      "Write down what you actually finished today, not what you planned.",
+      "Do not miss twice — restart whatever you dropped this week.",
     ],
   },
 
@@ -1841,6 +1841,277 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Say out loud who today's work is actually for.",
       "Choose the harder task that matters over the easy one that does not.",
       "Look at your calendar and find the hour that serves nothing.",
+    ],
+  },
+
+  // ══ CLEANUP: the uncategorised thirteen ════════════════════════════════════
+  //
+  // Thirteen identities were selectable but belonged to no library category —
+  // choosable in the morning flow, invisible when browsing, and still drawing on
+  // the shared theme pools. Nine were merged into an identity a user would
+  // reasonably expect the same content from; these five survived, were given a
+  // category, and are migrated here to the four-pool standard.
+  //
+  // Each carries the strongest UNIQUE lines from the identity it absorbed, so
+  // the merge preserved content rather than discarding it:
+  //
+  //   Present       absorbs Attentive     Calm      absorbs Steady
+  //   Confident     absorbs Bold          Helpful   absorbs Supportive
+  //   Compassionate absorbs Empathetic and Thoughtful
+
+  // ── PRESENT ───────────────────────────────────────────────────
+  "Present": {
+    foundationScriptures: ["ver_11", "ver_04", "ver_21", "ver_35", "p001", "p051", "ver_50", "rel_35"],
+    quotes: [
+      "Being half-here is the same as being somewhere else.",
+      "Half-here is a decision, even when it does not feel like one.",
+      "People can feel the difference between being heard and being waited out.",
+      "Most people are not asking to be fixed. They are asking to be noticed.",
+      "The room can tell where your mind actually is.",
+      "Presence is the one gift that cannot be sent.",
+      "Nobody remembers the evening you were technically there.",
+      "What you are half-doing, you are mostly not doing.",
+    ],
+    affirmations: [
+      "I am here, and here is enough.",
+      "I can be all the way here for this.",
+      "I notice what people need.",
+      "I am paying attention today.",
+      "I can stop scanning the room.",
+      "I do not have to be anywhere else right now.",
+      "I can arrive before I speak.",
+      "I am with them, not just near them.",
+    ],
+    tips: [
+      "Close the laptop when someone comes into the room.",
+      "Before your next meeting or meal, take one breath and arrive.",
+      "Look up from what you are doing when someone starts talking.",
+      "Notice one thing someone needs and handle it without being asked.",
+      "Eat one meal today with no screen anywhere in reach.",
+      "Say the name of the person you are talking to, once.",
+      "Leave your phone in the car for one errand today.",
+      "Finish the sentence you are reading, then stop reading.",
+    ],
+  },
+
+  // ── CALM ──────────────────────────────────────────────────────
+  "Calm": {
+    foundationScriptures: ["p004", "p021", "ver_40", "ver_22", "ver_24", "ver_50", "ver_45", "ver_06"],
+    quotes: [
+      "Nobody can take the pause away from you.",
+      "Calm is contagious. So is the other thing.",
+      "Steady is a speed you choose, not a mood you wait for.",
+      "The people around you borrow your steadiness.",
+      "Volume has never once settled a room.",
+      "The first reaction is rarely the one you would defend later.",
+      "You can feel it fully and still not act on it.",
+      "A calm room is usually one person's decision.",
+    ],
+    affirmations: [
+      "I lower the temperature.",
+      "I stay level when the day does not.",
+      "I can let it pass through me.",
+      "I choose my response.",
+      "I can take a breath before I answer.",
+      "I do not have to match their volume.",
+      "I am not in a hurry to react.",
+      "I can be the steady one here.",
+    ],
+    tips: [
+      "When it heats up today, slow your voice instead of raising it.",
+      "Take two minutes outside before you answer the hard message.",
+      "When something goes sideways today, name it and breathe once before acting.",
+      "Keep one normal routine even if the rest of the day falls apart.",
+      "Wait sixty seconds before replying to the message that annoyed you.",
+      "Unclench your jaw and drop your shoulders next time you notice them.",
+      "Leave the room rather than say the thing you will regret.",
+      "Speak at half your usual speed for one difficult conversation.",
+    ],
+  },
+
+  // ── CONFIDENT ─────────────────────────────────────────────────
+  "Confident": {
+    foundationScriptures: ["ver_45", "p3101", "p019", "p047", "wp_15", "rel_32", "p040", "ver_42"],
+    quotes: [
+      "Confidence is quiet. It does not need the room to agree.",
+      "Confidence is not certainty. It is willingness to be seen deciding.",
+      "The worst answer is usually just no.",
+      "Asking is cheaper than wondering.",
+      "Volume is not the same as conviction.",
+      "Softening it into a question invites someone to answer it for you.",
+      "You do not need permission to hold an opinion.",
+      "Apologising for taking up space teaches people that you should not.",
+    ],
+    affirmations: [
+      "I can say it without shrinking.",
+      "I belong in this room.",
+      "I put my hand up first.",
+      "I ask for what I want.",
+      "I can be seen deciding.",
+      "I do not need everyone to agree with me.",
+      "I can state it plainly.",
+      "I am allowed to take up room here.",
+    ],
+    tips: [
+      "Say your idea today without softening it into a question.",
+      "Ask for the thing you have already decided you want.",
+      "Name the number, the date or the answer you actually want.",
+      "Start it today at its smallest possible size.",
+      "Speak first in one meeting or conversation today.",
+      "Remove the word just from one message before you send it.",
+      "Say what you think before you hear what everyone else thinks.",
+      "Put your name forward for the thing you keep watching.",
+    ],
+  },
+
+  // ── HELPFUL ───────────────────────────────────────────────────
+  "Helpful": {
+    foundationScriptures: ["p031", "ver_34", "ver_19", "rel_25", "ver_46", "wp_02", "ver_09", "p036"],
+    quotes: [
+      "The unasked thing is the one people remember.",
+      "Helpful means their load is lighter, not that you looked busy.",
+      "Turning up is most of what support actually is.",
+      "A promise to be there means more once it is in the calendar.",
+      "Offering to help and helping are different acts.",
+      "Most people will not ask twice.",
+      "Somebody always ends up doing it. It may as well be you.",
+      "Useful beats sympathetic on almost every hard day.",
+    ],
+    affirmations: [
+      "I do the unasked thing.",
+      "I make someone's load lighter.",
+      "I am easy to lean on.",
+      "I am someone others can lean on.",
+      "I spot it and handle it.",
+      "I can carry part of this for them.",
+      "I see the gap and I fill it.",
+      "I finish it rather than mention it.",
+    ],
+    tips: [
+      "Do one thing today that nobody asked you to do.",
+      "Take a task off someone's plate without announcing it.",
+      "Go to, watch, or ask about someone else's thing today.",
+      "Offer specific help instead of telling them to let you know.",
+      "Put the thing you said you would attend into your calendar now.",
+      "Do the washing up, the form or the lift before anyone mentions it.",
+      "Reply to the person waiting on you before you start anything new.",
+      "Find the job nobody has claimed and claim it.",
+    ],
+  },
+
+  // ── COMPASSIONATE ─────────────────────────────────────────────
+  "Compassionate": {
+    foundationScriptures: ["ver_49", "ver_15", "ver_33", "rel_24", "ver_21", "rel_35", "p035", "ver_46"],
+    quotes: [
+      "It makes sense from where they are standing.",
+      "You do not have to agree with someone to understand them.",
+      "Understanding first costs nothing.",
+      "The small thing remembered outweighs the big thing announced.",
+      "Timing matters as much as the gesture. Sooner reads as truer.",
+      "Most people are carrying something they have not mentioned.",
+      "Pity looks down. Compassion sits beside.",
+      "Noticing is where kindness starts, and where it usually stops.",
+    ],
+    affirmations: [
+      "I feel it from their side.",
+      "I can understand without agreeing.",
+      "I think of them before myself.",
+      "I notice, and I act on it.",
+      "I can sit with someone in a hard thing.",
+      "I do not need to fix this to help.",
+      "I can be gentle with what I do not know.",
+      "I can imagine their day before I judge it.",
+    ],
+    tips: [
+      "Ask how something felt, not just what happened.",
+      "Do one small thing for someone based on something they told you before.",
+      "Send a message that starts with their day, not yours.",
+      "Assume there is a reason before you decide there is not.",
+      "Ask about the thing they mentioned once and never raised again.",
+      "Stay ten minutes longer with the person having a bad day.",
+      "Learn one thing about what someone is going through before you advise.",
+      "Check on the person who said they were fine.",
+    ],
+  },
+
+  // ══ THE LAST TWO LEGACY IDENTITIES ═════════════════════════════════════════
+  //
+  // Respectful and Slow to Anger were the only selectable identities still
+  // reading from the legacy carry table. Migrating them makes the library
+  // uniform: every identity a user can choose now has its own four pools.
+  //
+  // Categories are UNCHANGED — both stay in RELATIONSHIPS. Slow to Anger reads
+  // as a Character trait and shares three themes with Patient and Calm, but
+  // moving it is a separate decision, and Self-Controlled is deliberately being
+  // left alone until the Mindset category is built.
+
+  // ── RESPECTFUL ────────────────────────────────────────────────
+  "Respectful": {
+    foundationScriptures: ["ver_15", "ver_34", "rel_24", "ver_31", "p041", "p026", "rel_32", "p046"],
+    quotes: [
+      "How you treat people who can do nothing for you is who you are.",
+      "Respect is not something people earn by rank.",
+      "Being busy is not a reason to be curt.",
+      "The person serving you is not a function.",
+      "Courtesy costs nothing and is noticed by everyone who receives it.",
+      "You can disagree with someone without diminishing them.",
+      "Titles tell you where someone sits, not what they are worth.",
+      "Everyone is somebody's whole world.",
+    ],
+    affirmations: [
+      "I treat everyone as someone.",
+      "I meet nobody today who does not matter.",
+      "I can disagree without belittling.",
+      "I speak to people, not past them.",
+      "I am not too busy to be decent.",
+      "I give people the courtesy I would want.",
+      "I honour people I will never see again.",
+      "I can be respectful when I am not respected.",
+    ],
+    tips: [
+      "Look up and make eye contact with someone easy to overlook.",
+      "Use someone's name, and thank them properly.",
+      "Disagree with the idea today without a word about the person.",
+      "Greet the person everyone else walks past.",
+      "Say please and thank you to someone paid to help you.",
+      "Reply to the message you were going to ignore.",
+      "Ask the opinion of someone who does not usually get asked.",
+      "Hold the door, and wait for them to reach it.",
+    ],
+  },
+
+  // ── SLOW TO ANGER ─────────────────────────────────────────────
+  "Slow to Anger": {
+    foundationScriptures: ["ver_04", "ver_40", "p004", "p021", "p030", "ver_24", "ver_06", "ver_41"],
+    quotes: [
+      "The second reaction is the one you get to choose.",
+      "Slow to anger is not never angry. It is never first-angry.",
+      "The delay is the whole discipline.",
+      "Anger arrives fast and leaves slowly. Answer it in that order.",
+      "The ten seconds you did not take are the ones you will remember.",
+      "Being right early is worth less than being right calmly.",
+      "Heat makes small things look like betrayals.",
+      "You will almost never regret the sentence you did not send.",
+    ],
+    affirmations: [
+      "I let the first reaction pass.",
+      "I stay slow when it would be easy to be fast.",
+      "I can be angry and still be quiet.",
+      "I do not answer while I am hot.",
+      "I can wait this out.",
+      "I own what comes after the first feeling.",
+      "I am not required to respond right now.",
+      "I can name it instead of firing it.",
+    ],
+    tips: [
+      "When something lands badly today, wait ten seconds before you answer.",
+      "Decide nothing important while you are still hot.",
+      "Draft the angry reply, then leave it unsent until tomorrow.",
+      "Put the phone down before you answer the message that stung.",
+      "Say you need a minute instead of saying the next thing.",
+      "Walk to the end of the road before you continue the conversation.",
+      "Count the cost of the sentence before you say it.",
+      "Let the first version of your answer go unsaid today.",
     ],
   },
 };

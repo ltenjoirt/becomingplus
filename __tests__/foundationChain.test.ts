@@ -96,8 +96,12 @@ describe("LIVE practices the same Foundation", () => {
   it("draws on the theme CARRY is about, for a typed identity", () => {
     const c = buildFoundation({ dateKey: on(12), identity: "Better listener at work" });
     expect(c.carry!.theme).toBe("listening");
-    // The action belongs to an identity that leads with the same idea.
-    expect(IDENTITY_THEMES[c.action!.identity!]).toContain("listening");
+    // The ACTION is about the same idea. Asserted on the action's own themes,
+    // which is what the selector actually scores — not on its identity's themes.
+    // Those two agreed while the library was small; they need not, and after the
+    // uncategorised-identity cleanup a listening-tagged practice can belong to
+    // an identity that leads with relationships.
+    expect(c.action!.themes).toContain("listening");
   });
 
   it("never reaches the generic area library for a recognised identity", () => {
@@ -300,9 +304,9 @@ describe("LIVE hands over exactly one action", () => {
   });
 
   it("still answers once everything has been seen", () => {
-    const all = actionsForIdentity("Steady", true).map(a => a.id);
-    const picked = actionForFoundation({ identity: "Steady", dateKey: on(12), recentIds: all })!;
-    expect(picked.identity).toBe("Steady");
+    const all = actionsForIdentity("Calm", true).map(a => a.id);
+    const picked = actionForFoundation({ identity: "Calm", dateKey: on(12), recentIds: all })!;
+    expect(picked.identity).toBe("Calm");
   });
 
   it("hides faith-gated actions when faith content is off", () => {
@@ -396,7 +400,7 @@ describe("LIVE always resolves an action", () => {
     const custom = actionForFoundation({
       identity: "Better listener at work", themes: ["listening"], dateKey: on(12),
     })!;
-    expect(IDENTITY_THEMES[custom.identity!]).toContain("listening");
+    expect(custom.themes).toContain("listening");
     // 3 — a word we did not understand: a real action from the area library.
     const generic = actionForFoundation({ identity: "qqzzxx", themes: [], dateKey: on(12) })!;
     expect(generic.identity).toBeUndefined();

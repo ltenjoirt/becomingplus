@@ -27,7 +27,7 @@ const code = (rel: string) =>
   read(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 const onboarded: StartupInputs = {
-  isLoaded: true, onboardingComplete: true, profileOnboardingCompleted: true,
+  isLoaded: true, onboardingComplete: true, profileOnboardingCompleted: true, hasFirstName: true,
 };
 
 describe("the seven launch cases", () => {
@@ -37,14 +37,14 @@ describe("the seven launch cases", () => {
 
   it("CASE 1 — fresh install goes to onboarding", () => {
     expect(startupDestination({
-      isLoaded: true, onboardingComplete: false, profileOnboardingCompleted: false,
+      isLoaded: true, onboardingComplete: false, profileOnboardingCompleted: false, hasFirstName: true,
     }).destination).toBe("onboarding");
   });
 
   it("shows the Becoming+ onboarding to someone who only finished the old one", () => {
     // The session flag alone is not enough — both are required.
     expect(startupDestination({
-      ...onboarded, profileOnboardingCompleted: false,
+      ...onboarded, profileOnboardingCompleted: false, hasFirstName: true,
     }).destination).toBe("onboarding");
   });
 
@@ -57,7 +57,7 @@ describe("the seven launch cases", () => {
       onboarded,
       { ...onboarded, isLoaded: false },
       { ...onboarded, onboardingComplete: false },
-      { ...onboarded, profileOnboardingCompleted: false },
+      { ...onboarded, profileOnboardingCompleted: false, hasFirstName: true },
     ]) {
       const d = startupDestination(inputs);
       expect(d.reason.length).toBeGreaterThan(10);
@@ -173,7 +173,7 @@ describe("no session can decide a launch", () => {
     expect(dest).not.toMatch(/signIn/i);
     // Onboarding is where an un-onboarded launch goes — never a login screen.
     expect(startupDestination({
-      isLoaded: true, onboardingComplete: false, profileOnboardingCompleted: false,
+      isLoaded: true, onboardingComplete: false, profileOnboardingCompleted: false, hasFirstName: true,
     }).destination).toBe("onboarding");
   });
 
@@ -323,5 +323,42 @@ describe("the dev menu can diagnose a launch", () => {
   it("shows daily state as context, not as an input", () => {
     expect(dev()).toContain("listed for context only");
     expect(dev()).toContain("neither is an input to the decision");
+  });
+});
+
+
+// ── The one-time first-name gate ────────────────────────────────────────────
+describe("a user with no first name is asked once", () => {
+  const onboarded = { isLoaded: true, onboardingComplete: true, profileOnboardingCompleted: true };
+
+  it("routes to the name step when the profile has none", () => {
+    expect(startupDestination({ ...onboarded, hasFirstName: false }).destination).toBe("name");
+  });
+
+  it("routes to Today the moment one is stored", () => {
+    expect(startupDestination({ ...onboarded, hasFirstName: true }).destination).toBe("today");
+  });
+
+  it("never asks before onboarding — a new user is asked inside it, not twice", () => {
+    expect(startupDestination({
+      isLoaded: true, onboardingComplete: false,
+      profileOnboardingCompleted: false, hasFirstName: false,
+    }).destination).toBe("onboarding");
+    expect(startupDestination({
+      isLoaded: true, onboardingComplete: true,
+      profileOnboardingCompleted: false, hasFirstName: false,
+    }).destination).toBe("onboarding");
+  });
+
+  it("still shows the splash while local state is loading", () => {
+    expect(startupDestination({
+      isLoaded: false, onboardingComplete: true,
+      profileOnboardingCompleted: true, hasFirstName: false,
+    }).destination).toBe("loading");
+  });
+
+  it("explains itself", () => {
+    expect(startupDestination({ ...onboarded, hasFirstName: false }).reason)
+      .toMatch(/first name/i);
   });
 });

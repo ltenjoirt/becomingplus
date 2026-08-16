@@ -110,9 +110,13 @@ export const IDENTITY_LIBRARY: LibraryIdentity[] = [
   { word: "Wise",             category: "character" },
   { word: "Peaceful",         category: "character" },
   { word: "Joyful",           category: "character" },
+  { word: "Calm",             category: "character" },
+  { word: "Confident",        category: "character" },
 
   // ── Relationships ─────────────────────────────────────────────────────────
   { word: "Compassionate",    category: "relationships" },
+  { word: "Present",          category: "relationships" },
+  { word: "Helpful",          category: "relationships" },
   { word: "Respectful",       category: "relationships" },
   { word: "Slow to Anger",    category: "relationships" },
   // The thirteen ROLE identities. Named for who you are TO someone, where the

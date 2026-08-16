@@ -18,17 +18,52 @@ import type { BecomingAreaId } from "./becomingAreas";
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type OnboardingStepId =
-  | "welcome" | "idea" | "system"
+  | "welcome" | "name" | "idea" | "system"
   | "become" | "receive" | "carry" | "live" | "reflect"
   | "calendar" | "personalize" | "reflectionTime" | "ready";
 
 export const ONBOARDING_STEPS: OnboardingStepId[] = [
-  "welcome", "idea", "system",
+  // "name" sits second, right after the welcome: it is the only thing the app
+  // asks the user to TYPE, and asking it before the tour means every screen
+  // after it — and the whole daily loop — can greet them by name.
+  "welcome", "name", "idea", "system",
   "become", "receive", "carry", "live", "reflect",
   "calendar", "personalize", "reflectionTime", "ready",
 ];
 
 export const TOTAL_ONBOARDING_STEPS = ONBOARDING_STEPS.length;
+
+/**
+ * "What should we call you?" — asked once, then never again.
+ *
+ * Lives here as data so the onboarding step and the one-time gate for existing
+ * users (see lib/startupRouting) cannot drift apart in wording.
+ */
+export const NAME_COPY = {
+  title:       "What should we call you?",
+  lead:        "We'll use this to make Becoming+ feel a little more personal.",
+  placeholder: "First name",
+  cta:         "Continue",
+  /** Long enough for any real first name, short enough to fit a greeting. */
+  maxLength:   24,
+} as const;
+
+/**
+ * The stored form of whatever was typed.
+ *
+ * FIRST NAME ONLY, deliberately: the brief asks for one and the greeting has
+ * room for one, so "Andrew McKenzie" is stored as "Andrew" rather than being
+ * rejected or greeted in full. Collapses whitespace and keeps the first token.
+ */
+export function cleanFirstName(input?: string | null): string {
+  return (input ?? "").trim().split(/\s+/)[0]?.slice(0, NAME_COPY.maxLength) ?? "";
+}
+
+/** Whether what has been typed is enough to continue on. */
+export function isUsableFirstName(input?: string | null): boolean {
+  return cleanFirstName(input).length > 0;
+}
+
 
 /**
  * The four stages, as introduced on screen 3 and demonstrated on 4–7.

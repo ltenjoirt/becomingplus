@@ -575,6 +575,7 @@ export function DevTestingSection({ onClose }: { onClose: () => void }) {
             isLoaded,
             onboardingComplete,
             profileOnboardingCompleted: user?.onboardingCompleted === true,
+    hasFirstName: !!(user?.firstName ?? user?.name)?.trim(),
           });
           const summary = formationSummary(state);
           return show({

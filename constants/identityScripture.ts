@@ -45,10 +45,7 @@ export const IDENTITY_THEMES: Record<IdentityWord, ProverbTheme[]> = {
   Courageous:  ["character", "faith", "decisions", "integrity"],
   Generous:    ["generosity", "relationships", "money", "friendship"],
   Humble:      ["humility", "listening", "character", "wisdom"],
-  Steady:      ["self_control", "patience", "character", "discipline"],
   Faithful:    ["faith", "responsibility", "integrity", "discipline"],
-  Attentive:   ["listening", "wisdom", "relationships", "communication"],
-
   // The wheel's wider range. Same vocabulary, same ordering rule: the first
   // theme is what the word most means, because the match test only counts a
   // passage that speaks to the top half of this list.
@@ -56,26 +53,19 @@ export const IDENTITY_THEMES: Record<IdentityWord, ProverbTheme[]> = {
   Compassionate:   ["relationships", "generosity", "listening", "humility"],
   Gentle:          ["communication", "patience", "anger", "relationships"],
   Grateful:        ["humility", "faith", "character", "relationships"],
-  Selfless:        ["generosity", "humility", "relationships", "friendship"],
   Wise:            ["wisdom", "decisions", "listening", "humility"],
   Calm:            ["self_control", "patience", "anger", "character"],
   Respectful:      ["humility", "communication", "relationships", "character"],
   Responsible:     ["responsibility", "integrity", "work", "discipline"],
-  Consistent:      ["discipline", "responsibility", "work", "patience"],
   Purposeful:     ["decisions", "discipline", "wisdom", "character"],
   Reliable:      ["responsibility", "integrity", "discipline", "friendship"],
-  Thoughtful:      ["listening", "relationships", "generosity", "wisdom"],
-  Supportive:      ["friendship", "relationships", "generosity", "listening"],
-  Confident:       ["character", "faith", "decisions", "integrity"],
+  Confident:       ["character", "communication", "decisions", "integrity"],
   Hardworking:        ["work", "discipline", "responsibility", "patience"],
   Teachable:       ["humility", "listening", "wisdom", "character"],
   Joyful:          ["character", "relationships", "faith", "generosity"],
   Peaceful:        ["conflict", "patience", "self_control", "relationships"],
-  Graceful:        ["humility", "conflict", "relationships", "patience"],
-  Empathetic:      ["listening", "relationships", "humility", "communication"],
   Content:         ["money", "humility", "patience", "faith"],
   Focused:         ["discipline", "decisions", "self_control", "work"],
-  Bold:            ["character", "faith", "decisions", "communication"],
   Helpful:         ["generosity", "responsibility", "relationships", "friendship"],
   "Slow to Anger": ["anger", "patience", "self_control", "communication"],
 

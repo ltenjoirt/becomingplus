@@ -24,12 +24,12 @@ const code = (rel: string) =>
 const DAY = "2026-08-15";
 
 // ── 1. The catalogue ────────────────────────────────────────────────────────
-describe("the library holds 46 identities in four categories", () => {
-  it("shows all 46 under ALL", () => {
-    expect(IDENTITY_LIBRARY).toHaveLength(46);
-    expect(identitiesForFilter("all")).toHaveLength(46);
+describe("the library holds 50 identities in four categories", () => {
+  it("shows all 50 under ALL", () => {
+    expect(IDENTITY_LIBRARY).toHaveLength(50);
+    expect(identitiesForFilter("all")).toHaveLength(50);
     // No duplicates.
-    expect(new Set(IDENTITY_LIBRARY.map(i => i.word)).size).toBe(46);
+    expect(new Set(IDENTITY_LIBRARY.map(i => i.word)).size).toBe(50);
   });
 
   it("filters to the right words for each category", () => {
@@ -39,14 +39,14 @@ describe("the library holds 46 identities in four categories", () => {
     expect(identitiesForFilter("character").map(i => i.word)).toEqual([
       "Patient", "Kind", "Humble", "Honest", "Disciplined", "Self-Controlled",
       "Gentle", "Grateful", "Content", "Generous", "Wise",
-      "Peaceful", "Joyful",
+      "Peaceful", "Joyful", "Calm", "Confident",
     ]);
     expect(identitiesForFilter("relationships").map(i => i.word)).toEqual([
       // The surviving original words — relational TRAITS that no role identity
       // covers. Loving, Understanding, Encouraging and Quick to Listen were
       // retired as duplicates of the roles below; Servant-Hearted became
       // Servant Leader and moved to WORK & PURPOSE.
-      "Compassionate", "Respectful", "Slow to Anger",
+      "Compassionate", "Present", "Helpful", "Respectful", "Slow to Anger",
       // The thirteen ROLE identities added with the RELATIONSHIPS category.
       "Better Husband", "Better Wife", "Better Father", "Better Mother",
       "Better Son", "Better Daughter", "Better Brother", "Better Sister",
@@ -61,7 +61,7 @@ describe("the library holds 46 identities in four categories", () => {
     // The four categories account for every word, once.
     const grouped = (["faith", "character", "relationships", "work"] as const)
       .flatMap(f => identitiesForFilter(f));
-    expect(grouped).toHaveLength(46);
+    expect(grouped).toHaveLength(50);
   });
 
   it("offers ALL first, then the four categories", () => {

@@ -19,7 +19,8 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import { FoundationStaircase } from "../components/FoundationStaircase";
 import { OrdinaryDaysAssembly } from "../components/OrdinaryDaysAssembly";
 import {
-  TOTAL_ONBOARDING_STEPS, SYSTEM_STAGES,
+  TOTAL_ONBOARDING_STEPS, SYSTEM_STAGES, ONBOARDING_STEPS, NAME_COPY,
+  cleanFirstName, type OnboardingStepId,
   EXAMPLE_IDENTITIES, DEMO_DEFAULT, demoFoundationFor, type DemoIdentity,
   REFLECT_PREVIEW,
   FOCUS_OPTIONS, areasForFocus, faithPreferenceFor,
@@ -62,6 +63,18 @@ const SPRING = {
   restDisplacementThreshold: 0.4, restSpeedThreshold: 0.4,
 };
 
+/**
+ * Where a step sits in the flow.
+ *
+ * The pages used to carry hard-coded indices — `goTo(4)`, `idx === 7` — so
+ * inserting a step silently pointed every button after it at the wrong page.
+ * Looking the position up by id makes ONBOARDING_STEPS the single source of
+ * order, and a step can be added or moved without touching one CTA.
+ */
+import { FirstNamePrompt } from "../components/FirstNamePrompt";
+
+const at = (id: OnboardingStepId) => ONBOARDING_STEPS.indexOf(id);
+
 export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -74,6 +87,10 @@ export default function OnboardingScreen() {
   const [focus, setFocus] = useState<string[]>(user?.becomingFocus ?? []);
   const [reflectTime, setReflectTime] = useState(user?.reflectionTime ?? DEFAULT_REFLECTION_TIME);
   const [finishing, setFinishing] = useState(false);
+  // The answer to "What should we call you?". Held here, like every other
+  // onboarding answer, and written once by finishOnboarding below. Seeded from
+  // the profile so re-running onboarding does not blank a name already stored.
+  const [firstName, setFirstName] = useState(user?.firstName?.trim() ?? "");
 
   /**
    * The demo's identity. LOCAL ONLY — it is never saved, never written to
@@ -138,11 +155,15 @@ export default function OnboardingScreen() {
       let id = user?.accountId;
       if (id) await adoptInstallationId(id);
       else id = await getInstallationId();
-      const name = user?.firstName?.trim() || user?.name?.trim() || "";
+      // The name the user just typed wins. `name` is kept in sync with
+      // firstName because ~30 existing call sites still read user.name.
+      const first = cleanFirstName(firstName) || cleanFirstName(user?.firstName) ||
+                    cleanFirstName(user?.name);
+      const name = first;
       const res = await finishOnboarding({
         ...(user ?? {}),
         name,
-        firstName: user?.firstName,
+        firstName: first,
         accountId: id,
         focusAreas: [],
         appearanceTheme: "beforeplus",
@@ -221,7 +242,7 @@ export default function OnboardingScreen() {
             width: W * TOTAL_ONBOARDING_STEPS, transform: [{ translateX: x }],
           }]}>
             {/* ── 1 · Welcome ──────────────────────────────────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === 0} S={S}>
+            <Page width={W} bottom={insets.bottom} active={idx === at("welcome")} S={S}>
               {/* The official wordmark, cropped to BECOMING+ only — the asset
                   ships with the retired "BECOME YOUR IDEAL SELF" line beneath
                   it, and that is not the brand line any more. Two variants so
@@ -238,15 +259,30 @@ export default function OnboardingScreen() {
               />
               <Text style={S.hero}>You are becoming someone.</Text>
               <Text style={S.lead}>Your days are shaping you.</Text>
-              <CTA label="BEGIN" onPress={() => goTo(1)} S={S} />
+              <CTA label="BEGIN" onPress={() => goTo(at("name"))} S={S} />
+            </Page>
+
+            {/* ── 2 · What should we call you? ─────────────────────────── */}
+            {/* The only thing onboarding asks the user to TYPE. Held in local
+                state like every other answer here and written once at the end
+                by finishOnboarding — the flow has no per-step saves. The field,
+                the copy and the "must enter something" rule live in
+                components/FirstNamePrompt, which the one-time gate for existing
+                users renders too, so the two cannot drift. */}
+            <Page width={W} bottom={insets.bottom} active={idx === at("name")} S={S}>
+              <FirstNamePrompt
+                initial={firstName || user?.firstName}
+                autoFocus={idx === at("name")}
+                onSubmit={(n) => { setFirstName(n); goTo(at("idea")); }}
+              />
             </Page>
 
             {/* ── 2 · The idea ─────────────────────────────────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === 1} S={S}>
+            <Page width={W} bottom={insets.bottom} active={idx === at("idea")} S={S}>
               {/* Eleven ordinary pieces settling into one "+". Same argument as
                   the copy below it: no single piece is the one that mattered. */}
               <View style={S.assembly}>
-                <OrdinaryDaysAssembly active={idx === 1} colors={colors} />
+                <OrdinaryDaysAssembly active={idx === at("idea")} colors={colors} />
               </View>
 
               <Text style={S.title}>Most change doesn't happen all at once.</Text>
@@ -261,16 +297,16 @@ export default function OnboardingScreen() {
                   it here spent the page's last line on something the user just
                   read. This closes on the point the list above it is making. */}
               <Text style={S.closing}>Change isn't usually one decision. It's what you practice.</Text>
-              <CTA label="CONTINUE" onPress={() => goTo(2)} S={S} />
+              <CTA label="CONTINUE" onPress={() => goTo(at("system"))} S={S} />
             </Page>
 
             {/* ── 3 · The system ───────────────────────────────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === 2} S={S}>
+            <Page width={W} bottom={insets.bottom} active={idx === at("system")} S={S}>
               {/* Fills the space above the headline. Each step lights bottom to
                   top in four stages — BECOME, RECEIVE, CARRY, LIVE — so the
                   graphic says the same thing the list below it says. */}
               <View style={S.staircase}>
-                <FoundationStaircase active={idx === 2} colors={colors} />
+                <FoundationStaircase active={idx === at("system")} colors={colors} />
               </View>
 
               <Text style={S.title}>Build your Foundation.</Text>
@@ -286,11 +322,11 @@ export default function OnboardingScreen() {
                 ))}
               </View>
               <Text style={S.closing}>Then come back tonight and Reflect.</Text>
-              <CTA label="SHOW ME" onPress={() => goTo(3)} S={S} />
+              <CTA label="SHOW ME" onPress={() => goTo(at("become"))} S={S} />
             </Page>
 
             {/* ── 4 · Become — the ONE decision the user makes ─────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === 3} S={S}>
+            <Page width={W} bottom={insets.bottom} active={idx === at("become")} S={S}>
               <Text style={S.step}>01 — BECOME</Text>
               <Text style={S.title}>Who do you need to be today?</Text>
               <Text style={S.lead}>Not forever.</Text>
@@ -321,11 +357,11 @@ export default function OnboardingScreen() {
               </View>
               <Text style={S.closing}>You choose who to become.</Text>
               <Text style={S.closingStrong}>Becoming+ builds the rest.</Text>
-              <CTA label="THAT'S WHO I'LL BE" onPress={() => goTo(4)} S={S} />
+              <CTA label="THAT'S WHO I'LL BE" onPress={() => goTo(at("receive"))} S={S} />
             </Page>
 
             {/* ── 5 · Receive — Scripture for that choice ──────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === 4} S={S}>
+            <Page width={W} bottom={insets.bottom} active={idx === at("receive")} S={S}>
               <Text style={S.step}>02 — RECEIVE</Text>
               <Text style={S.title}>Receive something worth carrying.</Text>
               <Text style={S.lead}>
@@ -344,11 +380,11 @@ export default function OnboardingScreen() {
               </View>
               <Text style={S.closing}>You don't need to carry everything.</Text>
               <Text style={S.closingStrong}>You need something worth carrying.</Text>
-              <CTA label="RECEIVE THIS" onPress={() => goTo(5)} S={S} />
+              <CTA label="RECEIVE THIS" onPress={() => goTo(at("carry"))} S={S} />
             </Page>
 
             {/* ── 6 · Carry — one truth, given ─────────────────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === 5} S={S}>
+            <Page width={W} bottom={insets.bottom} active={idx === at("carry")} S={S}>
               <Text style={S.step}>03 — CARRY</Text>
               <Text style={S.title}>Carry this with you.</Text>
               <Text style={S.lead}>One truth to return to throughout your day.</Text>
@@ -361,11 +397,11 @@ export default function OnboardingScreen() {
               </View>
               <Text style={S.closing}>One truth.</Text>
               <Text style={S.closingStrong}>Not ten goals.</Text>
-              <CTA label="CARRY THIS" onPress={() => goTo(6)} S={S} />
+              <CTA label="CARRY THIS" onPress={() => goTo(at("live"))} S={S} />
             </Page>
 
             {/* ── 7 · Live — one action, given ─────────────────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === 6} S={S}>
+            <Page width={W} bottom={insets.bottom} active={idx === at("live")} S={S}>
               <Text style={S.step}>04 — LIVE</Text>
               <Text style={S.title}>Now make it real.</Text>
               <Text style={S.lead}>Put today's truth into practice.</Text>
@@ -379,11 +415,11 @@ export default function OnboardingScreen() {
               </View>
               <Text style={S.closing}>Small enough to do today.</Text>
               <Text style={S.closingStrong}>Meaningful enough to matter.</Text>
-              <CTA label="NEXT" onPress={() => goTo(7)} S={S} />
+              <CTA label="NEXT" onPress={() => goTo(at("reflect"))} S={S} />
             </Page>
 
             {/* ── 8 · Reflect ──────────────────────────────────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === 7} S={S}>
+            <Page width={W} bottom={insets.bottom} active={idx === at("reflect")} S={S}>
               <Text style={S.step}>AT THE END OF THE DAY</Text>
               <Text style={S.title}>Come back tonight.</Text>
               <Text style={S.lead}>
@@ -398,11 +434,11 @@ export default function OnboardingScreen() {
               </View>
               <Text style={S.closing}>No perfect days required.</Text>
               <Text style={S.closingStrong}>Just honest ones.</Text>
-              <CTA label="NEXT" onPress={() => goTo(8)} S={S} />
+              <CTA label="NEXT" onPress={() => goTo(at("calendar"))} S={S} />
             </Page>
 
             {/* ── 9 · The calendar ─────────────────────────────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === 8} S={S}>
+            <Page width={W} bottom={insets.bottom} active={idx === at("calendar")} S={S}>
               <Text style={S.title}>Watch the days add up.</Text>
               <Text style={S.lead}>
                 Every completed Foundation becomes part of your Becoming+ history.
@@ -415,11 +451,11 @@ export default function OnboardingScreen() {
               </View>
               <Text style={S.closing}>Not a streak for the sake of a streak.</Text>
               <Text style={S.closingStrong}>A record of who you've been becoming.</Text>
-              <CTA label="NEXT" onPress={() => goTo(9)} S={S} />
+              <CTA label="NEXT" onPress={() => goTo(at("personalize"))} S={S} />
             </Page>
 
             {/* ── 10 · Personalize ─────────────────────────────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === 9} S={S}>
+            <Page width={W} bottom={insets.bottom} active={idx === at("personalize")} S={S}>
               <Text style={S.title}>What are you trying to become better at?</Text>
               <Text style={S.lead}>Choose what matters most right now.</Text>
               <View style={S.chips}>
@@ -444,11 +480,11 @@ export default function OnboardingScreen() {
                   );
                 })}
               </View>
-              <CTA label="CONTINUE" onPress={() => goTo(10)} S={S} />
+              <CTA label="CONTINUE" onPress={() => goTo(at("reflectionTime"))} S={S} />
             </Page>
 
             {/* ── 11 · Reflection time ─────────────────────────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === 10} S={S}>
+            <Page width={W} bottom={insets.bottom} active={idx === at("reflectionTime")} S={S}>
               <Text style={S.title}>{REFLECTION_TIME_COPY.title}</Text>
               <Text style={S.lead}>{REFLECTION_TIME_COPY.lead}</Text>
 
@@ -470,8 +506,8 @@ export default function OnboardingScreen() {
               </View>
 
               <Text style={S.lead}>{REFLECTION_TIME_COPY.note}</Text>
-              <CTA label={REFLECTION_TIME_COPY.cta} onPress={() => goTo(11)} S={S} />
-              <Pressable onPress={() => goTo(11)} style={S.skip}
+              <CTA label={REFLECTION_TIME_COPY.cta} onPress={() => goTo(at("ready"))} S={S} />
+              <Pressable onPress={() => goTo(at("ready"))} style={S.skip}
                 accessibilityRole="button" accessibilityLabel={REFLECTION_TIME_COPY.skip}>
                 <Text style={S.skipText}>{REFLECTION_TIME_COPY.skip}</Text>
               </Pressable>

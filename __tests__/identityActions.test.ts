@@ -147,9 +147,9 @@ describe("the same identity does not mean the same task", () => {
   });
 
   it("still gives something once every one has been seen recently", () => {
-    const all = actionsForIdentity("Steady", true).map(a => a.id);
-    const picked = pickActionForIdentity("Steady", true, all, null, first)!;
-    expect(picked.identity).toBe("Steady");
+    const all = actionsForIdentity("Calm", true).map(a => a.id);
+    const picked = pickActionForIdentity("Calm", true, all, null, first)!;
+    expect(picked.identity).toBe("Calm");
     expect(picked.id).not.toBe(all[0]);      // never the most recent one
   });
 });
