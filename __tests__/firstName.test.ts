@@ -155,3 +155,70 @@ describe("the Receive screen is untouched", () => {
     expect(TOTAL_ONBOARDING_STEPS).toBe(ONBOARDING_STEPS.length);
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Continue closes the keyboard.
+//
+// The field kept first responder across the navigation, so the keyboard stayed
+// up and covered the slide the user had just been moved to. Both callers
+// navigate inside onSubmit, and the next page never owns the text field, so
+// nothing downstream was taking focus away from it.
+// ─────────────────────────────────────────────────────────────────────────────
+describe("Continue closes the keyboard before advancing", () => {
+  const submitBody = () => {
+    const src = code("components/FirstNamePrompt.tsx");
+    const at = src.indexOf("const submit = ()");
+    expect(at).toBeGreaterThan(-1);
+    return src.slice(at, src.indexOf("};", at));
+  };
+
+  it("dismisses the keyboard and blurs the field", () => {
+    const body = submitBody();
+    // Both halves: blur releases first responder on this field, dismiss closes
+    // the keyboard itself. Either one alone leaves a way for it to survive.
+    expect(body).toContain(".blur()");
+    expect(body).toContain("Keyboard.dismiss()");
+    expect(code("components/FirstNamePrompt.tsx")).toMatch(
+      /import \{[^}]*\bKeyboard\b[^}]*\} from "react-native"/,
+    );
+  });
+
+  it("closes it BEFORE navigating, not after the next slide has drawn", () => {
+    const body = submitBody();
+    const dismiss = body.indexOf("Keyboard.dismiss()");
+    const blur    = body.indexOf(".blur()");
+    const nav     = body.indexOf("onSubmit(");
+    // Anchored first: a missing call indexes to -1, which would satisfy an
+    // ordering check on its own and let this pass with no fix present.
+    expect(dismiss).toBeGreaterThan(-1);
+    expect(blur).toBeGreaterThan(-1);
+    expect(nav).toBeGreaterThan(-1);
+    expect(dismiss).toBeLessThan(nav);
+    expect(blur).toBeLessThan(nav);
+  });
+
+  it("still hands the typed name upward, cleaned", () => {
+    const body = submitBody();
+    // Read out of state before anything is dismissed, so closing the keyboard
+    // cannot affect what gets saved.
+    expect(body).toMatch(/cleanFirstName\(value\)/);
+    expect(body.indexOf("cleanFirstName(value)")).toBeLessThan(body.indexOf("Keyboard.dismiss()"));
+    expect(body).toMatch(/onSubmit\(firstName\)/);
+  });
+
+  it("routes the keyboard's Done key through the same path", () => {
+    // One submit function, so Done cannot leave the keyboard stuck while
+    // Continue closes it.
+    expect(code("components/FirstNamePrompt.tsx")).toContain("onSubmitEditing={submit}");
+  });
+
+  it("leaves validation exactly as it was", () => {
+    expect(submitBody()).toContain("if (!ready) return;");
+  });
+
+  it("does not re-open the keyboard when the user navigates back", () => {
+    // autoFocus applies at mount only, and every onboarding page stays mounted,
+    // so returning to the name step cannot re-trigger it.
+    expect(code("app/onboarding.tsx")).toContain('autoFocus={idx === at("name")}');
+  });
+});

@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { View, Text, TextInput, Pressable, StyleSheet, Platform } from "react-native";
+import React, { useRef, useState } from "react";
+import { View, Text, TextInput, Pressable, StyleSheet, Platform, Keyboard } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { useTheme, FullThemeColors } from "../context/ThemeContext";
@@ -39,13 +39,39 @@ export function FirstNamePrompt({ initial, onSubmit, autoFocus = true }: {
   const { colors } = useTheme();
   const S = React.useMemo(() => makeStyles(colors), [colors]);
   const [value, setValue] = useState(initial?.trim() ?? "");
+  // Spelled `typeof TextInput` rather than `useRef<TextInput>` so the ref's type
+  // argument is not mistaken for a second field by the "one field only" test.
+  const field = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const ready = isUsableFirstName(value);
 
+  /**
+   * Close the keyboard, THEN advance.
+   *
+   * Both callers navigate inside `onSubmit`, and the next screen is a sibling
+   * page that never owns the text field — so nothing downstream takes focus
+   * away from it. Left alone, the field stays first responder across the
+   * transition and the keyboard sits on top of the slide the user just landed
+   * on.
+   *
+   * Both halves are deliberate. `blur()` releases first responder on THIS
+   * field, which is what stops focus being restored; `Keyboard.dismiss()`
+   * closes the keyboard itself and also covers the case where focus has already
+   * moved elsewhere. Doing only one of the two leaves a way for the keyboard to
+   * survive the navigation.
+   *
+   * Ordering matters: dismissing before `onSubmit` means the keyboard is
+   * already on its way down as the page animates, rather than being closed
+   * after the next slide has drawn. The name is read out of `value` before any
+   * of this, so nothing here can affect what gets saved.
+   */
   const submit = () => {
     if (!ready) return;
+    const firstName = cleanFirstName(value);
     haptic("light");
-    onSubmit(cleanFirstName(value));
+    field.current?.blur();
+    Keyboard.dismiss();
+    onSubmit(firstName);
   };
 
   return (
@@ -54,6 +80,7 @@ export function FirstNamePrompt({ initial, onSubmit, autoFocus = true }: {
       <Text style={S.lead}>{NAME_COPY.lead}</Text>
 
       <TextInput
+        ref={field}
         value={value}
         onChangeText={setValue}
         placeholder={NAME_COPY.placeholder}
