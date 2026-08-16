@@ -14,6 +14,7 @@ import {
   PlusJakartaSans_800ExtraBold,
 } from "@expo-google-fonts/plus-jakarta-sans";
 import { UserProvider, useUser } from "../context/UserContext";
+import { useLocalDateKey } from "../lib/dailyCycle";
 import { FirstNamePrompt } from "../components/FirstNamePrompt";
 import { isUsableFirstName } from "../constants/onboardingFlow";
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
@@ -235,22 +236,35 @@ function DailyFlowLauncher() {
   const router   = useRouter();
   const pathname = usePathname();
   const { today, loading } = useToday();
-  const decided  = React.useRef(false);
+  // The project's own local-calendar-day key. It re-renders this component at
+  // local midnight, which is what lets a resident app notice the new day.
+  const dateKey  = useLocalDateKey();
+  // ── The day this launch decision was made FOR ────────────────────────────
+  //
+  // This used to be a plain boolean: "asked and answered, for the life of this
+  // session." That is wrong, because a SESSION CAN OUTLIVE A CALENDAR DAY.
+  // Phones keep apps resident for days, so after the first morning the flag
+  // stayed true for every following day and the Foundation never opened again
+  // — yesterday's answer simply stood. Force-quitting hid the bug, which is
+  // why it looked intermittent.
+  //
+  // Keyed by the local date instead, the decision is made once PER DAY.
+  const decidedFor = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     if (loading) return;
     const { destination } = dailyLaunchDestination({
       dayLoaded:     true,
       setUpToday:    !!today.livedAt,
-      alreadyRouted: decided.current,
+      alreadyRouted: decidedFor.current === dateKey,
       launchClaimed: launchClaimed(),
       // Onboarding hands off straight into the flow. Pushing a second copy of
       // it on top of the first would leave a screen behind the one they finish.
       onFlow:        pathname.startsWith("/today"),
     });
-    // Asked and answered, whatever the answer was. The launch decision is made
-    // once and never revisited for the life of this session.
-    decided.current = true;
+    // Asked and answered for THIS day, whatever the answer was. Tomorrow's
+    // date key is a different value, so tomorrow gets its own decision.
+    decidedFor.current = dateKey;
     // A push, so Carry stays mounted underneath and the Foundation is a sheet
     // the user can dismiss straight back to it.
     if (destination === "foundation") router.push("/today" as never);
@@ -258,7 +272,9 @@ function DailyFlowLauncher() {
     // never draws "Nothing to carry yet." in the frames before the Foundation
     // arrives. Released here, and only here — after the push is issued.
     resolveStartup();
-  }, [loading, today.livedAt]);   // eslint-disable-line react-hooks/exhaustive-deps
+    // `dateKey` is a dependency on purpose: crossing local midnight with the
+    // app open must re-run this, not be remembered from yesterday.
+  }, [loading, today.livedAt, dateKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return null;
 }

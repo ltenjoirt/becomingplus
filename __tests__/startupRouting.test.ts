@@ -1,7 +1,8 @@
 import fs from "fs";
 import path from "path";
 import {
-  startupDestination, type StartupInputs, type DailyStartupContext,
+  startupDestination, dailyLaunchDestination,
+  type StartupInputs, type DailyStartupContext,
 } from "../lib/startupRouting";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -119,9 +120,12 @@ describe("the auto-launch, and what makes it safe now", () => {
     expect(code("lib/todayFlow.ts")).toContain("export function resumeAt");
   });
 
-  it("decides once, and stands down for anything more specific", () => {
+  it("decides once PER DAY, and stands down for anything more specific", () => {
     const src = layout();
-    expect(src).toContain("alreadyRouted: decided.current");
+    // Was `decided.current` — a session-lifetime boolean. A resident app then
+    // never asked again after its first morning, so yesterday's identity stood.
+    // The memo is keyed by the local calendar day instead.
+    expect(src).toContain("alreadyRouted: decidedFor.current === dateKey,");
     expect(src).toContain("launchClaimed: launchClaimed()");
     expect(src).toMatch(/onFlow:\s+pathname\.startsWith\("\/today"\)/);
     expect(src).toContain("claimLaunch();");
@@ -360,5 +364,77 @@ describe("a user with no first name is asked once", () => {
   it("explains itself", () => {
     expect(startupDestination({ ...onboarded, hasFirstName: false }).reason)
       .toMatch(/first name/i);
+  });
+});
+
+// ── The daily identity reset ────────────────────────────────────────────────
+//
+// The Foundation must open on the FIRST launch of each new local calendar day,
+// and must not open again for the rest of that day. The regression this covers:
+// the launch decision was memoised for the life of the SESSION, so a phone that
+// kept the app resident overnight never got asked again — yesterday's identity
+// silently stood.
+describe("a new calendar day asks again", () => {
+  const D1 = "2026-08-15", D2 = "2026-08-16";
+  const base = { dayLoaded: true, launchClaimed: false, onFlow: false };
+  /** The component's rule, extracted exactly: decided once PER DAY, not per session. */
+  const alreadyRouted = (decidedFor: string | null, dateKey: string) => decidedFor === dateKey;
+
+  it("1 — no identity yet today opens the Foundation", () => {
+    const d = dailyLaunchDestination({ ...base, setUpToday: false, alreadyRouted: false });
+    expect(d.destination).toBe("foundation");
+  });
+
+  it("2 — a day already set up stays on Carry", () => {
+    const d = dailyLaunchDestination({ ...base, setUpToday: true, alreadyRouted: false });
+    expect(d.destination).toBe("stay");
+  });
+
+  it("3 — reopening later the same day does not ask twice", () => {
+    // The decision was made for D1; still D1, so it stands.
+    expect(alreadyRouted(D1, D1)).toBe(true);
+    expect(dailyLaunchDestination({
+      ...base, setUpToday: false, alreadyRouted: alreadyRouted(D1, D1),
+    }).destination).toBe("stay");
+  });
+
+  it("4 — crossing midnight with the app OPEN asks again", () => {
+    // THE REGRESSION. Decision was made yesterday; the key is today's, so the
+    // memo no longer matches and the Foundation opens.
+    expect(alreadyRouted(D1, D2)).toBe(false);
+    expect(dailyLaunchDestination({
+      ...base, setUpToday: false, alreadyRouted: alreadyRouted(D1, D2),
+    }).destination).toBe("foundation");
+  });
+
+  it("5 — a session-lifetime flag would have failed case 4", () => {
+    // Guards the shape of the fix, not just its result: a boolean that is true
+    // once set can never distinguish today from yesterday.
+    const sessionFlag = true;
+    expect(dailyLaunchDestination({
+      ...base, setUpToday: false, alreadyRouted: sessionFlag,
+    }).destination).toBe("stay");
+    // Which is exactly why the component keys the memo by the local date.
+    const src = require("fs").readFileSync(
+      require("path").join(__dirname, "..", "app/_layout.tsx"), "utf8");
+    expect(src).toContain("const decidedFor = React.useRef<string | null>(null);");
+    expect(src).toContain("alreadyRouted: decidedFor.current === dateKey,");
+    expect(src).toContain("decidedFor.current = dateKey;");
+    expect(src).toMatch(/\}, \[loading, today\.livedAt, dateKey\]\)/);
+  });
+
+  it("6 — uses the project's local-day helper, not a second date system", () => {
+    const src = require("fs").readFileSync(
+      require("path").join(__dirname, "..", "app/_layout.tsx"), "utf8");
+    expect(src).toContain('import { useLocalDateKey } from "../lib/dailyCycle";');
+    expect(src).toContain("const dateKey  = useLocalDateKey();");
+    // No elapsed-hours timer anywhere in the decision.
+    expect(src).not.toMatch(/24 \* 60 \* 60|86400|Date\.now\(\) -/);
+  });
+
+  it("7 — a notification tap still owns its own launch", () => {
+    expect(dailyLaunchDestination({
+      ...base, setUpToday: false, alreadyRouted: false, launchClaimed: true,
+    }).destination).toBe("stay");
   });
 });

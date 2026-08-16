@@ -32,7 +32,11 @@ describe("the four steps are one pager", () => {
   it("lays all four pages out at once instead of swapping one in", () => {
     // Nothing mounts or unmounts mid-gesture, which is what lets the next page
     // follow the finger.
-    expect(src().match(/<FormationPage/g)).toHaveLength(4);
+    // Three scroll pages plus the BECOME column, which is laid out the same
+    // way but is a flex column so its identity list can fill the space.
+    expect(src().match(/<FormationPage/g)).toHaveLength(3);
+    expect(src()).toMatch(/style=\{\[S\.becomePage, \{ width: PAGE_W/);
+    expect((src().match(/width=\{PAGE_W\}/g) ?? []).length).toBe(3);
     expect(src()).toMatch(/width: PAGE_W \* TOTAL_STEPS/);
     expect(src()).toMatch(/transform: \[\{ translateX: pagerX \}\]/);
     // The old conditional render is gone.
@@ -220,7 +224,7 @@ describe("each page scrolls on its own", () => {
     const page = today().slice(today().indexOf("function FormationPage"));
     expect(page).toContain("<ScrollView");
     expect(page).toContain("keyboardShouldPersistTaps");
-    expect(page).toMatch(/style=\{\{ width \}\}/);
+    expect(page).toMatch(/style=\{\{ width, flexShrink: 0 \}\}/);
   });
 });
 
@@ -298,5 +302,60 @@ describe("the Growth Wheel is elsewhere", () => {
     expect(goals).toContain("/growth-wheel");
     expect(fs.existsSync(path.join(__dirname, "..", "app/growth-wheel.tsx"))).toBe(true);
     expect(fs.existsSync(path.join(__dirname, "..", "app/recalibrate.tsx"))).toBe(true);
+  });
+
+  it("gives every page exactly one viewport, and never sizes one by flex", () => {
+    // THE REGRESSION THIS EXISTS FOR.
+    //
+    // `pagerRow` is flexDirection: "row" and is PAGE_W * TOTAL_STEPS wide. A
+    // page must take its width from `width: PAGE_W` and nothing else. Putting
+    // `flex` on a page expands to flexBasis: 0 in Yoga, which overrides that
+    // width on the main axis — the page renders narrow, and because the row
+    // translates by exactly -PAGE_W per step, every page after it is left
+    // misaligned. Two screens appear at once and content clips off both edges.
+    const src_ = src();
+    // Each of the four pages declares one viewport.
+    expect((src_.match(/width=\{PAGE_W\}/g) ?? []).length).toBe(3);   // the scroll pages
+    expect(src_).toMatch(/S\.becomePage, \{ width: PAGE_W/);           // the column page
+    // And the column page must not be flex-sized.
+    const becomeStyle = src_.slice(src_.indexOf("becomePage: {"));
+    const decl = becomeStyle.slice(0, becomeStyle.indexOf("}"));
+    expect({ decl, hasFlex: /\bflex(Grow|Basis)?\s*:/.test(decl) })
+      .toEqual({ decl, hasFlex: false });
+    // The row itself still spans every step, and moves one viewport per step.
+    expect(src_).toMatch(/width: PAGE_W \* TOTAL_STEPS/);
+    expect(src_).toMatch(/restingX = \(i: number\) => -i \* PAGE_W/);
+  });
+
+  it("lets the identity list own vertical drags from the first pixel", () => {
+    // THE INTERACTION THIS EXISTS FOR.
+    //
+    // `failOffsetY` only says when the pager's pan GIVES UP. Until it does, the
+    // touch is contested and iOS defers the inner scroll view until arbitration
+    // resolves — the list sits still for the first few pixels of a drag and then
+    // catches up. Declaring the two simultaneous removes the contest, so the
+    // list scrolls natively and 1:1 with the finger.
+    const src_ = src();
+    expect(src_).toContain(".simultaneousWithExternalGesture(identityScroll)");
+    expect(src_).toContain("scrollRef={identityScroll as never}");
+    // The pager still only claims a clearly horizontal drag.
+    expect(src_).toContain(".activeOffsetX([-20, 20])");
+    expect(src_).toContain(".failOffsetY([-14, 14])");
+  });
+
+  it("leaves the scroll itself native — reading it, never driving it", () => {
+    const list = require("fs").readFileSync(
+      require("path").join(__dirname, "..", "components/IdentityList.tsx"), "utf8");
+    // `onScroll` READS the offset. What must not appear is anything that takes
+    // the movement away from the platform while a finger is down.
+    // `decelerationRate` and `snapToInterval` are the native picker pairing and
+    // apply only after release. What must not appear is anything that drives
+    // the movement itself while a finger is down.
+    for (const forbidden of ["scrollEnabled={false}", "onTouchMove", "PanResponder"]) {
+      expect({ forbidden, present: list.includes(forbidden) })
+        .toEqual({ forbidden, present: false });
+    }
+    // Android needs this to hand the gesture to the inner list at all.
+    expect(list).toContain("nestedScrollEnabled");
   });
 });

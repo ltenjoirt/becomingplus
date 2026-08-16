@@ -33,20 +33,21 @@ const code = (rel: string) =>
 const screen = () => read("app/onboarding.tsx");
 
 describe("it teaches one loop, in order", () => {
-  it("has thirteen steps", () => {
-    // Twelve, plus "What should we call you?" — the only step that asks the
-    // user to type anything.
-    expect(TOTAL_ONBOARDING_STEPS).toBe(13);
-    expect(ONBOARDING_STEPS).toHaveLength(13);
-    expect(new Set(ONBOARDING_STEPS).size).toBe(13);
+  it("has twelve steps", () => {
+    // Thirteen, less "personalize" — "What are you trying to become better at?"
+    // was removed once the daily flow began asking that directly, per day.
+    expect(TOTAL_ONBOARDING_STEPS).toBe(12);
+    expect(ONBOARDING_STEPS).toHaveLength(12);
+    expect(new Set(ONBOARDING_STEPS).size).toBe(12);
+    expect(ONBOARDING_STEPS).not.toContain("personalize");
   });
 
   it("asks for a first name straight after the welcome", () => {
     expect(ONBOARDING_STEPS[0]).toBe("welcome");
     expect(ONBOARDING_STEPS[1]).toBe("name");
-    // Before every step that greets or personalises anything.
+    // Before every step that greets the user by name.
     expect(ONBOARDING_STEPS.indexOf("name"))
-      .toBeLessThan(ONBOARDING_STEPS.indexOf("personalize"));
+      .toBeLessThan(ONBOARDING_STEPS.indexOf("ready"));
   });
 
   it("walks BECOME → RECEIVE → CARRY → LIVE → REFLECT in that order", () => {
@@ -79,7 +80,18 @@ describe("it teaches one loop, in order", () => {
   });
 
   it("ends on the personal steps, not the explanation", () => {
-    expect(ONBOARDING_STEPS.slice(-3)).toEqual(["personalize", "reflectionTime", "ready"]);
+    expect(ONBOARDING_STEPS.slice(-3)).toEqual(["calendar", "reflectionTime", "ready"]);
+  });
+
+  it("no longer asks what they want to become better at", () => {
+    // The daily "Who do you need to be today?" asks it directly, and per day.
+    // The step, the screen and its copy are all gone — no empty slot left.
+    expect(ONBOARDING_STEPS).not.toContain("personalize");
+    expect(screen()).not.toContain("What are you trying to become better at?");
+    expect(screen()).not.toContain("FOCUS_OPTIONS");
+    expect(screen()).not.toContain("toggleFocus");
+    // The step before it now hands straight on to the next real screen.
+    expect(screen()).toContain('goTo(at("reflectionTime"))');
   });
 
   it("no longer asks them to finish a sentence", () => {
@@ -125,7 +137,6 @@ describe("it teaches one loop, in order", () => {
       "Now make it real.",
       "Come back tonight.",
       "Watch the days add up.",
-      "What are you trying to become better at?",
       "Don't become better someday.",
       "Become better today.",
       "BUILD TODAY'S FOUNDATION",
@@ -225,7 +236,11 @@ describe("one pager, not twelve routes", () => {
   });
 
   it("holds selections above the pages so going back keeps them", () => {
-    expect(s()).toMatch(/const \[focus, setFocus\] = useState<string\[\]>/);
+    // `focus` is no longer editable in onboarding — the screen that set it is
+    // gone — but it is still READ from the profile and written back, so an
+    // existing user's answer survives re-running the flow.
+    expect(s()).toMatch(/const focus = user\?\.becomingFocus \?\? \[\];/);
+    expect(s()).toContain("becomingFocus: focus,");
     expect(s()).toMatch(/const \[reflectTime, setReflectTime\] = useState/);
   });
 });

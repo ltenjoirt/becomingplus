@@ -33,7 +33,7 @@ import {
 import {
   TODAY_COPY, IDENTITY_WORDS, IDENTITY_MAX, becomeCta,
 } from "../constants/todayContent";
-import { IdentityWheel } from "../components/IdentityWheel";
+import { IdentityList } from "../components/IdentityList";
 import { actionById } from "../lib/becomingActions";
 import { migrateGrowthAreas, type BecomingAreaId } from "../constants/becomingAreas";
 import { currentFocus } from "../lib/recalibration";
@@ -151,7 +151,9 @@ function FormationPage({ width, bottomInset, children }: {
 }) {
   return (
     <ScrollView
-      style={{ width }}
+      // flexShrink: 0 alongside the width — a pager page is exactly one
+      // viewport and must never be squeezed by a sibling's flex.
+      style={{ width, flexShrink: 0 }}
       contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: bottomInset + 48 }}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
@@ -224,6 +226,9 @@ export default function TodayScreen() {
   // than competing — see `simultaneousWithExternalGesture` below.
   // Typed as the component ref RNGH expects for an external native gesture.
   const pageScroll = useRef<React.ComponentType<{}>>(undefined as never);
+  // The BECOME step's identity list. Same purpose as `pageScroll` above, for
+  // the pager's pan rather than the sheet's: see `pageGesture`.
+  const identityScroll = useRef<React.ComponentType<{}>>(undefined as never);
 
   /** Past this, releasing completes the dismissal. About a fifth of the screen. */
   const DISMISS_DISTANCE = Math.max(90, WINDOW_H * 0.2);
@@ -341,6 +346,18 @@ export default function TodayScreen() {
   const pageGesture = Gesture.Pan()
     .activeOffsetX([-20, 20])
     .failOffsetY([-14, 14])
+    // ── Why this is here ────────────────────────────────────────────────────
+    //
+    // `failOffsetY` only tells this gesture when to GIVE UP. Until it does, the
+    // touch is still contested, and iOS defers the inner scroll view until the
+    // arbitration resolves — so the identity list sat still for the first few
+    // pixels of every drag and then caught up. That lag is the "detached" feel.
+    //
+    // Declaring the two simultaneous removes the contest entirely: the list
+    // scrolls natively and immediately, 1:1 with the finger and with its own
+    // momentum, while this pan still only ACTIVATES past 20px of horizontal
+    // movement. The same fix, for the same reason, as `dismissGesture` above.
+    .simultaneousWithExternalGesture(identityScroll)
     .onBegin(() => { dragRef.current = restingX(Math.min(visibleIdx, furthestIdx)); })
     .onUpdate(e => {
       const raw = dragRef.current + e.translationX;
@@ -445,6 +462,11 @@ export default function TodayScreen() {
 
   // What the wheel should be sitting on. A typed identity is not on the wheel,
   // so it opens where the user last left it rather than jumping to the top.
+  /** The wheel's words: every identity, then "Something else" as the last one. */
+  const IDENTITY_OPTIONS_WITH_OWN = useMemo(
+    () => [...IDENTITY_WORDS, TODAY_COPY.become.writeOwn] as const,
+    []);
+
   const wheelWord = IDENTITY_WORDS.includes(identity as never)
     ? identity
     : IDENTITY_WORDS[0];
@@ -654,49 +676,69 @@ export default function TodayScreen() {
             }]}
           >
             {/* ── STEP 1 · BECOME — who you need to be today ─ */}
-            <FormationPage width={PAGE_W} bottomInset={insets.bottom}>
+            {/* A COLUMN, not a scroll page. The other three steps scroll as a
+                whole; this one gives the list every pixel the heading and the
+                pinned CTA do not need, which is what lets ~7 words show at
+                once instead of the wheel's five. The CTA sits outside the
+                scrolling area, so the list can never end up underneath it. */}
+            <View style={[S.becomePage, { width: PAGE_W, paddingBottom: insets.bottom + 16 }]}>
                   <Text style={S.title}>{TODAY_COPY.become.title}</Text>
                   <Text style={S.subtitle}>{TODAY_COPY.become.subtitle}</Text>
 
-                  {/* A wheel, not a grid: forty qualities rather than the ten
-                      a grid had room for. The centre row is the choice. */}
+                  {/* ── The wheel ────────────────────────────────────────
+                      A picker, not a list: five words in view, a fixed band in
+                      the middle, identities moving through it. Wrapped in a
+                      flex:1 centring view so the band sits in the middle of the
+                      space between the subtitle and the CTA — not down near it.
+
+                      "Something else" is the last word ON the wheel rather than
+                      a button beneath it, so every option is chosen the same
+                      way. Landing on it swaps the wheel for the text field. */}
                   {!writingIdentity && (
-                    <IdentityWheel
-                      options={IDENTITY_WORDS}
-                      value={wheelWord}
-                      onChange={w => setIdentity(w)}
-                      colors={colors}
-                    />
+                    <View style={S.wheelCentre}>
+                      <IdentityList
+                        options={IDENTITY_OPTIONS_WITH_OWN}
+                        value={wheelWord}
+                        onChange={w => {
+                          if (w === TODAY_COPY.become.writeOwn) { setIdentity(""); setWritingIdentity(true); return; }
+                          setIdentity(w);
+                        }}
+                        colors={colors}
+                        scrollRef={identityScroll as never}
+                      />
+                    </View>
                   )}
 
-                  {writingIdentity ? (
-                    <TextInput
-                      value={identity}
-                      onChangeText={setIdentity}
-                      placeholder={TODAY_COPY.become.writePlaceholder}
-                      placeholderTextColor={colors.mutedForeground + "88"}
-                      maxLength={IDENTITY_MAX}
-                      style={S.input}
-                      autoFocus
-                      accessibilityLabel={TODAY_COPY.become.writePlaceholder}
-                    />
-                  ) : (
-                    <Pressable
-                      onPress={() => { setIdentity(""); setWritingIdentity(true); }}
-                      style={S.writeOwnBtn}
-                      accessibilityRole="button"
-                    >
-                      <Text style={[S.writeOwnText, { color: colors.purple }]}>
-                        {TODAY_COPY.become.writeOwn}
-                      </Text>
-                    </Pressable>
+                  {writingIdentity && (
+                    <View style={S.wheelCentre}>
+                      <TextInput
+                        value={identity}
+                        onChangeText={setIdentity}
+                        placeholder={TODAY_COPY.become.writePlaceholder}
+                        placeholderTextColor={colors.mutedForeground + "88"}
+                        maxLength={IDENTITY_MAX}
+                        style={S.input}
+                        autoFocus
+                        accessibilityLabel={TODAY_COPY.become.writePlaceholder}
+                      />
+                      <Pressable
+                        onPress={() => setWritingIdentity(false)}
+                        style={S.writeOwnBtn}
+                        accessibilityRole="button"
+                      >
+                        <Text style={[S.writeOwnText, { color: colors.purple }]}>
+                          Back to the list
+                        </Text>
+                      </Pressable>
+                    </View>
                   )}
 
-                  {/* Names the choice back: "I'll Become Patient". */}
+                  {/* Names the choice back: "I'll Become Patient". Pinned to
+                      the bottom of the column rather than sitting after the
+                      list, so it is always reachable. */}
                   <PrimaryCTA label={becomeCta(identity)} onPress={onBecome}
                     disabled={!identity.trim()} colors={colors} S={S} />
-              
-            </FormationPage>
+            </View>
 
             {/* ── STEP 2 · RECEIVE — the Scripture for that ─ */}
             <FormationPage width={PAGE_W} bottomInset={insets.bottom}>
@@ -910,6 +952,26 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   backBtn: { width: 40, height: 40, alignItems: "flex-start", justifyContent: "center" },
   // The pager row. Pages carry their own width; this only lays them in a line.
   pagerRow: { flex: 1, flexDirection: "row" },
+  // STEP 1 only. A column so the identity list can flex into the space the
+  // heading and the pinned CTA leave, rather than being a fixed-height block
+  // inside a scroll page.
+  //
+  // ── NO `flex` HERE. This is load-bearing. ────────────────────────────────
+  //
+  // `pagerRow` is flexDirection: "row", and in Yoga `flex: 1` expands to
+  // flexBasis: 0 — which OVERRIDES the explicit `width: PAGE_W` on the main
+  // axis. This page then sized itself from flex distribution instead of one
+  // viewport, so it rendered narrow AND pushed every later page out of
+  // alignment: translateX moves by -PAGE_W per step, but the pages were no
+  // longer PAGE_W apart. Two neighbours showed at once and everything clipped.
+  //
+  // Width comes from the `width` prop; height comes from the row's default
+  // alignItems: "stretch". A View is a column by default, so the identity
+  // list's own `flex: 1` still fills the space the heading and CTA leave.
+  becomePage: { flexShrink: 0, paddingHorizontal: 24 },
+  // Centres the wheel in whatever is left between the subtitle and the CTA,
+  // so the selection band lands mid-screen rather than down by the button.
+  wheelCentre: { flex: 1, justifyContent: "center" },
 
   dots:    { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 40 },
   dot:     { width: 6, height: 6, borderRadius: 3, backgroundColor: c.border },

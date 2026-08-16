@@ -23,7 +23,7 @@ import {
   cleanFirstName, type OnboardingStepId,
   EXAMPLE_IDENTITIES, DEMO_DEFAULT, demoFoundationFor, type DemoIdentity,
   REFLECT_PREVIEW,
-  FOCUS_OPTIONS, areasForFocus, faithPreferenceFor,
+  areasForFocus, faithPreferenceFor,
   REFLECTION_TIME_COPY,
 } from "../constants/onboardingFlow";
 import { translation, DEFAULT_TRANSLATION_ID } from "../constants/bibleTranslations";
@@ -84,7 +84,14 @@ export default function OnboardingScreen() {
   const { width: W } = useWindowDimensions();
 
   const [idx, setIdx] = useState(0);
-  const [focus, setFocus] = useState<string[]>(user?.becomingFocus ?? []);
+  // Whatever this user already answered, back when onboarding asked "What are
+  // you trying to become better at?". That screen is gone — the daily "Who do
+  // you need to be today?" asks it better, and per day — but the ANSWER is
+  // still written back below, so re-running onboarding cannot wipe it. New
+  // users simply have none, which every consumer already handles: growthAreas
+  // becomes [] (today.tsx returns a null focus area) and faithPreferenceFor([])
+  // is "sometimes", the documented default that keeps faith content on.
+  const focus = user?.becomingFocus ?? [];
   const [reflectTime, setReflectTime] = useState(user?.reflectionTime ?? DEFAULT_REFLECTION_TIME);
   const [finishing, setFinishing] = useState(false);
   // The answer to "What should we call you?". Held here, like every other
@@ -129,11 +136,6 @@ export default function OnboardingScreen() {
       const flick = Math.abs(e.velocityX) > FLICK_VELOCITY;
       goTo(far || flick ? (e.translationX < 0 ? idx + 1 : idx - 1) : idx);
     });
-
-  const toggleFocus = (id: string) => {
-    haptic("light");
-    setFocus(prev => prev.includes(id) ? prev.filter(f => f !== id) : [...prev, id]);
-  };
 
   /**
    * Finish, then go straight to RECEIVE.
@@ -451,39 +453,10 @@ export default function OnboardingScreen() {
               </View>
               <Text style={S.closing}>Not a streak for the sake of a streak.</Text>
               <Text style={S.closingStrong}>A record of who you've been becoming.</Text>
-              <CTA label="NEXT" onPress={() => goTo(at("personalize"))} S={S} />
+              <CTA label="NEXT" onPress={() => goTo(at("reflectionTime"))} S={S} />
             </Page>
 
-            {/* ── 10 · Personalize ─────────────────────────────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === at("personalize")} S={S}>
-              <Text style={S.title}>What are you trying to become better at?</Text>
-              <Text style={S.lead}>Choose what matters most right now.</Text>
-              <View style={S.chips}>
-                {FOCUS_OPTIONS.map(o => {
-                  const on = focus.includes(o.id);
-                  return (
-                    <Pressable
-                      key={o.id}
-                      onPress={() => toggleFocus(o.id)}
-                      style={[S.chip, on && {
-                        backgroundColor: colors.primarySoft, borderColor: colors.primary,
-                      }]}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                    >
-                      <Text style={[S.chipText, on && {
-                        color: colors.primaryText, fontWeight: "800",
-                      }]}>
-                        {o.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <CTA label="CONTINUE" onPress={() => goTo(at("reflectionTime"))} S={S} />
-            </Page>
-
-            {/* ── 11 · Reflection time ─────────────────────────────────── */}
+            {/* ── 10 · Reflection time ─────────────────────────────────── */}
             <Page width={W} bottom={insets.bottom} active={idx === at("reflectionTime")} S={S}>
               <Text style={S.title}>{REFLECTION_TIME_COPY.title}</Text>
               <Text style={S.lead}>{REFLECTION_TIME_COPY.lead}</Text>
@@ -513,7 +486,7 @@ export default function OnboardingScreen() {
               </Pressable>
             </Page>
 
-            {/* ── 13 · Ready ───────────────────────────────────────────── */}
+            {/* ── 12 · Ready ───────────────────────────────────────────── */}
             <Page width={W} bottom={insets.bottom} active={idx === last} S={S}>
               <BrandLogo active={idx === last} width={W * 0.6} dark={darkMode} style={S.finalLogo} />
               <Text style={S.hero}>Don't become better someday.</Text>

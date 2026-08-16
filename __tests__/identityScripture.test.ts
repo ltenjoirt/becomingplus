@@ -434,71 +434,121 @@ describe("the wheel's wider set", () => {
   });
 });
 
-describe("the wheel itself", () => {
+describe("the identity wheel", () => {
   const wheel = () =>
     require("fs").readFileSync(
-      require("path").join(__dirname, "..", "components/IdentityWheel.tsx"), "utf8");
+      require("path").join(__dirname, "..", "components/IdentityList.tsx"), "utf8");
   const screen = () =>
     require("fs").readFileSync(
       require("path").join(__dirname, "..", "app/today.tsx"), "utf8");
 
-  it("shows five rows and snaps to exactly one", () => {
+  it("shows five words, with a fixed band in the middle", () => {
     const s = wheel();
     expect(s).toContain("export const VISIBLE_ROWS = 5");
+    expect(s).toContain("export const WHEEL_HEIGHT = ROW_HEIGHT * VISIBLE_ROWS");
+    expect(s).toContain("const PAD = (WHEEL_HEIGHT - ROW_HEIGHT) / 2");
+    // The band is positioned, not rendered per row — it never moves.
+    expect(s).toMatch(/band: \{\s*position: "absolute", top: PAD, height: ROW_HEIGHT,/);
+    // Narrower than the wheel, so it reads as a selection zone not a banner.
+    expect(s).toContain("left: 44, right: 44,");
+  });
+
+  it("fades with distance from the band", () => {
+    const s = wheel();
+    expect(s).toContain("outputRange: [0, 0.16, 0.5, 1, 0.5, 0.16, 0],");
+    expect(s).toContain("outputRange: [0.84, 0.92, 1, 0.92, 0.84],");
+  });
+
+  it("has ONE source of truth for POSITION", () => {
+    // Position comes from the scroll offset and nothing else: the fade and the
+    // scale are native interpolations of it. The only state is which word is in
+    // the band, which paints a colour and never moves anything.
+    const s = wheel();
+    expect(s).toContain("const scrollY = useRef(new Animated.Value(0)).current;");
+    expect(s).toContain("useNativeDriver: true,");
+    expect(s).toContain("opacity: scrollY.interpolate({");
+    expect(s).toContain("scale: scrollY.interpolate({");
+    // No state holds an offset, and nothing animates position in JS.
+    expect(s).not.toMatch(/useState<number>\(\s*0\s*\)/);
+    expect(s).not.toContain("useNativeDriver: false");
+  });
+
+  it("tells the parent NOTHING while the finger is down", () => {
+    const s = wheel();
+    const listener = s.slice(s.indexOf("listener: ("), s.indexOf("), [options.length, scrollY]"));
+    expect(listener).not.toContain("onChange");
+    expect(listener).not.toContain("scrollTo");
+    // Handed up from the end events instead — a slow release ends at
+    // onScrollEndDrag, a flick at onMomentumScrollEnd.
+    expect(s).toContain("onScrollEndDrag={commit}");
+    expect(s).toContain("onMomentumScrollEnd={commit}");
+  });
+
+  it("never repositions the wheel mid-gesture", () => {
+    const s = wheel();
+    expect(s).toContain("if (dragging.current || value === emitted.current) return;");
+    expect(s).toContain("onScrollBeginDrag={onBegin}");
+  });
+
+  it("snaps only after the finger lifts", () => {
+    // The native picker pairing. Both apply to deceleration, never to a drag.
+    const s = wheel();
     expect(s).toContain("snapToInterval={ROW_HEIGHT}");
     expect(s).toContain('decelerationRate="fast"');
-    // Padded by two rows top and bottom, so the first and last words can reach
-    // the centre band.
-    expect(s).toContain("paddingVertical: ROW_HEIGHT * 2");
   });
 
-  it("makes the centre row the selection — larger, bolder, in brand blue", () => {
+  it("renders each identity exactly ONCE", () => {
+    // THE REGRESSION THIS EXISTS FOR.
+    //
+    // This was a two-layer picker: the column drawn plain, then drawn again in
+    // blue inside a clipped band window. Both were opaque at the centre, so the
+    // selected word rendered twice, stacked — doubled and blurry. One Text per
+    // identity now, styled by `selected`.
     const s = wheel();
-    expect(s).toContain("if (distance === 0) return { opacity: 1,    scale: 1,    weight: \"800\" }");
-    expect(s).toContain("selected ? colors.primaryText : colors.foreground");
-    // Neighbours dim, and everything beyond fades further.
-    expect(s).toMatch(/distance === 1.*opacity: 0\.55/);
-    expect(s).toMatch(/opacity: 0\.24/);
-  });
-
-  it("ticks once per word, using the app's own haptics", () => {
-    const s = wheel();
-    expect(s).toContain('haptic("light")');
-    expect(s).toContain("lastHaptic.current !== next");
-  });
-
-  it("is a picker, not a slot machine", () => {
-    const s = wheel();
-    for (const forbidden of ["Infinity", "loop", "%  options.length", "Animated.loop"]) {
-      expect({ forbidden, present: s.includes(forbidden) })
-        .toEqual({ forbidden, present: false });
+    expect((s.match(/<Text/g) ?? []).length).toBe(1);
+    expect((s.match(/<Word/g) ?? []).length).toBe(1);
+    expect(s).toContain("style={selected ? chosen : plain}");
+    // Nothing that could stack a second copy over the first.
+    for (const gone of ["window: {", 'overflow: "hidden"', "const column",
+                        "Animated.multiply(scrollY, -1)", "textShadow"]) {
+      expect({ gone, present: s.includes(gone) }).toEqual({ gone, present: false });
     }
+    // Exactly one absolutely-positioned element, and it is the empty band.
+    expect((s.match(/position: "absolute"/g) ?? []).length).toBe(1);
   });
 
-  it("keeps the words the interface — no icons, no emoji, no extra colour", () => {
+  it("keeps the selected treatment", () => {
     const s = wheel();
-    expect(s).not.toMatch(/Ionicons|MaterialCommunityIcons|LinearGradient/);
-    expect(s).not.toMatch(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
-    // Theme tokens only, so both appearances follow the system.
-    expect(s.match(/#[0-9A-Fa-f]{6}/g)).toBeNull();
+    expect(s).toContain("backgroundColor: c.primarySoft,");
+    expect(s).toMatch(/wordSelected: \{[\s\S]*?color: c\.primaryText, fontWeight: "800",/);
+    expect(s).toContain('textAlign: "center"');
   });
 
-  it("replaced the grid on the BECOME step, and nothing else", () => {
+  it("carries Something else as the last word ON the wheel", () => {
+    // Not a button pinned beneath it — every option is chosen the same way.
     const s = screen();
-    expect(s).toContain("<IdentityWheel");
-    expect(s).not.toContain("S.identityGrid");
+    expect(s).toContain("[...IDENTITY_WORDS, TODAY_COPY.become.writeOwn] as const");
+    expect(s).toContain("options={IDENTITY_OPTIONS_WITH_OWN}");
+    expect(s).toContain("if (w === TODAY_COPY.become.writeOwn) { setIdentity(\"\"); setWritingIdentity(true); return; }");
+  });
+
+  it("sits in the middle of the space above the CTA", () => {
+    const s = screen();
+    expect(s).toContain('wheelCentre: { flex: 1, justifyContent: "center" }');
+    expect(s).toContain("<View style={S.wheelCentre}>");
+  });
+
+  it("replaced the wheel on the BECOME step, and nothing else", () => {
+    const s = screen();
+    expect(s).toContain("<IdentityList");
+    expect(s).not.toContain("<IdentityWheel");
     expect(s).not.toContain("IDENTITY_OPTIONS.map");
-    // The other three steps are untouched.
+    expect(s).toContain("TODAY_COPY.become.title");
+    expect(s).toContain("TODAY_COPY.become.subtitle");
+    expect(s).toContain("label={becomeCta(identity)}");
     expect(s).toContain("STEP 2 · RECEIVE");
     expect(s).toContain("STEP 3 · CARRY");
     expect(s).toContain("STEP 4 · LIVE");
-  });
-
-  it("keeps Something else, and the typed identity flowing through", () => {
-    const s = screen();
-    expect(s).toContain("TODAY_COPY.become.writeOwn");
-    expect(s).toContain("setWritingIdentity(true)");
-    expect(s).toContain("commitStep(withIdentity(state, identity))");
   });
 });
 
@@ -523,5 +573,39 @@ describe("the CTA names the choice", () => {
   it("falls back before anything is chosen", () => {
     expect(becomeCta("")).toBe(TODAY_COPY.become.cta);
     expect(becomeCta(undefined)).toBe(TODAY_COPY.become.cta);
+  });
+});
+
+// ── The selection maths ─────────────────────────────────────────────────────
+//
+// `indexAtOffset` is what turns a scroll position into the highlighted word.
+// It is pure and exported precisely so this can be checked without a device.
+describe("which identity is in the selection zone", () => {
+  const { indexAtOffset, ROW_HEIGHT } = require("../components/IdentityList");
+  const N = 53;
+
+  it("selects the row sitting in the zone", () => {
+    expect(indexAtOffset(0, N)).toBe(0);
+    expect(indexAtOffset(ROW_HEIGHT, N)).toBe(1);
+    expect(indexAtOffset(ROW_HEIGHT * 7, N)).toBe(7);
+  });
+
+  it("changes at the halfway point, so the blue moves with the finger", () => {
+    // Just under half a row in, the first word is still the choice; just over,
+    // the next one is. That is the moment the highlight and the CTA flip.
+    expect(indexAtOffset(ROW_HEIGHT * 0.49, N)).toBe(0);
+    expect(indexAtOffset(ROW_HEIGHT * 0.51, N)).toBe(1);
+    expect(indexAtOffset(ROW_HEIGHT * 1.51, N)).toBe(2);
+  });
+
+  it("reaches the very first and very last identity", () => {
+    expect(indexAtOffset(-40, N)).toBe(0);                  // rubber-band at the top
+    expect(indexAtOffset(ROW_HEIGHT * (N - 1), N)).toBe(N - 1);
+    expect(indexAtOffset(ROW_HEIGHT * 999, N)).toBe(N - 1); // rubber-band at the end
+  });
+
+  it("walks every one of the 53 in order", () => {
+    const seen = Array.from({ length: N }, (_, i) => indexAtOffset(i * ROW_HEIGHT, N));
+    expect(seen).toEqual([...Array(N).keys()]);
   });
 });

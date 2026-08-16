@@ -20,7 +20,7 @@ import type { BecomingAreaId } from "./becomingAreas";
 export type OnboardingStepId =
   | "welcome" | "name" | "idea" | "system"
   | "become" | "receive" | "carry" | "live" | "reflect"
-  | "calendar" | "personalize" | "reflectionTime" | "ready";
+  | "calendar" | "reflectionTime" | "ready";
 
 export const ONBOARDING_STEPS: OnboardingStepId[] = [
   // "name" sits second, right after the welcome: it is the only thing the app
@@ -28,7 +28,11 @@ export const ONBOARDING_STEPS: OnboardingStepId[] = [
   // after it — and the whole daily loop — can greet them by name.
   "welcome", "name", "idea", "system",
   "become", "receive", "carry", "live", "reflect",
-  "calendar", "personalize", "reflectionTime", "ready",
+  // "personalize" was removed: it asked what the user wanted to become
+  // better at, which the daily "Who do you need to be today?" screen now asks
+  // directly and per-day. See FOCUS_OPTIONS below, which survives for the
+  // stored answers of users who went through the old flow.
+  "calendar", "reflectionTime", "ready",
 ];
 
 export const TOTAL_ONBOARDING_STEPS = ONBOARDING_STEPS.length;
