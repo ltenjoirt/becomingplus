@@ -1,6 +1,6 @@
 import { useRef, useEffect } from "react";
 import { View, Animated } from "react-native";
-import { Tabs, useRouter, usePathname } from "expo-router";
+import { Tabs, usePathname } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTheme } from "../../context/ThemeContext";
 
@@ -24,27 +24,11 @@ import { useTheme } from "../../context/ThemeContext";
 // navigation decision that has not been made yet, not an accident.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const TAB_ROUTES = ["index", "goals", "me"] as const;
-type TabRoute = typeof TAB_ROUTES[number];
-
 const TAB_MEMORY_KEY = "@usplus_last_tab";
 
-function routeToHref(route: TabRoute): string {
-  return route === "index" ? "/(tabs)/" : `/(tabs)/${route}`;
-}
 
-function pathnameToIdx(pathname: string): number {
-  // Expo Router exposes pathnames like "/", "/(tabs)/goals", "/goals", etc.
-  if (pathname === "/" || pathname === "/(tabs)" || pathname === "/(tabs)/" || pathname.endsWith("/index")) return 0;
-  // Match the LAST path segment exactly. A substring check was safe with three
-  // long route names but isn't with five — "me" appears inside plenty of paths.
-  const segment = pathname.split("?")[0].replace(/\/+$/, "").split("/").pop() ?? "";
-  const i = TAB_ROUTES.indexOf(segment as TabRoute);
-  return i > 0 ? i : 0;
-}
 
 export default function TabsLayout() {
-  const router   = useRouter();
   const pathname = usePathname();
   const { colors } = useTheme();
 
@@ -59,21 +43,20 @@ export default function TabsLayout() {
     ]).start();
   }, [pathname]);
 
-  // Persist last tab across app restarts (unchanged)
+  // ── The tab memory is retired ────────────────────────────────────────────
+  //
+  // This stored the last tab and `router.replace`d back to it on launch. That
+  // made sense when a bottom bar existed. It does not now: `index` is the only
+  // tab with an entry point and the rest are registered `href: null`, so anyone
+  // whose saved value was `goals` or `me` — from any older build — was replaced
+  // onto a screen with no tab bar and no way back out.
+  //
+  // The key is CLEARED once rather than merely ignored, so a user already
+  // carrying a stale value is fixed on their next launch instead of keeping a
+  // dead pointer forever. Nothing writes it again.
   useEffect(() => {
-    AsyncStorage.setItem(TAB_MEMORY_KEY, pathname).catch(() => {});
-  }, [pathname]);
-
-  // Restore last tab on first mount, only if different from default (unchanged)
-  useEffect(() => {
-    AsyncStorage.getItem(TAB_MEMORY_KEY).then(saved => {
-      if (!saved) return;
-      const savedIdx = pathnameToIdx(saved);
-      if (savedIdx > 0) {
-        router.replace(routeToHref(TAB_ROUTES[savedIdx]) as any);
-      }
-    }).catch(() => {});
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    AsyncStorage.removeItem(TAB_MEMORY_KEY).catch(() => {});
+  }, []);
 
   // Both wrappers and the tab scenes are painted explicitly.
   //

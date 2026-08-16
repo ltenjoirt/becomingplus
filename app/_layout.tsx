@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { Stack, useRouter, usePathname } from "expo-router";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { View, ActivityIndicator, Modal, Text, Pressable, StyleSheet, TextInput, Share, Animated, Image, useWindowDimensions, KeyboardAvoidingView, Platform } from "react-native";
+import { View, ActivityIndicator, Modal, Text, Pressable, TextInput, Share, Animated, Image, useWindowDimensions, KeyboardAvoidingView, Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
@@ -18,26 +18,11 @@ import { useLocalDateKey } from "../lib/dailyCycle";
 import { FirstNamePrompt } from "../components/FirstNamePrompt";
 import { isUsableFirstName } from "../constants/onboardingFlow";
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
-import { ChallengesProvider } from "../context/ChallengesContext";
 import { GoalsProvider, useGoals } from "../context/GoalsContext";
 import { StreakProvider } from "../context/StreakContext";
 import { NotificationsProvider, useNotifications } from "../context/NotificationsContext";
-import { CheckInProvider } from "../context/CheckInContext";
-import { NudgesProvider } from "../context/NudgesContext";
-import { FitnessProvider } from "../context/FitnessContext";
-import { DevotionalProvider } from "../context/DevotionalContext";
-import { LivingFaithProvider } from "../context/LivingFaithContext";
-import { FaithJourneyProvider } from "../context/FaithJourneyContext";
-import { SpeakLifeProvider } from "../context/SpeakLifeContext";
-import { WisdomProvider } from "../context/WisdomContext";
-import { MyThreeProvider } from "../context/MyThreeContext";
-import { GrowthWheelProvider } from "../context/GrowthWheelContext";
-import { SingleSeasonProvider } from "../context/SingleSeasonContext";
-import { DatingToolkitProvider } from "../context/DatingToolkitContext";
 import { TodayProvider, useToday } from "../context/TodayContext";
 import { RecalibrateProvider } from "../context/RecalibrateContext";
-import { JourneyProvider } from "../context/JourneyContext";
-import { ConnectProvider } from "../context/ConnectContext";
 import { InspirationProvider } from "../context/InspirationContext";
 import { SelfChallengeProvider } from "../context/SelfChallengeContext";
 import { Notifications } from "../lib/notificationService";
@@ -46,7 +31,6 @@ import { Ionicons } from "@expo/vector-icons";
 import Onboarding from "./onboarding";
 import { startupDestination, dailyLaunchDestination } from "../lib/startupRouting";
 import { useReflectionReminder } from "../lib/useReflectionReminder";
-import FirstJourney from "./first-journey";
 import { generateNudges } from "../lib/accountabilityEngine";
 import { signalProvidersUnmounted } from "../lib/deletionState";
 import { claimLaunch, launchClaimed } from "../lib/launchIntent";
@@ -363,7 +347,7 @@ function AppShell() {
   const {
     onboardingComplete, isLoaded,
     user, accountId, updateUser,
-    isDeletingAccount, firstJourneyComplete, firstJourneyStarted,
+    isDeletingAccount,
   } = useUser();
   const { colors } = useTheme();
 
@@ -502,24 +486,18 @@ function AppShell() {
       </SafeAreaView>
     );
   } else {
-    // ── First Journey: RETIRED (Becoming+) ────────────────────────────────
+    // ── First Journey: REMOVED (Becoming+) ────────────────────────────────
     //
-    // The one-time "Welcome to Before+ / Your First Journey" overlay is no
-    // longer part of the experience. It was couple-era Before+ ("Strong
-    // relationships are not built in one big moment", "your first steps
-    // together") and it put a Day 1 checklist — a required gratitude entry and
-    // a full devotional — between onboarding and the actual product.
-    //
-    // Becoming+ opens straight into the loop and teaches itself:
+    // The one-time "Welcome to Before+ / Your First Journey" overlay was
+    // couple-era Before+ — a post-PAIRING Day 1 checklist (a required gratitude
+    // entry and a full devotional) sitting between onboarding and the product.
+    // Becoming+ is solo and opens straight into the loop:
     //   finish onboarding → Today → RECEIVE.
     //
-    // Hard-disabled rather than deleted. `app/first-journey.tsx`, the
-    // `firstJourneyComplete` / `firstJourneyStarted` flags, and every user's
-    // stored value are all left exactly as they are, so this is one constant
-    // away from being reversible and the old code can be swept safely later.
-    const FIRST_JOURNEY_ENABLED = false;
-    const showFirstJourney =
-      FIRST_JOURNEY_ENABLED && !firstJourneyComplete && !firstJourneyStarted;
+    // It was hard-disabled behind a constant for one release; the route,
+    // its overlay and the transient `firstJourneyStarted` flag are now deleted.
+    // `firstJourneyComplete` survives only because app/devotional.tsx still
+    // calls markFirstJourneyComplete() — it goes with that cluster.
 
     // Stack at root means sub-screens pushed from tabs (memories, plans, calendar, etc.)
     // become real stack screens above the tabs — router.back() returns to the originating tab.
@@ -557,11 +535,6 @@ function AppShell() {
         <DailyFlowLauncher />
         <AccountabilityChecker />
         <NotificationResponseHandler />
-        {showFirstJourney && (
-          <View style={StyleSheet.absoluteFill}>
-            <FirstJourney />
-          </View>
-        )}
       </>
     );
   }
@@ -591,25 +564,10 @@ function ProvidersUnmountSignal() {
 function AuthenticatedApp() {
   return (
     <GoalsProvider>
-    <ChallengesProvider>
     <StreakProvider>
       <NotificationsProvider>
-        <CheckInProvider>
-        <NudgesProvider>
-    <FitnessProvider>
-    <DevotionalProvider>
-    <FaithJourneyProvider>
-    <LivingFaithProvider>
-    <SpeakLifeProvider>
-    <WisdomProvider>
-    <MyThreeProvider>
-    <GrowthWheelProvider>
-    <SingleSeasonProvider>
-    <DatingToolkitProvider>
     <TodayProvider>
     <RecalibrateProvider>
-    <JourneyProvider>
-    <ConnectProvider>
     <InspirationProvider>
     <SelfChallengeProvider>
         <StatusBar style="auto" />
@@ -618,25 +576,10 @@ function AuthenticatedApp() {
         <ProvidersUnmountSignal />
     </SelfChallengeProvider>
     </InspirationProvider>
-    </ConnectProvider>
-    </JourneyProvider>
     </RecalibrateProvider>
     </TodayProvider>
-    </DatingToolkitProvider>
-    </SingleSeasonProvider>
-    </GrowthWheelProvider>
-    </MyThreeProvider>
-    </WisdomProvider>
-    </SpeakLifeProvider>
-    </LivingFaithProvider>
-    </FaithJourneyProvider>
-    </DevotionalProvider>
-    </FitnessProvider>
-        </NudgesProvider>
-        </CheckInProvider>
       </NotificationsProvider>
     </StreakProvider>
-    </ChallengesProvider>
     </GoalsProvider>
   );
 }

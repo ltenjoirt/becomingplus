@@ -258,10 +258,6 @@ type UserContextType = {
   // finishes that flow and is idempotent/safe to call repeatedly.
   firstJourneyComplete:     boolean;
   markFirstJourneyComplete: () => Promise<void>;
-  // Transient (in-memory) "inside the guided flow" signal — hides the welcome
-  // overlay without marking the journey complete. See startFirstJourney().
-  firstJourneyStarted:      boolean;
-  startFirstJourney:        () => void;
 };
 
 // v5 — Before+ solo model. The v4 record held couple/pairing state that no
@@ -293,14 +289,12 @@ const Ctx = createContext<UserContextType>({
   setReflectionTime: () => {},
   markOnboardingComplete: () => {},
   firstJourneyComplete: false, markFirstJourneyComplete: async () => {},
-  firstJourneyStarted: false, startFirstJourney: () => {},
 });
 
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const [user,               setUser]               = useState<UserProfile | null>(null);
   const [onboardingComplete, setOnboardingComplete] = useState(false);
   const [firstJourneyComplete, setFirstJourneyComplete] = useState(false);
-  const [firstJourneyStarted,  setFirstJourneyStarted]  = useState(false);
   // Persistent "onboarding was EVER completed" flag (backed by ONBOARDED_FLAG_KEY,
   // a key SEPARATE from the profile record so it survives a Sign Out wipe). Drives
   // the signed-out root route: a returning signed-out user who previously
@@ -914,9 +908,10 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   // then flips the reactive flag — so a caller (the devotional completion) can
   // await it and, on failure, keep the user on the completion state with a Retry
   // rather than navigating. Rolls the ref back on failure so nothing is left
-  // half-marked. (The transient firstJourneyStarted flag keeps the welcome
-  // overlay hidden throughout, so a failed persist never re-shows the welcome
-  // mid-flow.)
+  // half-marked.
+  //
+  // The welcome overlay this once gated is gone (see app/_layout.tsx); the only
+  // remaining caller is app/devotional.tsx, so this retires with that cluster.
   const markFirstJourneyComplete = async (): Promise<void> => {
     firstJourneyCompleteRef.current = true;   // save() reads the ref → must be set first
     try {
@@ -928,19 +923,12 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // Transient (in-memory) signal that the user TAPPED "Begin Day 1" and is now
-  // inside the guided flow (gratitude → devotional). Hides the welcome overlay
-  // WITHOUT marking the journey complete. Resets on app restart (so an
-  // interrupted flow re-shows the welcome) and on account reset.
-  const startFirstJourney = () => setFirstJourneyStarted(true);
-
   const resetApp = () => {
     resolvedUidRef.current = null;   // a later re-sign-in (even same uid) must re-load its Firestore profile
     setUser(null);                                          // name, profile photo, account id, priorities, cached profile
     setAuthSnapshot({ signedIn: false, isAnonymous: true }); // Firebase user + hasRealAccount / account-type state
     setOnboardingComplete(false);
     setFirstJourneyComplete(false);
-    setFirstJourneyStarted(false);
     firstJourneyCompleteRef.current = false;
     setOnboardingProgress(PROGRESS_DEFAULT);
     progressRef.current = PROGRESS_DEFAULT;
@@ -966,7 +954,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       setReflectionTime,
       markOnboardingComplete,
       firstJourneyComplete, markFirstJourneyComplete,
-      firstJourneyStarted, startFirstJourney,
     }}>
       {children}
     </Ctx.Provider>
