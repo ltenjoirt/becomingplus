@@ -283,12 +283,12 @@ export const IDENTITY_OPTIONS = [
   { id: "idt_respectful",  word: "Respectful",    meaning: "Treat everyone as someone." },
   { id: "idt_responsible", word: "Responsible",   meaning: "Own your part of it." },
   { id: "idt_consistent",  word: "Consistent",    meaning: "Do it again today." },
-  { id: "idt_intentional", word: "Intentional",   meaning: "Decide instead of drifting." },
-  { id: "idt_dependable",  word: "Dependable",    meaning: "Be where you said you'd be." },
+  { id: "idt_intentional", word: "Purposeful",   meaning: "Know why you're doing it." },
+  { id: "idt_dependable",  word: "Reliable",    meaning: "Be where you said you'd be." },
   { id: "idt_thoughtful",  word: "Thoughtful",    meaning: "Think of them before yourself." },
   { id: "idt_supportive",  word: "Supportive",    meaning: "Show up for someone's thing." },
   { id: "idt_confident",   word: "Confident",     meaning: "Speak without shrinking." },
-  { id: "idt_diligent",    word: "Diligent",      meaning: "Finish it properly." },
+  { id: "idt_diligent",    word: "Hardworking",      meaning: "Put the hours in today." },
   { id: "idt_teachable",   word: "Teachable",     meaning: "Take the correction." },
   { id: "idt_joyful",      word: "Joyful",        meaning: "Bring the mood, don't wait for it." },
   { id: "idt_peaceful",    word: "Peaceful",      meaning: "Refuse to escalate." },
@@ -332,6 +332,13 @@ export const IDENTITY_OPTIONS = [
   { id: "idt_bt_commun",   word: "Better Communicator", meaning: "Say the thing clearly." },
   { id: "idt_mr_forgive",  word: "More Forgiving",      meaning: "Stop rehearsing what they did." },
   { id: "idt_mr_encour",   word: "More Encouraging",    meaning: "Name what you see in them." },
+
+  // The WORK & PURPOSE category — who I am in what I'm responsible for.
+  { id: "idt_productiv", word: "Productive",          meaning: "Finish what you started." },
+  { id: "idt_prepared", word: "Prepared",            meaning: "Get ready before you need to be." },
+  { id: "idt_excellent", word: "Excellent",           meaning: "Do it properly, not just done." },
+  { id: "idt_steward", word: "Good Steward",        meaning: "Take care of what you were given." },
+  { id: "idt_servlead", word: "Servant Leader",      meaning: "Lead by doing the unseen part." },
 ] as const satisfies readonly IdentityOption[];
 
 /** Every word BECOME offers. A custom identity is any string that isn't one. */

@@ -43,10 +43,10 @@
 
 import type { ProverbTheme } from "./proverbs";
 
-export type IdentityCategory = "faith" | "character" | "relationships";
+export type IdentityCategory = "faith" | "character" | "relationships" | "work";
 
 /** The filter row, in order. ALL is not a category — it is the absence of one. */
-export const IDENTITY_FILTERS = ["all", "faith", "character", "relationships"] as const;
+export const IDENTITY_FILTERS = ["all", "faith", "character", "relationships", "work"] as const;
 export type IdentityFilter = (typeof IDENTITY_FILTERS)[number];
 
 export const IDENTITY_FILTER_LABEL: Record<IdentityFilter, string> = {
@@ -54,6 +54,7 @@ export const IDENTITY_FILTER_LABEL: Record<IdentityFilter, string> = {
   faith:         "FAITH",
   character:     "CHARACTER",
   relationships: "RELATIONSHIPS",
+  work:          "WORK & PURPOSE",
 };
 
 export type LibraryIdentity = {
@@ -112,8 +113,6 @@ export const IDENTITY_LIBRARY: LibraryIdentity[] = [
 
   // ── Relationships ─────────────────────────────────────────────────────────
   { word: "Compassionate",    category: "relationships" },
-  { word: "Servant-Hearted",  category: "relationships",
-    themes: ["generosity", "relationships", "humility", "friendship"] },
   { word: "Respectful",       category: "relationships" },
   { word: "Slow to Anger",    category: "relationships" },
   // The thirteen ROLE identities. Named for who you are TO someone, where the
@@ -132,6 +131,20 @@ export const IDENTITY_LIBRARY: LibraryIdentity[] = [
   { word: "Better Communicator", category: "relationships" },
   { word: "More Forgiving",      category: "relationships" },
   { word: "More Encouraging",    category: "relationships" },
+  // ── Work & Purpose ────────────────────────────────────────────────────────
+  // Who I am in what I am responsible for. Deliberately not job-specific: these
+  // read the same for school, a business, a household or a calling.
+  { word: "Hardworking",    category: "work" },
+  { word: "Focused",        category: "work" },
+  { word: "Responsible",    category: "work" },
+  { word: "Reliable",       category: "work" },
+  { word: "Productive",     category: "work" },
+  { word: "Prepared",       category: "work" },
+  { word: "Teachable",      category: "work" },
+  { word: "Excellent",      category: "work" },
+  { word: "Good Steward",   category: "work" },
+  { word: "Servant Leader", category: "work" },
+  { word: "Purposeful",     category: "work" },
 ];
 
 /**

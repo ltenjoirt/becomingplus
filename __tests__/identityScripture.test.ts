@@ -68,7 +68,7 @@ describe("today's Proverbs chapter is searched first", () => {
   it("uses a genuine match from the day's own chapter", () => {
     // The 12th → Proverbs 12, whose passages are about correction and counsel.
     // An identity with no curated pool, so the chapter rule is what runs.
-    const r = scriptureForIdentity({ dateKey: on(12), identity: "Teachable" });
+    const r = scriptureForIdentity({ dateKey: on(12), identity: "Thoughtful" });
     expect(r.source).toBe("todays_chapter");
     expect(r.passage!.reference).toMatch(/^Proverbs 12:/);
     expect(matchesGenuinely(r.passage!, r.themes)).toBe(true);

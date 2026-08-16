@@ -826,7 +826,7 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
   //
   // Giving time, attention, resources, encouragement or help unselfishly.
   Generous: {
-    foundationScriptures: ["p043", "p031", "ver_34", "ver_19", "p007", "p036", "ver_09", "ver_46"],
+    foundationScriptures: ["p043", "p031", "ver_34", "ver_07", "p007", "p036", "ver_09", "ver_46"],
     quotes: [
       "What is in my hands today is for someone else too.",
       "Open hands hold more than clenched ones.",
@@ -1413,7 +1413,7 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
 
   // ── MORE ENCOURAGING ──────────────────────────────────────────
   "More Encouraging": {
-    foundationScriptures: ["rel_34", "rel_35", "rel_30", "ver_46", "ver_31", "ver_19", "p031", "ver_34"],
+    foundationScriptures: ["rel_34", "rel_35", "rel_30", "ver_46", "ver_31", "ver_19", "p031", "p048"],
     quotes: [
       "Unspecific praise is heard as politeness, not encouragement.",
       "Effort is the part they can repeat tomorrow.",
@@ -1443,6 +1443,404 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Thank someone for something they do routinely and unnoticed.",
       "Tell someone what you believe they could become.",
       "Leave a note where somebody will find it after you have gone.",
+    ],
+  },
+
+  // ══ THE WORK & PURPOSE CATEGORY ════════════════════════════════════════════
+  //
+  // Who I am in what I am responsible for. Deliberately NOT job-specific: every
+  // Thought, Tip and Speak Life line here reads the same for school, a business,
+  // a household, a calling or unpaid work. No card assumes an office, a manager,
+  // a salary or a commute.
+  //
+  // Scripture leans on `constants/purposeScripture`, a fourth pool added for
+  // this category — stewardship, calling, craftsmanship and serving leadership
+  // appear nowhere in the first three. Overlap between these identities is
+  // intentional (Ecclesiastes 9:10 grounds both Hardworking and Productive) but
+  // no two identities share a line of feed content.
+
+  // ── HARDWORKING ───────────────────────────────────────────────
+  "Hardworking": {
+    foundationScriptures: ["wp_13", "wp_14", "wp_18", "wp_20", "wp_25", "wp_26", "wp_05", "ver_47"],
+    quotes: [
+      "Small work done consistently becomes something significant.",
+      "The hand is what decides it, not the intention behind it.",
+      "Doing it badly and undoing it are closer than they feel.",
+      "Nobody is coming to do the unglamorous part for you.",
+      "Effort you only give when watched is not effort, it is performance.",
+      "The ordinary field in front of you beats the exciting one elsewhere.",
+      "Most of what looks like talent up close is just hours.",
+      "Tired is not the same as finished.",
+    ],
+    affirmations: [
+      "I work faithfully even when nobody is watching.",
+      "I can put the hours in today.",
+      "I can start while I still feel tired.",
+      "I am willing to do the boring part.",
+      "I can give this my full effort.",
+      "I would rather be worn out than idle.",
+      "I show up on the days that do not feel special.",
+      "I am building something with today.",
+    ],
+    tips: [
+      "Clear the oldest job on your list before you add a new one.",
+      "Do the least appealing task on your list first today.",
+      "Work for one uninterrupted hour with nothing else open.",
+      "Stay ten minutes past the point where you wanted to stop.",
+      "Redo the one thing you know you rushed.",
+      "Pick up the job everyone has been walking past.",
+      "Do the part of today's work that nobody will ever see.",
+      "Write down what you actually finished today, not what you planned.",
+    ],
+  },
+
+  // ── FOCUSED ───────────────────────────────────────────────────
+  "Focused": {
+    foundationScriptures: ["wp_24", "wp_15", "wp_09", "ver_16", "p044", "p022", "ver_17", "p032"],
+    quotes: [
+      "Attention is the scarcest thing you own.",
+      "You cannot do the important thing and the easy thing at once.",
+      "Every switch costs more than the minute it takes.",
+      "Nehemiah did not argue with the distraction; he named the work.",
+      "Half-attention gives you half the result and all of the time.",
+      "The thing you keep almost starting is the thing to start.",
+      "A day with one finished thing beats a day with nine opened ones.",
+      "Busy and focused are not the same condition.",
+    ],
+    affirmations: [
+      "I can give this one thing my whole attention.",
+      "I do not have to answer that right now.",
+      "I can finish before I begin again.",
+      "I can protect this hour.",
+      "I am not available to every interruption.",
+      "I can come back to it later.",
+      "I know what matters most today.",
+      "I can stay on the wall.",
+    ],
+    tips: [
+      "Put your phone in another room for the next forty-five minutes.",
+      "Close every tab except the one you are actually working in.",
+      "Name the one thing that must get done today, before you open anything.",
+      "Turn off notifications until lunch.",
+      "Work in one sitting until the task is finished, not until you are bored.",
+      "Say no to one request today so the main thing survives.",
+      "Clear your desk of everything that belongs to a different job.",
+      "Set a timer and do not move until it goes off.",
+    ],
+  },
+
+  // ── RESPONSIBLE ───────────────────────────────────────────────
+  "Responsible": {
+    foundationScriptures: ["wp_03", "wp_16", "ver_29", "p047", "p050", "p3101", "p501", "ver_27"],
+    quotes: [
+      "Owning your part is faster than explaining it.",
+      "The small things reveal what you would do with large ones.",
+      "Blame changes nothing that ownership would not change better.",
+      "Nobody is checking, and it still belongs to you.",
+      "An excuse costs less today and more every day after.",
+      "What you agreed to is a debt until it is done.",
+      "Reliable people are just people who stopped negotiating with themselves.",
+      "The job is not over when the interesting part ends.",
+    ],
+    affirmations: [
+      "I own my part without an excuse attached.",
+      "I can be trusted with what is mine.",
+      "I will do what I said I would do.",
+      "I do not need to be reminded.",
+      "I can carry this without complaining about it.",
+      "I am answerable for how this turns out.",
+      "I finish what belongs to me.",
+      "I do not need chasing.",
+    ],
+    tips: [
+      "Own one mistake today out loud, with no reason attached.",
+      "Do the thing you agreed to before anyone has to chase you for it.",
+      "Take back one task you quietly hoped someone else would pick up.",
+      "Check the thing you assumed was handled.",
+      "Reply to the message you have been leaving unanswered.",
+      "Finish the paperwork you have been avoiding.",
+      "Tell someone the truth about a deadline you are going to miss.",
+      "Write down every commitment you made this week and check them off.",
+    ],
+  },
+
+  // ── RELIABLE ──────────────────────────────────────────────────
+  "Reliable": {
+    foundationScriptures: ["wp_01", "ver_29", "p019", "p047", "wp_03", "ver_27", "p024", "p501"],
+    quotes: [
+      "Being trusted is built from small kept promises, not large ones.",
+      "People remember whether you turned up, long after they forget why.",
+      "The one who is faithful with a few things gets handed more.",
+      "Consistency is a kindness you do to everyone around you.",
+      "A promise you might keep is worse than one you did not make.",
+      "Trust takes years to build and one no-show to dent.",
+      "Being on time is a way of saying their time counts.",
+      "The person who always shows up changes what a group can attempt.",
+    ],
+    affirmations: [
+      "I am becoming someone others can depend on.",
+      "I am predictable in the way that helps people.",
+      "I am worth planning around.",
+      "I can be trusted with the small thing.",
+      "I am on time because their hours matter.",
+      "I do not overpromise.",
+      "I am steady whether or not I feel steady.",
+      "I am someone people can plan around.",
+    ],
+    tips: [
+      "Turn up five minutes early to the next thing you committed to.",
+      "Say no today to something you would probably not deliver.",
+      "Confirm you are coming before they wonder whether you are.",
+      "Keep the small promise you made that nobody would notice you breaking.",
+      "Put every commitment you made today into your calendar before bed.",
+      "Tell someone now if you are going to be late, not when you already are.",
+      "Do the thing you promised last week, today.",
+      "Follow through on the offer you made in passing.",
+    ],
+  },
+
+  // ── PRODUCTIVE ────────────────────────────────────────────────
+  "Productive": {
+    foundationScriptures: ["wp_21", "wp_26", "wp_12", "ver_16", "p039", "p044", "wp_05", "p038"],
+    quotes: [
+      "Motion and progress are different things.",
+      "A finished small thing outranks an unfinished large one.",
+      "Planning can become the most comfortable way to avoid the work.",
+      "You will not out-organise a task you keep not starting.",
+      "The goal is output, not the feeling of being busy.",
+      "Chasing fantasies costs the same hours as tilling the field.",
+      "Done is a real state; nearly done is not.",
+      "What gets finished is what gets counted.",
+    ],
+    affirmations: [
+      "I can finish what I started today.",
+      "I would rather complete one thing than open three.",
+      "I can start before I feel ready.",
+      "I am making real progress today.",
+      "I can turn this plan into a first step.",
+      "I do not confuse busy with useful.",
+      "I can ship it as it is.",
+      "I am moving something forward today.",
+    ],
+    tips: [
+      "Finish the task that is closest to done before opening a new one.",
+      "Write tomorrow's three priorities before you close today.",
+      "Break the thing you are avoiding into a step that takes ten minutes.",
+      "Delete or delegate one item from your list instead of carrying it again.",
+      "Ship the version that is good enough and stop polishing it.",
+      "Do the two-minute jobs now instead of listing them.",
+      "Start the hardest task first, before your energy goes.",
+      "Set an end time for today's work and stop when you reach it.",
+    ],
+  },
+
+  // ── PREPARED ──────────────────────────────────────────────────
+  "Prepared": {
+    foundationScriptures: ["wp_09", "wp_08", "p017", "p042", "p050", "ver_16", "p029", "p037"],
+    quotes: [
+      "Counting the cost is ordinary sense, not pessimism.",
+      "Most panics are just decisions that were left too late.",
+      "Ready is a thing you become in advance or not at all.",
+      "The work you do the night before buys back the morning.",
+      "You cannot improvise your way through something you never learned.",
+      "Preparation is invisible until the moment it is the only thing that matters.",
+      "Deciding in advance is how you avoid deciding while tired.",
+      "Knowing what you have is the first part of managing it.",
+    ],
+    affirmations: [
+      "I can get ready before I need to be.",
+      "I do not have to be caught out by this.",
+      "I can think it through now instead of later.",
+      "I know what is coming this week.",
+      "I can do the groundwork today.",
+      "I am ready for the part I can see.",
+      "I would rather prepare than react.",
+      "I can decide this before the moment arrives.",
+    ],
+    tips: [
+      "Lay out everything you need for tomorrow morning before you sleep.",
+      "Read the agenda before the meeting, not during it.",
+      "Write down the three questions you expect to be asked.",
+      "Look at the whole week today and find where it will go wrong.",
+      "Do the first ten minutes of tomorrow's hardest job tonight.",
+      "Check what you actually have before you commit to it.",
+      "Decide now what you will do when the thing you are dreading happens.",
+      "Pack the bag, print the form, or charge the thing tonight.",
+    ],
+  },
+
+  // ── TEACHABLE ─────────────────────────────────────────────────
+  "Teachable": {
+    foundationScriptures: ["p003", "ver_37", "p051", "p902", "p001", "p010", "p037", "p016"],
+    quotes: [
+      "Being corrected today is cheaper than being wrong for a year.",
+      "The fastest learners are the ones least invested in being right.",
+      "You cannot learn something you are busy defending.",
+      "Feedback is information before it is judgement.",
+      "The expert who stopped asking questions stopped a while ago.",
+      "Someone in the room knows the thing you are missing.",
+      "Defending yourself is how you stay exactly the same.",
+      "Being new at something is the price of ever being good at it.",
+    ],
+    affirmations: [
+      "I can take a correction and use it.",
+      "I do not have to be the most experienced person here.",
+      "I can say that I am stuck.",
+      "I am willing to be a beginner.",
+      "I am here to get better, not to look capable.",
+      "I would rather learn than look capable.",
+      "I can change my mind with new information.",
+      "I would rather improve than defend.",
+    ],
+    tips: [
+      "Ask one person what you are getting wrong, and do not defend the answer.",
+      "Ask for the explanation you have been pretending to follow.",
+      "Take notes in a conversation where you would normally just nod.",
+      "Ask someone junior to you how they would do it.",
+      "Read or watch something about the part of your work you avoid.",
+      "Sit with a piece of criticism for a day before responding to it.",
+      "Ask a follow-up question instead of moving to your own point.",
+      "Try the method you were sceptical about, properly, once.",
+    ],
+  },
+
+  // ── EXCELLENT ─────────────────────────────────────────────────
+  "Excellent": {
+    foundationScriptures: ["wp_06", "wp_07", "wp_19", "wp_23", "wp_22", "ver_12", "ver_48", "p047"],
+    quotes: [
+      "Excellence is a habit long before it is a reputation.",
+      "Skill opens doors that ambition only knocks on.",
+      "Good enough is a decision, so make it deliberately.",
+      "The last ten percent is what people actually remember.",
+      "Craft is what you do when the deadline already passed.",
+      "Nobody notices the care until they see work without it.",
+      "Rushed and finished are not the same as done well.",
+      "Doing it properly is a form of respect for whoever receives it.",
+    ],
+    affirmations: [
+      "I can do today's work with excellence.",
+      "I will not hand over something I am embarrassed by.",
+      "I am not in a hurry to be finished.",
+      "I care how this is made, not just that it is.",
+      "I can do this properly.",
+      "I am not finished when it merely works.",
+      "I put my name on this.",
+      "I can raise the standard here.",
+    ],
+    tips: [
+      "Check the thing you were about to send, once more, properly.",
+      "Fix the small flaw you were hoping nobody would notice.",
+      "Take the extra ten minutes on the part people will see first.",
+      "Ask someone whose standard is higher than yours to look at it.",
+      "Do the finishing touches you normally skip when you are tired.",
+      "Redo the piece you know you rushed last week.",
+      "Tidy the work you are handing to someone else before you hand it over.",
+      "Name one thing about today's work you would do better, and do it.",
+    ],
+  },
+
+  // ── GOOD STEWARD ──────────────────────────────────────────────
+  "Good Steward": {
+    foundationScriptures: ["wp_02", "wp_17", "wp_08", "wp_03", "ver_29", "p007", "p025", "ver_07"],
+    quotes: [
+      "What you were given is not the same as what you own.",
+      "How you handle small money predicts how you handle everything.",
+      "Most things are lost to inattention rather than disaster.",
+      "A gift you never use was still entrusted to you.",
+      "Looking after it well is quieter work than acquiring more.",
+      "Time is the resource you cannot get a second allocation of.",
+      "Managing what you have beats wishing for what you do not.",
+      "Care shows up in maintenance, not in acquisition.",
+    ],
+    affirmations: [
+      "I can take good care of what I have been given.",
+      "I am managing this, not owning it.",
+      "I can look after what is in front of me.",
+      "I know what I actually have.",
+      "I can use my gifts rather than store them.",
+      "I am trustworthy with small amounts.",
+      "I can make what I have go further.",
+      "I will leave this better than I found it.",
+    ],
+    tips: [
+      "Check the state of one thing you have been neglecting.",
+      "Look at exactly what you spent this week, without flinching.",
+      "Maintain something today instead of replacing it.",
+      "Use one skill you have been leaving unused.",
+      "Cancel or repair one thing that has been quietly costing you.",
+      "Give away something useful that you are not using.",
+      "Track where your hours actually went today.",
+      "Put something aside today, however small the amount.",
+    ],
+  },
+
+  // ── SERVANT LEADER ────────────────────────────────────────────
+  "Servant Leader": {
+    foundationScriptures: ["wp_04", "wp_22", "wp_16", "wp_02", "ver_15", "p026", "ver_34", "p3101"],
+    quotes: [
+      "The route to the front runs through serving the people already there.",
+      "People copy what you do long before they weigh what you said.",
+      "Authority is lent by the people who agree to follow.",
+      "The leader who does the unseen part changes what a team believes is normal.",
+      "Taking the blame and sharing the credit is the whole job.",
+      "Nobody follows someone who has never carried anything heavy.",
+      "Going first is more persuasive than being right.",
+      "A title tells people where you sit, not whether to trust you.",
+    ],
+    affirmations: [
+      "I can lead by doing the part nobody sees.",
+      "I can go first.",
+      "I take the blame and pass on the credit.",
+      "I am here to make them better at this.",
+      "I can serve the people I am responsible for.",
+      "I would rather they get the recognition.",
+      "I can do the job I would ask of anyone.",
+      "I lead by what I am willing to carry.",
+    ],
+    tips: [
+      "Do the least glamorous job on your team today, without announcing it.",
+      "Give the credit for something to the person who actually did it.",
+      "Take the blame publicly for something that went wrong on your watch.",
+      "Ask someone you lead what would make their week easier, then do it.",
+      "Clear an obstacle for someone instead of asking them to work around it.",
+      "Stay behind and finish the part nobody wants to do.",
+      "Let someone else make the decision and back them in it.",
+      "Do the task you would never ask anyone else to do.",
+    ],
+  },
+
+  // ── PURPOSEFUL ────────────────────────────────────────────────
+  "Purposeful": {
+    foundationScriptures: ["wp_10", "wp_11", "wp_15", "wp_12", "p044", "ver_17", "p022", "p3001"],
+    quotes: [
+      "Knowing why makes the boring parts survivable.",
+      "The work was prepared before you were.",
+      "Drifting is a decision that gets made by not making one.",
+      "A goal you are moving toward is different from one you are hoping for.",
+      "Planning your course and trusting the outcome are not opposites.",
+      "Most days do not feel meaningful and still are.",
+      "Your labour counts whether or not today felt like it counted.",
+      "What you give your years to is what you will have given them to.",
+    ],
+    affirmations: [
+      "I know why I am doing this.",
+      "I am not drifting today.",
+      "I can choose what this day is for.",
+      "I was made for good work.",
+      "I can press on toward something.",
+      "I am not wasting these years.",
+      "I can plan and still hold it loosely.",
+      "I am spending today on purpose.",
+    ],
+    tips: [
+      "Write one sentence on why today's main task matters, then do it.",
+      "Cut one thing from this week that is not taking you anywhere.",
+      "Name what you want to be true in a year, and do one thing toward it.",
+      "Ask whether the thing you are about to start is worth the hours.",
+      "Spend fifteen minutes on the long-term thing before the urgent one.",
+      "Say out loud who today's work is actually for.",
+      "Choose the harder task that matters over the easy one that does not.",
+      "Look at your calendar and find the hour that serves nothing.",
     ],
   },
 };

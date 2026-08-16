@@ -24,12 +24,12 @@ const code = (rel: string) =>
 const DAY = "2026-08-15";
 
 // ── 1. The catalogue ────────────────────────────────────────────────────────
-describe("the library holds 36 identities in three categories", () => {
-  it("shows all 36 under ALL", () => {
-    expect(IDENTITY_LIBRARY).toHaveLength(36);
-    expect(identitiesForFilter("all")).toHaveLength(36);
+describe("the library holds 46 identities in four categories", () => {
+  it("shows all 46 under ALL", () => {
+    expect(IDENTITY_LIBRARY).toHaveLength(46);
+    expect(identitiesForFilter("all")).toHaveLength(46);
     // No duplicates.
-    expect(new Set(IDENTITY_LIBRARY.map(i => i.word)).size).toBe(36);
+    expect(new Set(IDENTITY_LIBRARY.map(i => i.word)).size).toBe(46);
   });
 
   it("filters to the right words for each category", () => {
@@ -42,26 +42,32 @@ describe("the library holds 36 identities in three categories", () => {
       "Peaceful", "Joyful",
     ]);
     expect(identitiesForFilter("relationships").map(i => i.word)).toEqual([
-      // The four surviving original words — relational TRAITS that no role
-      // identity covers. Loving, Understanding, Encouraging and Quick to Listen
-      // were retired as duplicates of the roles below.
-      "Compassionate", "Servant-Hearted", "Respectful", "Slow to Anger",
+      // The surviving original words — relational TRAITS that no role identity
+      // covers. Loving, Understanding, Encouraging and Quick to Listen were
+      // retired as duplicates of the roles below; Servant-Hearted became
+      // Servant Leader and moved to WORK & PURPOSE.
+      "Compassionate", "Respectful", "Slow to Anger",
       // The thirteen ROLE identities added with the RELATIONSHIPS category.
       "Better Husband", "Better Wife", "Better Father", "Better Mother",
       "Better Son", "Better Daughter", "Better Brother", "Better Sister",
       "Better Friend", "Better Listener", "Better Communicator",
       "More Forgiving", "More Encouraging",
     ]);
-    // The three categories account for every word, once.
-    const grouped = (["faith", "character", "relationships"] as const)
+    expect(identitiesForFilter("work").map(i => i.word)).toEqual([
+      "Hardworking", "Focused", "Responsible", "Reliable", "Productive",
+      "Prepared", "Teachable", "Excellent", "Good Steward", "Servant Leader",
+      "Purposeful",
+    ]);
+    // The four categories account for every word, once.
+    const grouped = (["faith", "character", "relationships", "work"] as const)
       .flatMap(f => identitiesForFilter(f));
-    expect(grouped).toHaveLength(36);
+    expect(grouped).toHaveLength(46);
   });
 
-  it("offers ALL first, then the three categories", () => {
-    expect(IDENTITY_FILTERS).toEqual(["all", "faith", "character", "relationships"]);
+  it("offers ALL first, then the four categories", () => {
+    expect(IDENTITY_FILTERS).toEqual(["all", "faith", "character", "relationships", "work"]);
     expect(Object.values(IDENTITY_FILTER_LABEL))
-      .toEqual(["ALL", "FAITH", "CHARACTER", "RELATIONSHIPS"]);
+      .toEqual(["ALL", "FAITH", "CHARACTER", "RELATIONSHIPS", "WORK & PURPOSE"]);
   });
 
   it("gives every one of them real, identity-anchored content", () => {
@@ -96,9 +102,13 @@ describe("browsing is separate from choosing", () => {
       .map(i => i.word);
     // FAITH and CHARACTER are fully selectable; only Relationships still holds
     // browse-only words.
-    expect(browseOnly).toEqual(["Servant-Hearted"]);
-    for (const word of [...identitiesForFilter("faith"), ...identitiesForFilter("character")]
-           .map(i => i.word)) {
+    // Every library word is now selectable — WORK & PURPOSE made the last
+    // browse-only word (Servant-Hearted -> Servant Leader) a picker entry.
+    expect(browseOnly).toEqual([]);
+    for (const word of [
+      ...identitiesForFilter("faith"), ...identitiesForFilter("character"),
+      ...identitiesForFilter("relationships"), ...identitiesForFilter("work"),
+    ].map(i => i.word)) {
       expect({ word, selectable: (IDENTITY_WORDS as readonly string[]).includes(word) })
         .toEqual({ word, selectable: true });
     }
@@ -216,8 +226,10 @@ describe("the library is one reusable system", () => {
   it("takes one entry to add an identity", () => {
     expect(libraryEntryFor("patient")?.category).toBe("character");
     expect(libraryEntryFor("Better Listener")?.category).toBe("relationships");
+    expect(libraryEntryFor("Good Steward")?.category).toBe("work");
     // Retired as a duplicate of Better Listener.
     expect(libraryEntryFor("Quick to Listen")).toBeUndefined();
+    expect(libraryEntryFor("Servant-Hearted")).toBeUndefined();
     expect(libraryEntryFor("Nonexistent")).toBeUndefined();
     expect(read("constants/identityLibrary.ts")).toContain("Adding an identity");
   });

@@ -34,6 +34,7 @@ import {
   IDENTITY_THEMES, CONCEPT_KEYWORDS, FALLBACK_PASSAGES, fallbackPassageById,
 } from "../constants/identityScripture";
 import { relationshipPassageById } from "../constants/relationshipScripture";
+import { purposePassageById } from "../constants/purposeScripture";
 import { IDENTITY_WORDS, type IdentityWord } from "../constants/todayContent";
 import { libraryEntryFor } from "../constants/identityLibrary";
 import { foundationScripturesFor } from "../constants/identityContent";
@@ -258,16 +259,17 @@ export function scriptureForIdentity(o: IdentityDraw): IdentityScripture {
  * A day's record only stores the id, so this is what lets an archived day that
  * received a fallback verse still render its Scripture.
  *
- * Three pools now: Proverbs, the broader-Bible fallback pool, and the relational
- * pool added for the RELATIONSHIPS identities (marriage, parenting, honouring a
- * parent, siblings, friendship — none of which the first two contain). Order is
- * irrelevant to correctness because ids are unique across all three, and a test
- * holds them unique.
+ * Four pools now: Proverbs, the broader-Bible fallback pool, the relational pool
+ * added for RELATIONSHIPS (marriage, parenting, honouring a parent, siblings)
+ * and the work-and-purpose pool added for WORK & PURPOSE (stewardship, calling,
+ * craftsmanship, serving leadership). Order is irrelevant to correctness because
+ * ids are unique across all four, and a test holds them unique.
  */
 export function anyScriptureById(id?: string | null): ProverbPassage | null {
   if (!id) return null;
   return ALL_PASSAGES.find(p => p.id === id)
     ?? fallbackPassageById(id)
     ?? relationshipPassageById(id)
+    ?? purposePassageById(id)
     ?? null;
 }

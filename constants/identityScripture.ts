@@ -62,12 +62,12 @@ export const IDENTITY_THEMES: Record<IdentityWord, ProverbTheme[]> = {
   Respectful:      ["humility", "communication", "relationships", "character"],
   Responsible:     ["responsibility", "integrity", "work", "discipline"],
   Consistent:      ["discipline", "responsibility", "work", "patience"],
-  Intentional:     ["decisions", "discipline", "wisdom", "character"],
-  Dependable:      ["responsibility", "integrity", "discipline", "friendship"],
+  Purposeful:     ["decisions", "discipline", "wisdom", "character"],
+  Reliable:      ["responsibility", "integrity", "discipline", "friendship"],
   Thoughtful:      ["listening", "relationships", "generosity", "wisdom"],
   Supportive:      ["friendship", "relationships", "generosity", "listening"],
   Confident:       ["character", "faith", "decisions", "integrity"],
-  Diligent:        ["work", "discipline", "responsibility", "patience"],
+  Hardworking:        ["work", "discipline", "responsibility", "patience"],
   Teachable:       ["humility", "listening", "wisdom", "character"],
   Joyful:          ["character", "relationships", "faith", "generosity"],
   Peaceful:        ["conflict", "patience", "self_control", "relationships"],
@@ -113,6 +113,15 @@ export const IDENTITY_THEMES: Record<IdentityWord, ProverbTheme[]> = {
   "Better Communicator": ["communication", "wisdom", "listening", "relationships"],
   "More Forgiving":      ["conflict", "relationships", "humility", "generosity"],
   "More Encouraging":    ["communication", "generosity", "relationships", "friendship"],
+
+  // ── The WORK & PURPOSE category ───────────────────────────────────────────
+  // Leads with what the word is most about, then narrows — same rule as every
+  // category before it. Existing themes only; no new ProverbTheme was invented.
+  Productive:       ["work", "discipline", "decisions", "responsibility"],
+  Prepared:         ["decisions", "responsibility", "wisdom", "discipline"],
+  Excellent:        ["work", "character", "integrity", "discipline"],
+  "Good Steward":   ["responsibility", "money", "integrity", "faith"],
+  "Servant Leader": ["humility", "generosity", "relationships", "responsibility"],
 };
 
 /**

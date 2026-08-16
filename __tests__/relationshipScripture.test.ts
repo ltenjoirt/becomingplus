@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { RELATIONSHIP_PASSAGES, relationshipPassageById } from "../constants/relationshipScripture";
+import { PURPOSE_PASSAGES, purposePassageById } from "../constants/purposeScripture";
 import { FALLBACK_PASSAGES } from "../constants/identityScripture";
 import { ALL_PASSAGES } from "../constants/proverbs";
 import { anyScriptureById } from "../lib/identityScripture";
@@ -45,14 +46,21 @@ describe("the relational pool is well-formed", () => {
     expect(curly).toEqual([]);
   });
 
-  it("writes each verse once, across all three pools", () => {
-    const ids = [...ALL_PASSAGES, ...FALLBACK_PASSAGES, ...RELATIONSHIP_PASSAGES].map(p => p.id);
+  it("writes each verse once, across all four pools", () => {
+    const all = [...ALL_PASSAGES, ...FALLBACK_PASSAGES, ...RELATIONSHIP_PASSAGES, ...PURPOSE_PASSAGES];
+    const ids = all.map(p => p.id);
     expect(new Set(ids).size).toBe(ids.length);
-    // And no reference is duplicated INTO this pool from the two older ones —
-    // one verse, one proofread copy.
+    // The two pools ADDED for the identity library introduce no duplicate
+    // reference — one verse, one proofread copy. Scoped to the new pools on
+    // purpose: constants/proverbs and the verse.ts-derived fallback pool have
+    // shared 16 references (Proverbs 15:1, 27:17, …) since long before this
+    // work, and re-pointing content at one id or the other is not this test's
+    // job. What must not happen is a THIRD copy arriving with a new pool.
     const older = new Set([...ALL_PASSAGES, ...FALLBACK_PASSAGES].map(p => p.reference));
-    const dupes = RELATIONSHIP_PASSAGES.filter(p => older.has(p.reference)).map(p => p.reference);
-    expect(dupes).toEqual([]);
+    const added = [...RELATIONSHIP_PASSAGES, ...PURPOSE_PASSAGES];
+    const addedRefs = added.map(p => p.reference);
+    expect(added.filter(p => older.has(p.reference)).map(p => p.reference)).toEqual([]);
+    expect([...new Set(addedRefs.filter((r, i) => addedRefs.indexOf(r) !== i))]).toEqual([]);
   });
 
   it("resolves through the one resolver every other passage uses", () => {
@@ -70,6 +78,29 @@ describe("the relational pool is well-formed", () => {
     );
     const orphans = RELATIONSHIP_PASSAGES.filter(p => !cited.has(p.id)).map(p => p.id);
     expect(orphans).toEqual([]);
+  });
+
+  it("holds the work-and-purpose pool to the same rules", () => {
+    expect(PURPOSE_PASSAGES).toHaveLength(26);
+    for (const p of PURPOSE_PASSAGES) {
+      expect({ id: p.id, ok: /^[1-3]? ?[A-Z][a-z]+ \d+:\d+(-\d+)?$/.test(p.reference) })
+        .toEqual({ id: p.id, ok: true });
+      expect({ id: p.id, verse: p.verse }).toEqual({ id: p.id, verse: p.reference.split(":")[1] });
+      expect({ id: p.id, themes: p.themes.length > 0 }).toEqual({ id: p.id, themes: true });
+      expect({ id: p.id, text: (p.text[DEFAULT_TRANSLATION_ID] ?? "").length > 0 })
+        .toEqual({ id: p.id, text: true });
+      expect({ id: p.id, resolved: anyScriptureById(p.id)?.reference })
+        .toEqual({ id: p.id, resolved: p.reference });
+    }
+    // Same straight-apostrophe convention.
+    expect(PURPOSE_PASSAGES.filter(p => /[\u2018\u2019]/.test(p.text[DEFAULT_TRANSLATION_ID] ?? "")).map(p => p.id))
+      .toEqual([]);
+    // Nothing unused.
+    const cited = new Set(
+      Object.values(IDENTITY_CONTENT).flatMap(c => [...(c?.foundationScriptures ?? [])]),
+    );
+    expect(PURPOSE_PASSAGES.filter(p => !cited.has(p.id)).map(p => p.id)).toEqual([]);
+    expect(purposePassageById("nope")).toBeUndefined();
   });
 
   it("leaves the already-proofread pools untouched", () => {

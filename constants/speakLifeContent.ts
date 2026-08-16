@@ -312,12 +312,12 @@ export const IDENTITY_AFFIRMATIONS: Record<string, string> = {
   Respectful:    "I can treat everyone I meet today as someone, not something.",
   Responsible:   "I will own my part without an excuse attached.",
   Consistent:    "I am becoming someone who does it again today.",
-  Intentional:   "I will decide how today goes instead of drifting through it.",
-  Dependable:    "I will be where I said I would be, when I said I would.",
+  "Purposeful":   "I will decide how today goes instead of drifting through it.",
+  "Reliable":    "I will be where I said I would be, when I said I would.",
   Thoughtful:    "I can think of someone else before I think of myself.",
   Supportive:    "I can show up for what matters to someone else today.",
   Confident:     "I can speak without shrinking and ask without apologising.",
-  Diligent:      "I will finish it properly, not just quickly.",
+  "Hardworking":      "I will finish it properly, not just quickly.",
   Teachable:     "I am becoming someone who can hear it without defending.",
   Joyful:        "I can bring the mood today instead of waiting for one.",
   Peaceful:      "I can refuse to escalate, even when I could win.",
@@ -354,6 +354,13 @@ export const IDENTITY_AFFIRMATIONS: Record<string, string> = {
   "Better Communicator": "I can say the real thing clearly and kindly.",
   "More Forgiving":      "I can stop rehearsing what they did to me.",
   "More Encouraging":    "I can say out loud the good I see in people.",
+
+  // ── The WORK & PURPOSE category ───────────────────────────────────────────
+  Productive:       "I can finish what I started today.",
+  Prepared:         "I can get ready before I need to be.",
+  Excellent:        "I can do today's work with excellence.",
+  "Good Steward":   "I can take good care of what I have been given.",
+  "Servant Leader": "I can lead by doing the part nobody sees.",
 };
 
 /** Speak Life's own cap, so an identity line can never overflow the card. */

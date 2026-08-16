@@ -71,6 +71,20 @@ describe("an identity has four groups", () => {
     }
   });
 
+  it("never puts the same verse in one pool twice", () => {
+    // Two ids can be the SAME passage: constants/proverbs and the verse.ts
+    // fallback pool have shared 16 references since long before the identity
+    // library, so p019 and ver_28 are both Proverbs 22:1. A curated pool that
+    // picks up both shows the user the same verse on two different days and
+    // looks like a rotation bug rather than a content one. This has already
+    // been caught twice by hand; it is a test now.
+    for (const [word, entry] of Object.entries(IDENTITY_CONTENT) as [string, IdentityContent][]) {
+      const refs = entry.foundationScriptures.map(id => anyScriptureById(id)!.reference);
+      const dupes = [...new Set(refs.filter((r, i) => refs.indexOf(r) !== i))];
+      expect({ word, dupes }).toEqual({ word, dupes: [] });
+    }
+  });
+
   it("references Scripture by id, and writes no verse", () => {
     // The app has one proofread copy of every verse; this file is not a second.
     // A citation may sit in the comment beside an id — that is what makes the
@@ -131,21 +145,24 @@ describe("Foundation Scripture is separated from the feed", () => {
 
 // ── 3. One identity at a time ───────────────────────────────────────────────
 describe("the migration can proceed one identity at a time", () => {
-  it("has moved FAITH, CHARACTER and the RELATIONSHIPS roles so far", () => {
-    // Patient + 6 Faith + 12 Character + 13 Relationships roles.
+  it("has moved FAITH, CHARACTER, RELATIONSHIPS and WORK & PURPOSE so far", () => {
+    // Patient + 6 Faith + 12 Character + 13 Relationships + 11 Work & Purpose.
     // Character is 12, not 13: `Forgiving` was retired into `More Forgiving`
     // during the Relationships cleanup, its curated pools merged across.
-    expect(Object.keys(IDENTITY_CONTENT)).toHaveLength(32);
+    // Work & Purpose is 11, not 12: `Hardworking` and `Diligent` were the same
+    // word in two registers, so Diligent was renamed rather than duplicated.
+    expect(Object.keys(IDENTITY_CONTENT)).toHaveLength(43);
     for (const word of [
       "Patient", "Prayerful", "Kind", "Self-Controlled", "Joyful",
       "Better Husband", "Better Mother", "Better Listener", "More Forgiving",
+      "Hardworking", "Good Steward", "Servant Leader", "Purposeful", "Teachable",
     ]) {
       expect({ word, migrated: hasIdentityContent(word) }).toEqual({ word, migrated: true });
     }
     // The FOUR surviving original relationship words are traits rather than
     // roles and cover concepts no role identity does. They stay on the legacy
     // table and still produce a full feed from there.
-    for (const word of ["Compassionate", "Respectful", "Servant-Hearted"]) {
+    for (const word of ["Compassionate", "Respectful", "Slow to Anger"]) {
       expect({ word, migrated: hasIdentityContent(word) }).toEqual({ word, migrated: false });
     }
   });
@@ -197,7 +214,12 @@ describe("the migration can proceed one identity at a time", () => {
     expect(identityPiecesFor("qwertyuiop")).toEqual([]);
     // Retired in the Relationships cleanup — gone from BOTH tables, so a saved
     // day that still names one falls back to themes rather than half-resolving.
-    for (const gone of ["Loving", "Understanding", "Encouraging"]) {
+    for (const gone of [
+      "Loving", "Understanding", "Encouraging",
+      // Renamed in the WORK & PURPOSE pass — Diligent -> Hardworking,
+      // Dependable -> Reliable, Intentional -> Purposeful.
+      "Diligent", "Dependable", "Intentional",
+    ]) {
       expect({ gone, pieces: identityPiecesFor(gone) }).toEqual({ gone, pieces: [] });
     }
   });
