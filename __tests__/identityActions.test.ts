@@ -256,16 +256,19 @@ describe("every identity has practices of its own", () => {
   it("takes the least recently used once every practice has been given", () => {
     // Day eight returns to day one's, not to whichever scored best — otherwise
     // the top-scoring practice would reappear every day from then on.
+    // Derived from the pool, not hard-coded: the cycle is however many
+    // practices the identity has, so growing the library cannot break this.
+    const pool = actionsForIdentity("Patient", true).length;
     const recent: string[] = [];
-    for (let d = 1; d <= 8; d++) {
+    for (let d = 1; d <= pool + 1; d++) {
       const picked = actionForFoundation({
         identity: "Patient", themes: IDENTITY_THEMES.Patient,
-        dateKey: `2026-08-0${d}`, recentIds: [...recent].reverse(),
+        dateKey: `2026-08-${String(d).padStart(2, "0")}`, recentIds: [...recent].reverse(),
       })!;
       recent.push(picked.id);
     }
-    expect(recent[7]).toBe(recent[0]);
-    expect(new Set(recent.slice(0, 7)).size).toBe(7);
+    expect(recent[pool]).toBe(recent[0]);
+    expect(new Set(recent.slice(0, pool)).size).toBe(pool);
   });
 
   it("never borrows another identity's action for a built-in one", () => {
@@ -276,6 +279,24 @@ describe("every identity has practices of its own", () => {
         })!;
         expect({ word, d, got: picked.identity }).toEqual({ word, d, got: word });
       }
+    }
+  });
+
+  it("gives every selectable identity at least ten tasks", () => {
+    // The Phase 3 floor. Ten is what makes a fortnight of daily practice
+    // possible without the same task returning.
+    for (const word of IDENTITY_WORDS) {
+      const n = (ACTIONS_BY_IDENTITY[word] ?? []).length;
+      expect({ word, tasks: n >= 10 }).toEqual({ word, tasks: true });
+    }
+  });
+
+  it("leaves a solo user something to practice", () => {
+    // Not every task may require another person to be reachable. Someone
+    // working alone all day must still be able to practice any identity.
+    for (const word of IDENTITY_WORDS) {
+      const solo = (ACTIONS_BY_IDENTITY[word] ?? []).filter(a => !a.needsSomeone).length;
+      expect({ word, solo: solo >= 4 }).toEqual({ word, solo: true });
     }
   });
 

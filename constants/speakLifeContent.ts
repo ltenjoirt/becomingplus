@@ -352,6 +352,11 @@ export const IDENTITY_AFFIRMATIONS: Record<string, string> = {
   Excellent:        "I can do today's work with excellence.",
   "Good Steward":   "I can take good care of what I have been given.",
   "Servant Leader": "I can lead by doing the part nobody sees.",
+
+  // ── The MINDSET category ──────────────────────────────────────────────────
+  Resilient:    "I can begin again, however today went.",
+  "Self-Aware": "I can see myself honestly and still like who I am becoming.",
+  Adaptable:    "I can change my approach without losing my direction.",
 };
 
 /** Speak Life's own cap, so an identity line can never overflow the card. */

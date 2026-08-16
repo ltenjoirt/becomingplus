@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { RELATIONSHIP_PASSAGES, relationshipPassageById } from "../constants/relationshipScripture";
 import { PURPOSE_PASSAGES, purposePassageById } from "../constants/purposeScripture";
+import { MINDSET_PASSAGES, mindsetPassageById } from "../constants/mindsetScripture";
 import { FALLBACK_PASSAGES } from "../constants/identityScripture";
 import { ALL_PASSAGES } from "../constants/proverbs";
 import { anyScriptureById } from "../lib/identityScripture";
@@ -46,8 +47,9 @@ describe("the relational pool is well-formed", () => {
     expect(curly).toEqual([]);
   });
 
-  it("writes each verse once, across all four pools", () => {
-    const all = [...ALL_PASSAGES, ...FALLBACK_PASSAGES, ...RELATIONSHIP_PASSAGES, ...PURPOSE_PASSAGES];
+  it("writes each verse once, across all five pools", () => {
+    const all = [...ALL_PASSAGES, ...FALLBACK_PASSAGES, ...RELATIONSHIP_PASSAGES,
+                 ...PURPOSE_PASSAGES, ...MINDSET_PASSAGES];
     const ids = all.map(p => p.id);
     expect(new Set(ids).size).toBe(ids.length);
     // The two pools ADDED for the identity library introduce no duplicate
@@ -57,7 +59,7 @@ describe("the relational pool is well-formed", () => {
     // work, and re-pointing content at one id or the other is not this test's
     // job. What must not happen is a THIRD copy arriving with a new pool.
     const older = new Set([...ALL_PASSAGES, ...FALLBACK_PASSAGES].map(p => p.reference));
-    const added = [...RELATIONSHIP_PASSAGES, ...PURPOSE_PASSAGES];
+    const added = [...RELATIONSHIP_PASSAGES, ...PURPOSE_PASSAGES, ...MINDSET_PASSAGES];
     const addedRefs = added.map(p => p.reference);
     expect(added.filter(p => older.has(p.reference)).map(p => p.reference)).toEqual([]);
     expect([...new Set(addedRefs.filter((r, i) => addedRefs.indexOf(r) !== i))]).toEqual([]);
@@ -101,6 +103,27 @@ describe("the relational pool is well-formed", () => {
     );
     expect(PURPOSE_PASSAGES.filter(p => !cited.has(p.id)).map(p => p.id)).toEqual([]);
     expect(purposePassageById("nope")).toBeUndefined();
+  });
+
+  it("holds the mindset pool to the same rules", () => {
+    expect(MINDSET_PASSAGES).toHaveLength(13);
+    for (const p of MINDSET_PASSAGES) {
+      expect({ id: p.id, ok: /^[1-3]? ?[A-Z][a-z]+ \d+:\d+(-\d+)?$/.test(p.reference) })
+        .toEqual({ id: p.id, ok: true });
+      expect({ id: p.id, verse: p.verse }).toEqual({ id: p.id, verse: p.reference.split(":")[1] });
+      expect({ id: p.id, themes: p.themes.length > 0 }).toEqual({ id: p.id, themes: true });
+      expect({ id: p.id, text: (p.text[DEFAULT_TRANSLATION_ID] ?? "").length > 0 })
+        .toEqual({ id: p.id, text: true });
+      expect({ id: p.id, resolved: anyScriptureById(p.id)?.reference })
+        .toEqual({ id: p.id, resolved: p.reference });
+    }
+    expect(MINDSET_PASSAGES.filter(p => /[\u2018\u2019]/.test(p.text[DEFAULT_TRANSLATION_ID] ?? "")).map(p => p.id))
+      .toEqual([]);
+    const cited = new Set(
+      Object.values(IDENTITY_CONTENT).flatMap(c => [...(c?.foundationScriptures ?? [])]),
+    );
+    expect(MINDSET_PASSAGES.filter(p => !cited.has(p.id)).map(p => p.id)).toEqual([]);
+    expect(mindsetPassageById("nope")).toBeUndefined();
   });
 
   it("leaves the already-proofread pools untouched", () => {

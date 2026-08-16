@@ -64,6 +64,22 @@ export const CONTENT_STANDARD = {
   /** Minimum entries in each of the four pools. */
   min: 8,
   /**
+   * TIP shares THOUGHT's higher floor — see minThoughts below.
+   */
+  minTips: 10,
+  /** SPEAK LIFE shares the same floor. */
+  minAffirmations: 10,
+  /**
+   * THOUGHT has its own, higher floor.
+   *
+   * It is the pool the Carry feed leans on hardest and the one the user reads
+   * as "a short piece of wisdom to carry", so it was raised to ten while the
+   * other three stayed at eight. Kept as a separate number rather than lifting
+   * `min`, so raising the bar for one pool does not silently demand new
+   * Scripture, Tips and Speak Life lines for all fifty-three identities.
+   */
+  minThoughts: 10,
+  /**
    * The longest a card may be.
    *
    * A card gets a whole screen and about three seconds. Patient's longest is
@@ -202,6 +218,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Hurry turns small problems into emergencies.",
       "The delay is not the problem. My hurry is.",
       "Rushing a person is a way of telling them they do not matter.",
+      "Not everything needs your immediate reaction.",
+      "You can be frustrated without becoming reactive.",
+      "Waiting well is part of becoming patient.",
     ],
 
     // Small and concrete — a way to be patient for ten seconds, not an
@@ -216,6 +235,8 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "If a message makes you angry, wait an hour before you reply.",
       "When you hit traffic or a queue today, put your phone away and just wait.",
       "Let the person behind you go first at least once today.",
+      "When you feel rushed, slow your breathing before you respond.",
+      "Give people a little more time than you think they should need.",
     ],
 
     // First person, present tense, short enough to say out loud or think.
@@ -229,6 +250,8 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I am not in a hurry with people.",
       "I can wait without resenting the wait.",
       "I will listen before I respond.",
+      "I am becoming someone people do not feel rushed by.",
+      "I am learning to give people the time I would want myself.",
     ],
   },
   // ── FAITHFUL ──────────────────────────────────────────────────────────────
@@ -256,6 +279,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Being trusted is built one unremarkable day at a time.",
       "Finishing is a habit, not a mood.",
       "The work nobody claps for is most of the work.",
+      "Faithfulness is what nobody applauds and everybody depends on.",
+      "Staying is its own kind of strength.",
+      "The days that feel pointless are the ones that build it.",
     ],
     tips: [
       "Finish one small responsibility today that you have been putting off.",
@@ -266,6 +292,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Show up to the thing you said yes to, even though you would rather not.",
       "Leave one task finished properly rather than three of them started.",
       "Put one recurring commitment in your calendar before the day ends.",
+      "When you cannot see what God is doing, be faithful with what is already in front of you.",
+      "When results are slow, measure the week by what you kept doing.",
+      "Before quitting something good, wait for a day when you are not tired.",
     ],
     affirmations: [
       "I will keep showing up even when I do not feel like it.",
@@ -276,6 +305,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I will do this again tomorrow.",
       "I keep my word when it costs me.",
       "I would rather be steady than fast.",
+      "I am learning to trust God even when I cannot see the outcome.",
+      "I can be faithful with what God has placed in front of me today.",
+      "I am learning that quiet faithfulness still counts.",
     ],
   },
 
@@ -303,6 +335,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "The next step is the only one I have been given.",
       "Faith is what happens after the plan runs out.",
       "I was never the one holding this together.",
+      "Trust is what is left when you stop arranging the outcome.",
+      "Some things were never yours to hold together.",
+      "Anxiety is the tax you pay for trying to control tomorrow.",
     ],
     tips: [
       "Name one thing you are trying to control today, and deliberately leave it alone.",
@@ -313,6 +348,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Put down the thing you keep checking, for one full hour.",
       "Tell someone one thing you are uncertain about instead of pretending you are not.",
       "Write the outcome you fear, then write what you will do either way.",
+      "When worry starts looping, name the part that is yours and leave the rest.",
+      "Before trying to fix an outcome, ask whether it was ever yours to arrange.",
+      "When plans fall through, give it a day before deciding what it means.",
     ],
     affirmations: [
       "I can move forward without knowing every answer.",
@@ -323,6 +361,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can rest and still be responsible.",
       "I trust God with the part I cannot fix.",
       "I would rather be led than in charge.",
+      "I am learning to loosen my grip on what I cannot hold.",
+      "I can rest without having the whole answer.",
+      "I do not have to control this in order to be safe.",
     ],
   },
 
@@ -350,6 +391,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "A conviction I have not acted on is just an opinion.",
       "The cost is usually the point.",
       "I do not need a better reason than that it is right.",
+      "Obedience is rarely a mystery. It is usually a delay.",
+      "Delayed obedience keeps a settled decision open.",
+      "Doing it before you understand it is still doing it.",
     ],
     tips: [
       "Do the one thing today you already know you are supposed to do.",
@@ -360,6 +404,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Do the right thing before working out whether it is fair.",
       "Tell the truth today in the one place you have been managing it.",
       "Act on the first prompting today instead of negotiating with it.",
+      "When you already know the right thing, act before the reasons to delay arrive.",
+      "Before asking for more clarity, check whether you are avoiding the clarity you have.",
+      "When obedience feels costly, look at the next step rather than the whole road.",
     ],
     affirmations: [
       "I will do what is right even when it costs me something.",
@@ -370,6 +417,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I will follow through on what God has already shown me.",
       "I would rather be right with God than easy with myself.",
       "I can obey before I understand.",
+      "I am learning that trust often looks like doing it anyway.",
+      "I am becoming someone who does not need to be told twice.",
+      "I can say yes before it becomes convenient.",
     ],
   },
 
@@ -397,6 +447,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Silence is part of listening, not the absence of it.",
       "A prayed-about decision is a lighter one.",
       "What I bring to God I stop rehearsing alone.",
+      "Prayer is where the day gets ordered before it starts.",
+      "Talking to God first changes who you talk to next.",
+      "A prayed-about worry weighs less than a rehearsed one.",
     ],
     tips: [
       "Before checking your phone after waking up, spend one minute talking to God.",
@@ -407,6 +460,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "When worry arrives today, turn the sentence into a prayer.",
       "Pray about the decision you were about to make on your own.",
       "End today by naming one thing God did that you nearly missed.",
+      "Do not wait for the perfect words. Talk to God honestly about what is in front of you.",
+      "When you are waiting somewhere, use the gap to pray instead of scrolling.",
+      "Before you open your phone in the morning, give the first minute to God.",
     ],
     affirmations: [
       "I will bring this to God before I carry it by myself.",
@@ -417,6 +473,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I depend on God, and that is not weakness.",
       "I will ask before I act today.",
       "I bring the whole day to God, not only the hard part.",
+      "I am becoming someone who brings things to God before carrying them alone.",
+      "I can talk to God honestly, even without the right words.",
+      "I am learning to make prayer my first response.",
     ],
   },
 
@@ -444,6 +503,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Being the only one saying it is not proof of being wrong.",
       "The hard conversation gets more expensive the longer I hold it.",
       "Brave is something I do, not something I am.",
+      "Courage is rarely loud. It is usually just going anyway.",
+      "The fear does not have to leave before you move.",
+      "Brave is what you look like from outside while still afraid.",
     ],
     tips: [
       "Do one thing today you have been avoiding because you fear the outcome.",
@@ -454,6 +516,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Put your name to the opinion you have been hedging.",
       "Volunteer for the thing nobody in the room wants to do.",
       "Admit one mistake today before anybody else finds it.",
+      "When you catch yourself rehearsing reasons to wait, treat that as the signal to move.",
+      "Before a hard conversation, decide your first sentence and let the rest follow.",
+      "When fear shows up, name what you are actually afraid of, not the whole situation.",
     ],
     affirmations: [
       "I can be afraid and still take the right step.",
@@ -464,6 +529,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I would rather be uncomfortable than dishonest.",
       "I can stand alone on this if I have to.",
       "I will not let fear make this decision.",
+      "I can be afraid and still move forward.",
+      "I do not need perfect confidence before I take the next step.",
+      "I am becoming someone who does hard things while still afraid.",
     ],
   },
 
@@ -491,6 +559,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "What is hard now is not automatically permanent.",
       "I have been wrong about how a story ends before.",
       "Discouragement is loud and rarely accurate.",
+      "Hope is not optimism. It is refusing to close the story early.",
+      "Discouragement is a poor forecaster.",
+      "Hope looks past what is currently true.",
     ],
     tips: [
       "Write down one thing you are still believing for, where you will see it.",
@@ -501,6 +572,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Thank someone today for something that took a long time to arrive.",
       "Put a date in the calendar for the thing you are hoping toward.",
       "Reread something you wrote while discouraged, and see where it went.",
+      "When today's evidence looks bad, remember you are reading a chapter, not an ending.",
+      "Before deciding something is hopeless, check whether you are tired rather than certain.",
+      "When you catch yourself forecasting, notice you are guessing, not knowing.",
     ],
     affirmations: [
       "I will not let today's difficulty decide what I believe about tomorrow.",
@@ -511,6 +585,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I will look up before I look around.",
       "I refuse to read my circumstances as my conclusion.",
       "I expect good, and I can wait for it.",
+      "I am learning to hold hope on the days that offer no evidence.",
+      "I can wait without giving up.",
+      "I do not have to see the ending to keep going.",
     ],
   },
 
@@ -529,6 +606,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Being right is a poor substitute for being kind.",
       "The person who was hardest to be kind to needed it most.",
       "Kindness given to someone who cannot repay it is the real thing.",
+      "Kindness is what you do when there is nothing in it for you.",
+      "Warmth costs nothing and is remembered for years.",
+      "Most people are one kind sentence away from a better day.",
     ],
     tips: [
       "Say the kind thing you thought and didn't say.",
@@ -539,6 +619,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Text the person you have been meaning to check on.",
       "Be warm to the person serving you today, by name.",
       "Let someone go ahead of you when it costs you time.",
+      "When someone is difficult, assume there is something going on you cannot see.",
+      "Before correcting someone, decide whether it helps them or just relieves you.",
+      "When you have a warm thought about someone, say it out loud.",
     ],
     affirmations: [
       "I choose the warmer option.",
@@ -549,6 +632,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I would rather be kind than be right.",
       "I can be good to someone at no real cost.",
       "I will be warm to whoever is in front of me.",
+      "I am learning that warmth costs me nothing worth keeping.",
+      "I am learning to be warm where there is nothing in it for me.",
+      "I choose kindness even when it is not returned.",
     ],
   },
 
@@ -566,6 +652,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Explaining myself is usually how I avoid changing.",
       "Nobody learns anything while they are explaining.",
       "Wanting the credit costs more than the credit is worth.",
+      "Humility does not need the room to know it was right.",
+      "You can hold a view without needing to win with it.",
+      "Being unimpressive is not the same as being unimportant.",
     ],
     tips: [
       "Ask someone what you're missing, and don't defend the answer.",
@@ -576,6 +665,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Let one achievement of yours go unmentioned today.",
       "Go last once today when you could have gone first.",
       "Apologise for one thing without explaining why you did it.",
+      "When you are certain, ask one question before you make your case.",
+      "Before defending yourself, repeat back what the other person actually said.",
+      "When you are praised, accept it simply rather than deflecting it.",
     ],
     affirmations: [
       "I can be wrong and still be worth hearing.",
@@ -586,6 +678,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I am glad when someone else is better at this.",
       "I can let someone else be right.",
       "I can be the least important person here.",
+      "I am learning to hear a correction without arguing back.",
+      "I am learning that being unimpressive costs me nothing real.",
+      "I am learning to listen before I defend.",
     ],
   },
 
@@ -603,6 +698,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Nobody has ever been trusted for what they hid well.",
       "Softening the truth is a slower way of not telling it.",
       "If it needs a careful wording, it probably needs a confession.",
+      "The truth told late costs more than the truth told now.",
+      "Honesty is what you say when it would be easier not to.",
+      "A small lie is a loan you keep paying.",
     ],
     tips: [
       "Tell someone the thing you have been rehearsing how to avoid.",
@@ -613,6 +711,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Take back one exaggeration you made this week.",
       "Say \"I don't know\" once today instead of guessing convincingly.",
       "Own your part of something out loud, with no explanation attached.",
+      "When tempted to soften the truth, change the tone rather than the facts.",
+      "Before leaving something out, ask how it would look if they found it later.",
+      "When you get something wrong, say so before anyone has to point it out.",
     ],
     affirmations: [
       "I can tell the truth and still be kind.",
@@ -623,6 +724,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I mean exactly what I say.",
       "I do not need to manage how this sounds.",
       "I will be the same person in private.",
+      "I am becoming someone whose word can be trusted.",
+      "I am learning that honesty and gentleness are not in competition.",
+      "I do not have to hide behind a smaller version of the truth.",
     ],
   },
 
@@ -642,6 +746,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Nobody drifts into anything worth having.",
       "The plan only counts on the day it is inconvenient.",
       "Doing it badly today beats doing it perfectly next week.",
+      "Your feelings do not have to agree with a decision you already made.",
+      "Discipline is what carries you once motivation has gone.",
+      "The standard does not move because today was hard.",
     ],
     tips: [
       "Start the thing you have been putting off. Fifteen minutes, then decide.",
@@ -652,6 +759,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Do the thing at the time you said you would, not when you feel ready.",
       "Return to the job you called finished and close the gap.",
       "Get up the first time your alarm goes tomorrow.",
+      "Make the important decision before your mood gets a vote.",
+      "Reduce the number of choices between you and the habit you are building.",
+      "When motivation drops, shrink the task rather than skipping it.",
     ],
     affirmations: [
       "I follow through on what I committed to.",
@@ -662,6 +772,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can do this now rather than later.",
       "I hold my standard on a tired day.",
       "I am the person who follows through.",
+      "I am becoming someone my own promises can rely on.",
+      "I can do what matters even when I do not feel motivated.",
+      "I am learning to choose consistency over convenience.",
     ],
   },
 
@@ -681,6 +794,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "What I refuse today gets easier to refuse tomorrow.",
       "My first reaction is not my decision.",
       "Restraint is a strength that never announces itself.",
+      "Self-control is choosing what you will still respect tomorrow.",
+      "The impulse passes whether or not you obey it.",
+      "Wanting it and taking it are two different decisions.",
     ],
     tips: [
       "When you want to reply instantly today, wait sixty seconds.",
@@ -691,6 +807,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Hold back the comment you were about to make in the meeting.",
       "When you feel the urge to check your phone, finish the sentence first.",
       "Leave the room before you answer the thing that provoked you.",
+      "When the impulse arrives, wait it out rather than arguing with it.",
+      "Before you indulge, put a small delay between wanting and having.",
+      "When you are tired, assume your judgement is worse than usual.",
     ],
     affirmations: [
       "I can notice the want and let it pass.",
@@ -701,6 +820,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I choose what I do next.",
       "I am not run by my appetites.",
       "I can wait for what I want.",
+      "I am learning that the urge always passes on its own.",
+      "I am becoming someone whose appetite does not decide.",
+      "I am learning that restraint gets easier with use.",
     ],
   },
 
@@ -719,6 +841,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Force ends a conversation. It does not win one.",
       "Handling someone carefully is not the same as handling them dishonestly.",
       "Being right loudly is still being loud.",
+      "Gentleness is strength that has learned restraint.",
+      "Gentleness disarms what force only hardens.",
+      "A soft answer is not a weak one.",
     ],
     tips: [
       "Say the hard thing today in the softest true words you can find.",
@@ -729,6 +854,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Sit down rather than stand when you say the difficult thing.",
       "Let your face be soft before you begin the conversation.",
       "Ask instead of telling, once today.",
+      "When the conversation heats up, lower your volume rather than raising your point.",
+      "Before giving hard feedback, choose the softest true way to say it.",
+      "When you turn out to be right, be careful how much you enjoy it.",
     ],
     affirmations: [
       "I can be strong and gentle at once.",
@@ -739,6 +867,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I choose my tone.",
       "I will lower my voice rather than raise it.",
       "I can say hard things in a kind way.",
+      "I am becoming someone whose strength is safe to be near.",
+      "I can say the hard thing softly.",
+      "I am learning that my tone carries further than my point.",
     ],
   },
 
@@ -762,6 +893,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Thankfulness is the fastest way to change how a day feels.",
       "Someone paid for what I take for granted.",
       "A day counted is a different day from a day endured.",
+      "Gratitude notices what was always there.",
+      "The ordinary day is the one you will miss.",
+      "Nothing you have was guaranteed.",
     ],
     tips: [
       "Write down three ordinary things that went right today.",
@@ -772,6 +906,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Send a message to someone who helped you a long time ago.",
       "Notice one thing on your commute you have stopped seeing.",
       "End today by naming the best three minutes of it.",
+      "When you catch yourself listing what is missing, name something present instead.",
+      "Before asking for the next thing, sit with the last thing you were given.",
+      "When someone helps you, thank them for the specific thing they did.",
     ],
     affirmations: [
       "I already have so much.",
@@ -782,6 +919,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I will name something good in today.",
       "I will count what is here rather than what is missing.",
       "I am grateful for the ordinary things.",
+      "I am becoming someone who notices what is already good.",
+      "I can be grateful without pretending everything is fine.",
+      "I am learning to name what I have before naming what I lack.",
     ],
   },
 
@@ -799,6 +939,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Wanting less is cheaper than earning more.",
       "I can be at peace before anything improves.",
       "The life I have is the one I asked for.",
+      "Contentment is wanting what is already in your hands.",
+      "Contentment arrives by subtraction, never by addition.",
+      "Comparison is what turns enough into not enough.",
     ],
     tips: [
       "Don't buy the thing today. Wait a week and see if you still want it.",
@@ -809,6 +952,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Cancel one subscription you no longer actually use.",
       "Skip one purchase today and put the money somewhere useful.",
       "Spend an hour today without wanting anything.",
+      "When you want something new, wait a week and see whether you still want it.",
+      "Before comparing your life to someone else's, remember you are seeing their outside.",
+      "When you feel behind, measure against where you were, not where they are.",
     ],
     affirmations: [
       "I am not short of anything today.",
@@ -819,6 +965,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I do not need the next thing to be at peace.",
       "I am not behind anyone.",
       "I have what today requires.",
+      "I am becoming someone the next thing cannot unsettle.",
+      "I am becoming someone who stops adding to the list.",
+      "I do not have to compare my life in order to live it.",
     ],
   },
 
@@ -836,6 +985,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Someone else winning is not a thing taken from you.",
       "Waiting until I can afford it is how nobody ever gives.",
       "What I hold too tightly ends up holding me.",
+      "Nobody drifts into generosity.",
+      "What you give away was never really holding you up.",
+      "Giving is a habit long before it is an amount.",
     ],
     tips: [
       "Give something today you could have kept — time, credit, money, help.",
@@ -846,6 +998,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Name the exact help you are offering rather than leaving it open.",
       "Share the information or contact you have been sitting on.",
       "Leave a bigger tip than the situation requires.",
+      "When you notice a need you could meet, act before the impulse cools.",
+      "Before deciding you cannot afford to give, look at what you spend without thinking.",
+      "When you give something, give it without narrating it.",
     ],
     affirmations: [
       "I have more than I need today.",
@@ -856,6 +1011,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can spend my time on someone else today.",
       "I would rather be open-handed.",
       "I can give this away and still be fine.",
+      "I am becoming someone who gives before being asked.",
+      "I am becoming someone whose hands stay open.",
+      "I am learning that having enough and giving are not opposites.",
     ],
   },
 
@@ -874,6 +1032,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Asking someone first costs an hour and saves a year.",
       "Knowing the right thing is the easy half.",
       "A decision made while tired is worth remaking in the morning.",
+      "Wisdom is knowledge that survived contact with a real decision.",
+      "Good judgement is mostly slowing down.",
+      "The wise person is the one still asking.",
     ],
     tips: [
       "Before one decision today, ask what it looks like in a year.",
@@ -884,6 +1045,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Ask what you are missing before you commit to it.",
       "Say you will come back to it rather than deciding on the spot.",
       "Read something today from someone who disagrees with you.",
+      "When a decision feels urgent, check whether it is urgent or only loud.",
+      "Before deciding, ask what you would advise someone else in the same position.",
+      "When you do not know, say so early rather than late.",
     ],
     affirmations: [
       "I think past today.",
@@ -894,6 +1058,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can see the cost of this.",
       "I do not decide important things in a hurry.",
       "I look for understanding before I look for agreement.",
+      "I am becoming someone who thinks before deciding.",
+      "I can admit when I do not know.",
+      "I am learning that slowing down is not the same as stalling.",
     ],
   },
 
@@ -912,6 +1079,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "A fire needs feeding. So does a fight.",
       "Being provoked is not the same as being obliged to respond.",
       "Quiet is an answer too.",
+      "Peace is deciding the fight was not worth what it cost.",
+      "You can be at peace and still be right.",
+      "A quiet response ends more than a clever one.",
     ],
     tips: [
       "Let one thing go today that you could easily have argued.",
@@ -922,6 +1092,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Take the tense conversation off text and onto a call.",
       "Step out of the room for two minutes before it escalates.",
       "Say \"you may be right\" once today and mean it.",
+      "When an argument is winnable, ask whether it is worth what winning costs.",
+      "Before replying to something provocative, wait until you no longer need to win.",
+      "When tension rises, be the one who lowers it rather than matching it.",
     ],
     affirmations: [
       "I refuse to escalate.",
@@ -932,6 +1105,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I choose calm over being proven right.",
       "I do not need the last word.",
       "I bring peace into the room.",
+      "I can be the one who cools things down.",
+      "I am learning that being proved right is rarely worth the price.",
+      "I would rather have peace than the last word.",
     ],
   },
 
@@ -949,6 +1125,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "There is always something worth enjoying, and it is usually small.",
       "Heaviness is a habit as much as it is a season.",
       "Delight is a thing I can practise.",
+      "Joy is not the absence of a hard day.",
+      "Joy is something you carry in, not something you find there.",
+      "Delight is a discipline more than a mood.",
     ],
     tips: [
       "Be the first person to lift the room today.",
@@ -959,6 +1138,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Do something you loved at ten years old, for ten minutes.",
       "Give a genuine compliment to the first person you see today.",
       "Take the long way home today and notice something.",
+      "When the day is heavy, look for something small that is genuinely good.",
+      "Before you complain, notice whether you have said anything appreciative today.",
+      "When you feel joy, let it show rather than managing it.",
     ],
     affirmations: [
       "I can set the tone of this room.",
@@ -969,6 +1151,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I will enjoy something small on purpose.",
       "I can lift the room I walk into.",
       "I am looking for what is good here.",
+      "I can bring gladness with me rather than wait to find it.",
+      "I can find something good in an ordinary day.",
+      "I am becoming someone gladness does not have to be earned by.",
     ],
   },
 
@@ -997,6 +1182,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Most of what she needs from you costs attention, not money.",
       "A wife rarely asks for the thing she most wants you to notice.",
       "You set the temperature of the house more than you think you do.",
+      "A good husband is built in ordinary evenings.",
+      "She notices the effort long before she mentions it.",
+      "Leading at home means going first with the unglamorous thing.",
     ],
     affirmations: [
       "I will love my wife through my actions today.",
@@ -1007,6 +1195,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can lead our home by going first.",
       "I refuse to let bitterness sit in me.",
       "I can learn my wife on purpose.",
+      "I am becoming the kind of husband my wife can rely on.",
+      "I am becoming a husband who serves before he is asked.",
+      "I am learning that love shows up in ordinary evenings.",
     ],
     tips: [
       "Ask your wife how you can make her day easier, then do it.",
@@ -1017,6 +1208,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Ask how she is really doing, then offer no solution at all.",
       "Plan one thing for the two of you and handle every detail yourself.",
       "Take the hardest task off her list tonight before she gets to it.",
+      "When she tells you about her day, listen for what she is carrying, not what to fix.",
+      "Before relaxing in the evening, find the thing she has been dreading and do it.",
+      "When you disagree, remember you are on the same side of the problem.",
     ],
   },
 
@@ -1032,6 +1226,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Building and tearing down both take work; only one leaves a house standing.",
       "Warmth at the door does more than a perfect evening.",
       "A man rarely asks to be believed in, and rarely stops needing it.",
+      "A home takes its temperature from how you speak inside it.",
+      "He hears what you say about him more than you think.",
+      "Building him up is not flattery. It is telling him what is true.",
     ],
     affirmations: [
       "I will build my husband up with the words I choose today.",
@@ -1042,6 +1239,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I am building this home with what I say.",
       "I can pray for what he is carrying.",
       "I will make our door a warm place to come through.",
+      "I am becoming the kind of wife who builds rather than chips away.",
+      "I can speak life over my husband today.",
+      "I am learning that my words shape the home we live in.",
     ],
     tips: [
       "Tell your husband one thing you respect about how he handled something.",
@@ -1052,6 +1252,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Pray for one specific pressure he is carrying right now.",
       "Do one thing he has been putting off and hand it back finished.",
       "Write down three things you admire about him and read them to him.",
+      "When he goes quiet, give him room before you ask again.",
+      "Before pointing out what is wrong, name one thing he has done well.",
+      "When you speak about him to others, say what you would want repeated back.",
     ],
   },
 
@@ -1067,6 +1270,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "The real conversation is almost always the second question.",
       "Children are entrusted, not owned.",
       "What you are privately still reaches them somehow.",
+      "Your children will copy what you do with your anger.",
+      "Being available beats being impressive.",
+      "Fathering happens in the ten minutes you nearly did not give.",
     ],
     affirmations: [
       "I can be someone my children find easy to come to.",
@@ -1077,6 +1283,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can play at their pace today.",
       "I will teach them something with my hands.",
       "I can be the safest man in their world.",
+      "I am becoming a father who repairs things the same day.",
+      "I can apologise to my children without losing anything.",
+      "I am learning that being available matters more than being impressive.",
     ],
     tips: [
       "Get down to your child's eye level for one conversation today.",
@@ -1087,6 +1296,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Teach them one small practical thing you know how to do.",
       "Stay at bedtime long enough for the second question.",
       "Put your work away while they are still awake tonight.",
+      "When your child interrupts, ask whether the task is truly more urgent than they are.",
+      "Before correcting them, get close enough that it does not sound like a broadcast.",
+      "When you lose your temper with them, repair it the same day.",
     ],
   },
 
@@ -1102,6 +1314,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Children believe what they hear said over them.",
       "Warmth is worth more to them than a tidy house.",
       "Being wanted is what they are checking for when they interrupt you.",
+      "They will remember how you were, not how tidy it was.",
+      "A calm mother is worth more to them than a finished list.",
+      "A mother's ordinary attention is a child's whole security.",
     ],
     affirmations: [
       "I can be warm with my children before I am efficient.",
@@ -1112,6 +1327,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I speak good things over my children.",
       "I can listen to the whole long story.",
       "I am the safe place in their day.",
+      "I am becoming a mother whose warmth my children will remember.",
+      "I can be tender even when I am tired.",
+      "I am learning that presence matters more than a tidy house.",
     ],
     tips: [
       "Greet your child warmly before you mention anything that needs doing.",
@@ -1122,6 +1340,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Leave one task undone today so you are not depleted with them.",
       "Tell your child one good thing you see God doing in them.",
       "Sit on the floor where they are playing for five minutes.",
+      "When the day is chaotic, protect one small warm moment rather than the whole schedule.",
+      "Before answering a hard question, breathe so your face answers kindly first.",
+      "When you feel stretched, lower the standard on the house before the one on them.",
     ],
   },
 
@@ -1137,6 +1358,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "The story is not the point of the telling.",
       "Growing up does not mean outgrowing what they taught you.",
       "There is a season when the roles quietly reverse.",
+      "Your parents will not always be there to call.",
+      "Honouring them is something you do now, not later.",
+      "Being a good son is showing up before you are needed.",
     ],
     affirmations: [
       "I can honour my parents in the way I show up this week.",
@@ -1147,6 +1371,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I am still able to learn from them.",
       "I will carry the load they can no longer carry.",
       "I will make the time before the season closes.",
+      "I am becoming the kind of son who honours his parents.",
+      "I can honour my parents in how I speak about them.",
+      "I am learning that honour is something I choose to give.",
     ],
     tips: [
       "Call a parent today when you do not need anything from them.",
@@ -1157,6 +1384,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Let a parent repeat a story without saying they told you already.",
       "Put a visit in the calendar before you leave the conversation.",
       "Write down one thing they taught you and send it to them.",
+      "When you call, ask about them before you talk about yourself.",
+      "Before assuming they are fine, ask a second question.",
+      "When they repeat a story, let it land as though it were the first time.",
     ],
   },
 
@@ -1172,6 +1402,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "They rarely find out which parts of their parenting landed.",
       "Loving them as they are now is different from loving who they were.",
       "An old grievance repeated is a choice, not a memory.",
+      "They are people, not only parents.",
+      "The relationship you have now is the one you will remember.",
+      "Being a good daughter is choosing them again as an adult.",
     ],
     affirmations: [
       "I can love my parents as they are now, not as they were.",
@@ -1182,6 +1415,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I will include them in my ordinary day.",
       "I can name what they got right.",
       "I am able to be gentle with them.",
+      "I am becoming the kind of daughter who chooses her parents again.",
+      "I am becoming a daughter who chooses grace over old scripts.",
+      "I am learning that grace can travel in both directions.",
     ],
     tips: [
       "Ring a parent for no reason other than to hear how they are.",
@@ -1192,6 +1428,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Ask about their health and stay for the full answer.",
       "Send a parent a photo of something ordinary from your day.",
       "Book the next visit before you hang up.",
+      "When you visit, notice what has become hard for them without making a point of it.",
+      "Before reacting to an old pattern, remember they are older than the version you argue with.",
+      "When they offer advice you did not ask for, take the care underneath it.",
     ],
   },
 
@@ -1207,6 +1446,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Vague offers get declined; specific ones get accepted.",
       "Siblings often update each other in headlines only.",
       "Shared humour is the fastest route back to closeness.",
+      "Being a better brother sometimes means reaching out first.",
+      "Family drifts apart unless somebody keeps rowing.",
+      "Your sibling remembers who showed up.",
     ],
     affirmations: [
       "I can be the one who closes the distance first.",
@@ -1217,6 +1459,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can offer help that is specific.",
       "I will go first without being owed it.",
       "I can make my brother laugh today.",
+      "I am becoming the kind of brother who shows up.",
+      "I can listen without needing to have the answer.",
+      "I choose to give my sibling patience, not just familiarity.",
     ],
     tips: [
       "Message the sibling you have drifted from, first and without a reason.",
@@ -1227,6 +1472,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Offer specific help with something you know they are carrying.",
       "Send them something that will make them laugh today.",
       "Call your brother on the drive home instead of the radio.",
+      "Listen to understand your sibling instead of immediately trying to fix the problem.",
+      "Do not let familiarity mean your sibling gets less patience than a friend would.",
+      "When there has been distance, reach out without making the gap the subject.",
     ],
   },
 
@@ -1242,6 +1490,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Time given is the most expensive thing you own.",
       "Family often reports only the good news by default.",
       "Nobody keeps a count of who reached out last except the one keeping it.",
+      "Sisters stay close on purpose, not by accident.",
+      "The gap between you grows quietly until someone crosses it.",
+      "Being a good sister is remembering what matters to her.",
     ],
     affirmations: [
       "I can show up for my family before anyone asks me to.",
@@ -1252,6 +1503,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can give my time, not just my sympathy.",
       "I will ask what is actually hard right now.",
       "I can be the one who keeps us close.",
+      "I am becoming the kind of sister who stays close on purpose.",
+      "I am becoming a sister who does not keep a tally.",
+      "I am learning that closeness is built rather than inherited.",
     ],
     tips: [
       "Reach out to a sibling today without waiting for your turn.",
@@ -1262,6 +1516,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Give them a few hours of practical help with something hard.",
       "Ask what they are finding difficult right now, and just listen.",
       "Start the group message nobody else has started this month.",
+      "When she shares good news, celebrate it before you relate it to your own.",
+      "Before assuming she knows how you feel about her, say it plainly.",
+      "When life gets busy, keep small contact going rather than waiting for a proper catch-up.",
     ],
   },
 
@@ -1277,6 +1534,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "People withdraw exactly when they most need someone to notice.",
       "Repeating a matter is what separates people, more than the matter itself.",
       "Most of loving a friend is laying down time.",
+      "Friendship survives on whoever is willing to go first.",
+      "The friend who checks in is the one people keep.",
+      "Being a good friend is mostly being reachable.",
     ],
     affirmations: [
       "I can be someone whose friendship is easy to count on.",
@@ -1287,6 +1547,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I show up when I said I would.",
       "I can carry some of their weight.",
       "I keep what my friends tell me.",
+      "I am becoming the kind of friend people can count on.",
+      "I can send the message instead of hoping they do.",
+      "I am learning that showing up matters more than meaning to.",
     ],
     tips: [
       "Follow up on something a friend told you last time you spoke.",
@@ -1297,6 +1560,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Check on the friend who has gone quiet lately.",
       "Take one practical burden off a friend this week.",
       "Put a standing date in the calendar with one friend.",
+      "When a friend goes quiet, check on them rather than waiting for your turn.",
+      "Before weighing in, find out whether they are deciding or just thinking aloud.",
+      "When you say you will be somewhere, treat it as fixed rather than provisional.",
     ],
   },
 
@@ -1312,6 +1578,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Being understood and being answered are different experiences.",
       "Answering before you have heard is how most arguments start.",
       "The second question is where the conversation actually begins.",
+      "Listening is not waiting for your turn.",
+      "People say the important thing second.",
+      "Being heard is rarer than being answered.",
     ],
     affirmations: [
       "I can let people finish before I decide what I think.",
@@ -1322,6 +1591,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can put the screen down and look up.",
       "I will hear the whole thing first.",
       "I make people feel heard, not handled.",
+      "I am learning that hearing someone is different from answering them.",
+      "I can listen without preparing my reply.",
+      "I am learning to hold my answer until they have finished.",
     ],
     tips: [
       "Let every person finish their sentence today before you speak.",
@@ -1332,6 +1604,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Have one conversation with the screen face down and out of reach.",
       "Let one silence last longer than is comfortable.",
       "Repeat the last thing they said back to them in their own words.",
+      "When there is a pause, let it sit rather than filling it.",
+      "Before you reply, say back the part you think mattered most.",
+      "When you notice you are preparing your answer, return your attention to their words.",
     ],
   },
 
@@ -1347,6 +1622,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Meaning what you said is not the same as being understood.",
       "The second draft is almost always kinder and clearer.",
       "Timing is half of what makes something worth saying.",
+      "Clarity is a kindness.",
+      "What you meant matters less than what they heard.",
+      "Most conflict is a sentence nobody said properly.",
     ],
     affirmations: [
       "I can say the real thing clearly and kindly.",
@@ -1357,6 +1635,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can check that it landed.",
       "I will send the shorter version.",
       "I owe people clarity, not hints.",
+      "I am learning to stop hinting and start saying.",
+      "I am learning that plain speech is not the same as harsh speech.",
+      "I am learning that clarity is a form of care.",
     ],
     tips: [
       "Say the actual thing today instead of hoping it is understood.",
@@ -1367,6 +1648,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Draft the difficult message, wait an hour, then send the shorter version.",
       "Ask whether what you said landed the way you meant it.",
       "Replace one hint today with a direct sentence.",
+      "When something matters, say it plainly rather than hinting and hoping.",
+      "Before sending a difficult message, read it as though you were receiving it.",
+      "When you sense you have been misunderstood, ask rather than assume.",
     ],
   },
 
@@ -1388,6 +1672,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Forgiveness is a decision first and a feeling much later.",
       "Most people are doing worse than they look.",
       "Most reconciliations are shorter than the dread that precedes them.",
+      "Forgiveness is releasing a debt you will never be paid.",
+      "You can forgive someone who never apologised.",
+      "Bitterness keeps the wound open on purpose.",
     ],
     affirmations: [
       "I can let this go.",
@@ -1398,6 +1685,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I choose grace over being owed.",
       "I can pray for them by name.",
       "I am released when I release them.",
+      "I am becoming someone who does not keep score.",
+      "I can stop carrying what they did.",
+      "I am becoming someone who lets the ledger close.",
     ],
     tips: [
       "Notice when you start rehearsing what they did, and stop the replay.",
@@ -1408,6 +1698,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Have the short conversation you have been avoiding, and keep it short.",
       "Write what you are owed, then decide not to collect it.",
       "Assume the best about one person you would normally read badly.",
+      "When the memory replays, notice it and put it down rather than following it.",
+      "Before demanding an apology, decide whether you would accept one.",
+      "When you see them next, greet them as though the ledger were closed.",
     ],
   },
 
@@ -1423,6 +1716,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "People move toward the version of themselves you describe.",
       "A message that asks for nothing is remembered for weeks.",
       "A kind word costs almost nothing and is rarely the first thing we reach for.",
+      "Encouragement is specific or it is only politeness.",
+      "People rise toward what you name in them.",
+      "The word you almost said is the one they needed.",
     ],
     affirmations: [
       "I can say out loud the good I see in people.",
@@ -1433,6 +1729,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can encourage the person who seems fine.",
       "I do not save the good things for later.",
       "I can be specific about what I admire.",
+      "I am becoming someone who builds people up out loud.",
+      "I can name the good I see in somebody.",
+      "I am learning that encouragement costs me nothing.",
     ],
     tips: [
       "Tell one person exactly what you see them doing well.",
@@ -1443,6 +1742,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Thank someone for something they do routinely and unnoticed.",
       "Tell someone what you believe they could become.",
       "Leave a note where somebody will find it after you have gone.",
+      "When you notice someone doing well, tell them specifically what you saw.",
+      "Before you critique, make sure they have heard something good from you recently.",
+      "When someone is struggling, name the effort rather than the outcome.",
     ],
   },
 
@@ -1471,6 +1773,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "The ordinary field in front of you beats the exciting one elsewhere.",
       "Most of what looks like talent up close is just hours.",
       "Consistency survives bad days by getting smaller, not by stopping.",
+      "Hard work is unglamorous by definition.",
+      "The hours are the only part nobody can shortcut.",
+      "Effort compounds quietly, and then all at once.",
     ],
     affirmations: [
       "I work faithfully even when nobody is watching.",
@@ -1481,6 +1786,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I would rather be worn out than idle.",
       "I show up on the days that do not feel special.",
       "I am building something with today.",
+      "I can do the boring middle without needing applause.",
+      "I am becoming someone the dull hours do not defeat.",
+      "I am learning that effort compounds even when it feels slow.",
     ],
     tips: [
       "Clear the oldest job on your list before you add a new one.",
@@ -1491,6 +1799,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Pick up the job everyone has been walking past.",
       "Do the part of today's work that nobody will ever see.",
       "Do not miss twice — restart whatever you dropped this week.",
+      "When you do not feel like starting, commit to the first ten minutes only.",
+      "Before checking anything else, do the hardest thing while you are fresh.",
+      "When the work is dull, remember dull is most of what builds anything.",
     ],
   },
 
@@ -1506,6 +1817,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "The thing you keep almost starting is the thing to start.",
       "A day with one finished thing beats a day with nine opened ones.",
       "Busy and focused are not the same condition.",
+      "Focus is what you say no to.",
+      "Focus is finite, and everything you open spends it.",
+      "Depth is what shallow days never produce.",
     ],
     affirmations: [
       "I can give this one thing my whole attention.",
@@ -1516,6 +1830,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can come back to it later.",
       "I know what matters most today.",
       "I can stay on the wall.",
+      "I can stay on one thing until it is done.",
+      "I am becoming someone who protects the hour that matters.",
+      "I am learning that saying no protects what matters.",
     ],
     tips: [
       "Put your phone in another room for the next forty-five minutes.",
@@ -1526,6 +1843,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Say no to one request today so the main thing survives.",
       "Clear your desk of everything that belongs to a different job.",
       "Set a timer and do not move until it goes off.",
+      "When you sit down to work, decide the one thing that must be finished.",
+      "Before opening something new, close what you already have open.",
+      "When you get interrupted, note where you were so returning is cheap.",
     ],
   },
 
@@ -1541,6 +1861,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "What you agreed to is a debt until it is done.",
       "Reliable people are just people who stopped negotiating with themselves.",
       "The job is not over when the interesting part ends.",
+      "Responsibility is what you carry without being reminded.",
+      "The excuse costs more the second time you use it.",
+      "Being trusted with small things is how large things arrive.",
     ],
     affirmations: [
       "I own my part without an excuse attached.",
@@ -1550,7 +1873,10 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can carry this without complaining about it.",
       "I am answerable for how this turns out.",
       "I finish what belongs to me.",
-      "I do not need chasing.",
+      "I do not wait to be asked twice.",
+      "I can say it was mine without an excuse attached.",
+      "I am learning that carrying it beats explaining it.",
+      "I am learning that ownership is faster than explanation.",
     ],
     tips: [
       "Own one mistake today out loud, with no reason attached.",
@@ -1561,6 +1887,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Finish the paperwork you have been avoiding.",
       "Tell someone the truth about a deadline you are going to miss.",
       "Write down every commitment you made this week and check them off.",
+      "When something is yours, say so before anyone has to ask.",
+      "Before promising, check your calendar rather than your optimism.",
+      "When you drop something, tell the person affected before they discover it.",
     ],
   },
 
@@ -1576,6 +1905,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Trust takes years to build and one no-show to dent.",
       "Being on time is a way of saying their time counts.",
       "The person who always shows up changes what a group can attempt.",
+      "Reliability is boring and irreplaceable.",
+      "People plan their lives around who they can count on.",
+      "Turning up is the whole reputation.",
     ],
     affirmations: [
       "I am becoming someone others can depend on.",
@@ -1586,6 +1918,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I do not overpromise.",
       "I am steady whether or not I feel steady.",
       "I am someone people can plan around.",
+      "I am learning that being predictable is a gift to people.",
+      "I am becoming someone whose small yes still means yes.",
+      "I am learning that trust is built one small thing at a time.",
     ],
     tips: [
       "Turn up five minutes early to the next thing you committed to.",
@@ -1596,6 +1931,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Tell someone now if you are going to be late, not when you already are.",
       "Do the thing you promised last week, today.",
       "Follow through on the offer you made in passing.",
+      "When you agree to something, put it somewhere you will actually see it.",
+      "Before saying yes, imagine the day it lands on.",
+      "When you are going to be late, say so while it is still useful information.",
     ],
   },
 
@@ -1611,6 +1949,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Chasing fantasies costs the same hours as tilling the field.",
       "Done is a real state; nearly done is not.",
       "What gets finished is what gets counted.",
+      "Output is what closes, not what opens.",
+      "Being busy is easier than being useful.",
+      "A short list finished beats a long list admired.",
     ],
     affirmations: [
       "I can finish what I started today.",
@@ -1621,6 +1962,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I do not confuse busy with useful.",
       "I can ship it as it is.",
       "I am moving something forward today.",
+      "I am learning that done beats nearly done.",
+      "I am learning that a shipped thing beats a perfect plan.",
+      "I am learning that busy and useful are not the same thing.",
     ],
     tips: [
       "Finish the task that is closest to done before opening a new one.",
@@ -1631,6 +1975,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Do the two-minute jobs now instead of listing them.",
       "Start the hardest task first, before your energy goes.",
       "Set an end time for today's work and stop when you reach it.",
+      "When your list is long, do the item that unblocks the others.",
+      "Before adding a task, ask whether anything can come off.",
+      "When you finish something, close it properly rather than drifting on.",
     ],
   },
 
@@ -1646,6 +1993,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Preparation is invisible until the moment it is the only thing that matters.",
       "Deciding in advance is how you avoid deciding while tired.",
       "Knowing what you have is the first part of managing it.",
+      "Panic is usually a decision that got postponed.",
+      "Being ready is a decision made well in advance.",
+      "Most emergencies were once a small task.",
     ],
     affirmations: [
       "I can get ready before I need to be.",
@@ -1656,6 +2006,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I am ready for the part I can see.",
       "I would rather prepare than react.",
       "I can decide this before the moment arrives.",
+      "I can do tonight what tomorrow will need.",
+      "I am becoming someone tomorrow will thank.",
+      "I am learning that preparation is a kindness to my future self.",
     ],
     tips: [
       "Lay out everything you need for tomorrow morning before you sleep.",
@@ -1666,6 +2019,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Check what you actually have before you commit to it.",
       "Decide now what you will do when the thing you are dreading happens.",
       "Pack the bag, print the form, or charge the thing tonight.",
+      "When you know something is coming, do the first small piece early.",
+      "Before you finish for the day, set up tomorrow's first task.",
+      "When you make a plan, decide in advance what you will do if it fails.",
     ],
   },
 
@@ -1681,6 +2037,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Someone in the room knows the thing you are missing.",
       "Defending yourself is how you stay exactly the same.",
       "Being new at something is the price of ever being good at it.",
+      "Being teachable is worth more than being experienced.",
+      "The moment you stop asking is the moment you stop growing.",
+      "Correction is cheaper than consequence.",
     ],
     affirmations: [
       "I can take a correction and use it.",
@@ -1691,6 +2050,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I would rather learn than look capable.",
       "I can change my mind with new information.",
       "I would rather improve than defend.",
+      "I am becoming someone who stays a learner.",
+      "I can be new at something without shame.",
+      "I am learning that being right matters less than getting better.",
     ],
     tips: [
       "Ask one person what you are getting wrong, and do not defend the answer.",
@@ -1701,6 +2063,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Sit with a piece of criticism for a day before responding to it.",
       "Ask a follow-up question instead of moving to your own point.",
       "Try the method you were sceptical about, properly, once.",
+      "When you get feedback, ask a question before you explain yourself.",
+      "Before dismissing an approach, try it properly once.",
+      "When someone knows more than you, let them talk longer than feels comfortable.",
     ],
   },
 
@@ -1716,6 +2081,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Nobody notices the care until they see work without it.",
       "Rushed and finished are not the same as done well.",
       "Doing it properly is a form of respect for whoever receives it.",
+      "Excellence is the last ten percent.",
+      "Care shows in the parts nobody inspects.",
+      "Quality is a habit you cannot fake on a deadline.",
     ],
     affirmations: [
       "I can do today's work with excellence.",
@@ -1726,6 +2094,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I am not finished when it merely works.",
       "I put my name on this.",
       "I can raise the standard here.",
+      "I can take the extra pass before calling it done.",
+      "I am becoming someone who signs their own work.",
+      "I am learning that quality is a habit rather than an event.",
     ],
     tips: [
       "Check the thing you were about to send, once more, properly.",
@@ -1736,6 +2107,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Redo the piece you know you rushed last week.",
       "Tidy the work you are handing to someone else before you hand it over.",
       "Name one thing about today's work you would do better, and do it.",
+      "When you think you are finished, check the part people will see first.",
+      "Before you call it done, look at it once more with fresh eyes.",
+      "When you are rushing, decide in advance what you will not compromise on.",
     ],
   },
 
@@ -1751,6 +2125,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Time is the resource you cannot get a second allocation of.",
       "Managing what you have beats wishing for what you do not.",
       "Care shows up in maintenance, not in acquisition.",
+      "Take care of what you have before asking for more.",
+      "Stewardship is looking after what was never yours.",
+      "What you neglect, you eventually lose.",
     ],
     affirmations: [
       "I can take good care of what I have been given.",
@@ -1761,6 +2138,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I am trustworthy with small amounts.",
       "I can make what I have go further.",
       "I will leave this better than I found it.",
+      "I am becoming someone who tends things rather than replaces them.",
+      "I can be intentional with my time and attention.",
+      "I do not need more in order to become more responsible.",
     ],
     tips: [
       "Check the state of one thing you have been neglecting.",
@@ -1771,6 +2151,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Give away something useful that you are not using.",
       "Track where your hours actually went today.",
       "Put something aside today, however small the amount.",
+      "Take inventory of what you already have before deciding you need something new.",
+      "Treat your time like a resource, not what is left after everything else.",
+      "When something breaks, ask whether it can be repaired before replacing it.",
     ],
   },
 
@@ -1786,6 +2169,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Nobody follows someone who has never carried anything heavy.",
       "Going first is more persuasive than being right.",
       "A title tells people where you sit, not whether to trust you.",
+      "Leadership is measured by who grows around you.",
+      "The best leaders carry the heaviest end.",
+      "Serving is not beneath leading. It is leading.",
     ],
     affirmations: [
       "I can lead by doing the part nobody sees.",
@@ -1796,6 +2182,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I would rather they get the recognition.",
       "I can do the job I would ask of anyone.",
       "I lead by what I am willing to carry.",
+      "I am becoming someone who serves without needing recognition.",
+      "I can put somebody else at the front of the queue.",
+      "I am learning that leading means going first with the hard part.",
     ],
     tips: [
       "Do the least glamorous job on your team today, without announcing it.",
@@ -1806,6 +2195,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Stay behind and finish the part nobody wants to do.",
       "Let someone else make the decision and back them in it.",
       "Do the task you would never ask anyone else to do.",
+      "When something unglamorous needs doing, do it without making it visible.",
+      "Before giving direction, ask what is getting in their way.",
+      "When the team gets credit, let it stay with them.",
     ],
   },
 
@@ -1821,6 +2213,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Most days do not feel meaningful and still are.",
       "Your labour counts whether or not today felt like it counted.",
       "What you give your years to is what you will have given them to.",
+      "Purpose turns ordinary work into something worth doing.",
+      "Direction matters more than speed.",
+      "A life goes wherever the days go.",
     ],
     affirmations: [
       "I know why I am doing this.",
@@ -1831,6 +2226,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I am not wasting these years.",
       "I can plan and still hold it loosely.",
       "I am spending today on purpose.",
+      "I am becoming someone who spends my days on purpose.",
+      "I am learning to spend my years the way I spend today.",
+      "I am becoming someone whose years point somewhere.",
     ],
     tips: [
       "Write one sentence on why today's main task matters, then do it.",
@@ -1841,6 +2239,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Say out loud who today's work is actually for.",
       "Choose the harder task that matters over the easy one that does not.",
       "Look at your calendar and find the hour that serves nothing.",
+      "When you are busy, check whether the work is taking you anywhere.",
+      "Before saying yes, ask whether it serves what you actually care about.",
+      "When the day fragments, protect the hour that matters most.",
     ],
   },
 
@@ -1871,6 +2272,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Presence is the one gift that cannot be sent.",
       "Nobody remembers the evening you were technically there.",
       "What you are half-doing, you are mostly not doing.",
+      "The person in front of you deserves more than the screen in your hand.",
+      "Being here is a decision you make repeatedly.",
+      "Attention is the clearest way to say someone matters.",
     ],
     affirmations: [
       "I am here, and here is enough.",
@@ -1881,6 +2285,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I do not have to be anywhere else right now.",
       "I can arrive before I speak.",
       "I am with them, not just near them.",
+      "I am becoming more present with the people in front of me.",
+      "I do not have to give every distraction my attention.",
+      "I am learning to notice the moment I am actually in.",
     ],
     tips: [
       "Close the laptop when someone comes into the room.",
@@ -1891,6 +2298,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Say the name of the person you are talking to, once.",
       "Leave your phone in the car for one errand today.",
       "Finish the sentence you are reading, then stop reading.",
+      "When someone is talking to you, put your phone out of reach.",
+      "Notice when your mind jumps ahead and bring your attention back to the conversation.",
+      "When you walk in the door, arrive properly before you start doing anything.",
     ],
   },
 
@@ -1906,6 +2316,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "The first reaction is rarely the one you would defend later.",
       "You can feel it fully and still not act on it.",
       "A calm room is usually one person's decision.",
+      "Calm is a decision made before the moment needs it.",
+      "You can be the thermostat instead of the thermometer.",
+      "Reacting fast is not the same as responding well.",
     ],
     affirmations: [
       "I lower the temperature.",
@@ -1916,6 +2329,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I do not have to match their volume.",
       "I am not in a hurry to react.",
       "I can be the steady one here.",
+      "I can bring the temperature down instead of up.",
+      "I can slow myself down on purpose.",
+      "I am learning that calm is a choice I practise.",
     ],
     tips: [
       "When it heats up today, slow your voice instead of raising it.",
@@ -1926,6 +2342,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Unclench your jaw and drop your shoulders next time you notice them.",
       "Leave the room rather than say the thing you will regret.",
       "Speak at half your usual speed for one difficult conversation.",
+      "When the room gets tense, slow your speech rather than raising it.",
+      "Before reacting, put your feet flat on the floor and take one breath.",
+      "When everything feels urgent, deal with one thing completely.",
     ],
   },
 
@@ -1941,6 +2360,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Softening it into a question invites someone to answer it for you.",
       "You do not need permission to hold an opinion.",
       "Apologising for taking up space teaches people that you should not.",
+      "Confidence is being willing to be wrong in public.",
+      "Certainty is not a requirement for acting.",
+      "Quiet self-belief outlasts loud self-promotion.",
     ],
     affirmations: [
       "I can say it without shrinking.",
@@ -1951,6 +2373,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I do not need everyone to agree with me.",
       "I can state it plainly.",
       "I am allowed to take up room here.",
+      "I can stand behind what I think without flinching.",
+      "I can speak without apologising for speaking.",
+      "I am learning that quiet confidence outlasts noise.",
     ],
     tips: [
       "Say your idea today without softening it into a question.",
@@ -1961,6 +2386,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Remove the word just from one message before you send it.",
       "Say what you think before you hear what everyone else thinks.",
       "Put your name forward for the thing you keep watching.",
+      "When you speak, remove the qualifiers you added to soften it.",
+      "Before apologising, check whether you have actually done anything wrong.",
+      "When you want something, ask for it directly rather than hinting.",
     ],
   },
 
@@ -1976,6 +2404,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Most people will not ask twice.",
       "Somebody always ends up doing it. It may as well be you.",
       "Useful beats sympathetic on almost every hard day.",
+      "Helpfulness is noticing before being asked.",
+      "The small practical thing usually beats the sympathetic word.",
+      "Being useful is a form of love.",
     ],
     affirmations: [
       "I do the unasked thing.",
@@ -1986,6 +2417,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I can carry part of this for them.",
       "I see the gap and I fill it.",
       "I finish it rather than mention it.",
+      "I am learning to spot the gap before it is pointed out.",
+      "I am becoming someone whose help arrives unannounced.",
+      "I choose usefulness over good intentions.",
     ],
     tips: [
       "Do one thing today that nobody asked you to do.",
@@ -1996,6 +2430,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Do the washing up, the form or the lift before anyone mentions it.",
       "Reply to the person waiting on you before you start anything new.",
       "Find the job nobody has claimed and claim it.",
+      "When you spot something that needs doing, do it rather than mentioning it.",
+      "Before offering help, make the offer specific enough to accept.",
+      "When someone declines your help, leave the door open without pressing.",
     ],
   },
 
@@ -2011,6 +2448,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Most people are carrying something they have not mentioned.",
       "Pity looks down. Compassion sits beside.",
       "Noticing is where kindness starts, and where it usually stops.",
+      "Compassion is what happens when noticing turns into moving.",
+      "Everyone is fighting something you cannot see.",
+      "Kindness aimed at someone struggling beats advice.",
     ],
     affirmations: [
       "I feel it from their side.",
@@ -2021,6 +2461,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I do not need to fix this to help.",
       "I can be gentle with what I do not know.",
       "I can imagine their day before I judge it.",
+      "I am learning to assume there is more going on than I can see.",
+      "I can sit with someone without fixing them.",
+      "I am learning to be gentle with people I do not fully understand.",
     ],
     tips: [
       "Ask how something felt, not just what happened.",
@@ -2031,6 +2474,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Stay ten minutes longer with the person having a bad day.",
       "Learn one thing about what someone is going through before you advise.",
       "Check on the person who said they were fine.",
+      "When someone shares something hard, resist comparing it to your own.",
+      "Before offering advice, ask whether they want help or company.",
+      "When someone is struggling, stay a little longer than is comfortable.",
     ],
   },
 
@@ -2057,6 +2503,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "You can disagree with someone without diminishing them.",
       "Titles tell you where someone sits, not what they are worth.",
       "Everyone is somebody's whole world.",
+      "Respect is the same whether or not it is returned.",
+      "Everyone deserves the version of you that you give important people.",
+      "Dignity is not something you hand out selectively.",
     ],
     affirmations: [
       "I treat everyone as someone.",
@@ -2067,6 +2516,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I give people the courtesy I would want.",
       "I honour people I will never see again.",
       "I can be respectful when I am not respected.",
+      "I am becoming someone who treats every person as someone.",
+      "I am becoming someone who separates the argument from the person.",
+      "I am learning that courtesy is not something people earn.",
     ],
     tips: [
       "Look up and make eye contact with someone easy to overlook.",
@@ -2077,6 +2529,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Reply to the message you were going to ignore.",
       "Ask the opinion of someone who does not usually get asked.",
       "Hold the door, and wait for them to reach it.",
+      "When you disagree, argue with the idea and leave the person alone.",
+      "Before interrupting, decide whether what you have is worth what it costs them.",
+      "When you speak to someone serving you, use the tone you would use with your boss.",
     ],
   },
 
@@ -2092,6 +2547,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Being right early is worth less than being right calmly.",
       "Heat makes small things look like betrayals.",
       "You will almost never regret the sentence you did not send.",
+      "Anger is quick, and almost nothing good is.",
+      "What you do in the first ten seconds is rarely what you would choose.",
+      "Being slow to anger is not being slow to care.",
     ],
     affirmations: [
       "I let the first reaction pass.",
@@ -2102,6 +2560,9 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "I own what comes after the first feeling.",
       "I am not required to respond right now.",
       "I can name it instead of firing it.",
+      "I am becoming slower to anger and quicker to listen.",
+      "I can feel angry without acting on it.",
+      "I am learning that my first reaction is not my only option.",
     ],
     tips: [
       "When something lands badly today, wait ten seconds before you answer.",
@@ -2112,6 +2573,153 @@ export const IDENTITY_CONTENT: Partial<Record<IdentityWord, IdentityContent>> = 
       "Walk to the end of the road before you continue the conversation.",
       "Count the cost of the sentence before you say it.",
       "Let the first version of your answer go unsaid today.",
+      "Before responding when you are frustrated, pause for five seconds and lower your voice.",
+      "When a message annoys you, draft the reply and send it tomorrow.",
+      "When heat rises, describe what you are feeling rather than acting on it.",
+    ],
+  },
+
+  // ══ THE MINDSET CATEGORY ═══════════════════════════════════════════════════
+  //
+  // How I meet what the day does to me — as distinct from what I do (WORK &
+  // PURPOSE), who I am to people (RELATIONSHIPS) or what I am like
+  // (CHARACTER). Six identities: Confident, Calm and Self-Controlled moved here
+  // from CHARACTER with their approved content untouched, and these three built
+  // new.
+  //
+  // Scripture leans on constants/mindsetScripture, a fifth pool added because
+  // recovering from a setback, seeing yourself honestly and holding a plan
+  // loosely barely appear in the first four.
+
+  // ── RESILIENT ─────────────────────────────────────────────────
+  "Resilient": {
+    foundationScriptures: ["mnd_01", "mnd_02", "mnd_03", "mnd_04", "mnd_05", "p024", "ver_05", "ver_39"],
+    quotes: [
+      "The question is never whether you fall. It is how long you stay down.",
+      "Pressed on every side is not the same as crushed.",
+      "Trouble does not build your strength so much as report on it.",
+      "Starting again is a skill, and it improves with use.",
+      "Most people who got there simply outlasted the version of themselves that quit.",
+      "A setback is information, not a verdict.",
+      "You have already survived every worst day so far.",
+      "Nobody is measured by the day it went wrong.",
+      "The comeback is quieter than the setback.",
+      "Hard days end, and you are still here.",
+      "Strength is what is left after the thing you thought would finish you.",
+    ],
+    affirmations: [
+      "I can begin again today.",
+      "I have been through worse than this.",
+      "I get back up.",
+      "I can treat this as a setback, not an ending.",
+      "I am still standing.",
+      "I can carry this until it passes.",
+      "I do not quit on a bad day.",
+      "I will still be here tomorrow.",
+      "I am becoming someone who gets back up.",
+      "I can begin again with whatever is left.",
+      "I am learning that a hard day is not a verdict.",
+    ],
+    tips: [
+      "Pick the thing that went wrong last week and try it once more.",
+      "Write down one hard thing you have already survived.",
+      "Do the smallest possible version of what you gave up on.",
+      "Tell one person about the setback instead of hiding it.",
+      "Name what actually went wrong, rather than what it says about you.",
+      "Get up at your normal time tomorrow, whatever today was.",
+      "Do one thing well today so the day counts for something.",
+      "Go back to the thing you failed at, on purpose.",
+      "When something goes wrong, separate what happened from what it says about you.",
+      "Before deciding you are done, sleep on it once.",
+      "When you have been knocked back, restart smaller rather than waiting to feel ready.",
+    ],
+  },
+
+  // ── SELF-AWARE ────────────────────────────────────────────────
+  "Self-Aware": {
+    foundationScriptures: ["mnd_06", "mnd_07", "mnd_08", "mnd_09", "mnd_10", "p040", "p033", "p022"],
+    quotes: [
+      "The errors hardest to see are your own, and everyone else can see them.",
+      "You cannot fix a pattern you have never named.",
+      "Comparison is not assessment, however much it feels like it.",
+      "Most people know exactly what sets them off and act surprised every time.",
+      "What you do under pressure is the honest version.",
+      "Looking honestly is only useful if something changes afterwards.",
+      "Your reasons and your motives are not always the same thing.",
+      "You are the one person you can never get an outside view of.",
+      "You cannot change what you refuse to notice.",
+      "Self-awareness is the difference between a pattern and a habit.",
+      "Knowing your triggers is half of not being run by them.",
+    ],
+    affirmations: [
+      "I can see myself honestly today.",
+      "I know what sets me off.",
+      "I can name what I am actually feeling.",
+      "I am willing to look at this.",
+      "I can tell my reasons from my motives.",
+      "I notice my own patterns.",
+      "I can be examined without falling apart.",
+      "I am honest with myself first.",
+      "I am learning to look at myself without flinching.",
+      "I can notice my patterns without hating myself for them.",
+      "I am learning what sets me off before it runs me.",
+    ],
+    tips: [
+      "Name the feeling you are having before you act on it.",
+      "Write down what set you off today, and what it usually is.",
+      "Notice the moment your mood changed today, and what caused it.",
+      "Say out loud why you actually want the thing you want.",
+      "Work out which time of day you are least reasonable.",
+      "Re-read the message you sent while you were annoyed.",
+      "Notice one thing you did today that you would criticise in someone else.",
+      "Spend five minutes tonight asking how the day actually went.",
+      "When you react strongly, ask what it reminded you of.",
+      "Before blaming the situation, check whether this has happened before.",
+      "When you notice a pattern, name it plainly rather than excusing it.",
+    ],
+  },
+
+  // ── ADAPTABLE ─────────────────────────────────────────────────
+  "Adaptable": {
+    foundationScriptures: ["mnd_11", "mnd_12", "mnd_13", "wp_11", "ver_35", "p017", "p032", "p029"],
+    quotes: [
+      "A plan is a starting position, not a promise.",
+      "You are working with less information than you think.",
+      "A way through the wilderness is still a way. It is just not the road you expected.",
+      "Holding a plan loosely is not the same as having no plan.",
+      "The people who cope best are rarely the ones who predicted it.",
+      "Adapting early costs less than adapting late.",
+      "Knowing how to have little and how to have plenty are two different skills.",
+      "Rigidity looks like strength right up until it snaps.",
+      "Adaptable is not indecisive. It is awake.",
+      "The plan was always a guess.",
+      "What worked last time is not automatically what works now.",
+    ],
+    affirmations: [
+      "I can change my approach without changing my aim.",
+      "I am not married to how I pictured this.",
+      "I can work with what actually happened.",
+      "I do not need it to go my way to keep going.",
+      "I can start from here.",
+      "I am able to adjust.",
+      "I do not owe anything to the plan I pictured.",
+      "I can be flexible without being aimless.",
+      "I am becoming someone who bends without breaking.",
+      "I can work with the day I actually got.",
+      "I am learning that a detour is not a defeat.",
+    ],
+    tips: [
+      "Change one plan today that has stopped fitting the facts.",
+      "Ask what you would do if your first option disappeared.",
+      "Say the plan has changed out loud, instead of quietly hoping.",
+      "Try the approach you dismissed the first time.",
+      "Rewrite today's list after the thing that went wrong.",
+      "Give up one detail you are attached to so the whole thing can move.",
+      "Decide which single part you would keep if you could only keep one.",
+      "Do it the way that works today rather than the way you planned.",
+      "When the plan breaks, ask what is still possible rather than what is lost.",
+      "Before insisting on your approach, check whether the conditions have changed.",
+      "When you are stuck, change one variable rather than starting again.",
     ],
   },
 };

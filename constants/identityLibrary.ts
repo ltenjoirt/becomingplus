@@ -43,10 +43,10 @@
 
 import type { ProverbTheme } from "./proverbs";
 
-export type IdentityCategory = "faith" | "character" | "relationships" | "work";
+export type IdentityCategory = "faith" | "character" | "relationships" | "work" | "mindset";
 
 /** The filter row, in order. ALL is not a category — it is the absence of one. */
-export const IDENTITY_FILTERS = ["all", "faith", "character", "relationships", "work"] as const;
+export const IDENTITY_FILTERS = ["all", "faith", "character", "relationships", "work", "mindset"] as const;
 export type IdentityFilter = (typeof IDENTITY_FILTERS)[number];
 
 export const IDENTITY_FILTER_LABEL: Record<IdentityFilter, string> = {
@@ -55,6 +55,7 @@ export const IDENTITY_FILTER_LABEL: Record<IdentityFilter, string> = {
   character:     "CHARACTER",
   relationships: "RELATIONSHIPS",
   work:          "WORK & PURPOSE",
+  mindset:       "MINDSET",
 };
 
 export type LibraryIdentity = {
@@ -101,8 +102,6 @@ export const IDENTITY_LIBRARY: LibraryIdentity[] = [
   { word: "Humble",           category: "character" },
   { word: "Honest",           category: "character" },
   { word: "Disciplined",      category: "character" },
-  { word: "Self-Controlled",  category: "character",
-    themes: ["self_control", "discipline", "patience", "anger"] },
   { word: "Gentle",           category: "character" },
   { word: "Grateful",         category: "character" },
   { word: "Content",          category: "character" },
@@ -110,9 +109,6 @@ export const IDENTITY_LIBRARY: LibraryIdentity[] = [
   { word: "Wise",             category: "character" },
   { word: "Peaceful",         category: "character" },
   { word: "Joyful",           category: "character" },
-  { word: "Calm",             category: "character" },
-  { word: "Confident",        category: "character" },
-
   // ── Relationships ─────────────────────────────────────────────────────────
   { word: "Compassionate",    category: "relationships" },
   { word: "Present",          category: "relationships" },
@@ -149,6 +145,15 @@ export const IDENTITY_LIBRARY: LibraryIdentity[] = [
   { word: "Good Steward",   category: "work" },
   { word: "Servant Leader", category: "work" },
   { word: "Purposeful",     category: "work" },
+  // ── Mindset ───────────────────────────────────────────────────────────────
+  // How I meet what the day does to me. Three moved here from CHARACTER, where
+  // they read as inner posture rather than moral character, and three built new.
+  { word: "Resilient",       category: "mindset" },
+  { word: "Self-Aware",      category: "mindset" },
+  { word: "Adaptable",       category: "mindset" },
+  { word: "Confident",       category: "mindset" },
+  { word: "Calm",            category: "mindset" },
+  { word: "Self-Controlled", category: "mindset" },
 ];
 
 /**

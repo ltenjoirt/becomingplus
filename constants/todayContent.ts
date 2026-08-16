@@ -330,6 +330,11 @@ export const IDENTITY_OPTIONS = [
   { id: "idt_excellent", word: "Excellent",           meaning: "Do it properly, not just done." },
   { id: "idt_steward", word: "Good Steward",        meaning: "Take care of what you were given." },
   { id: "idt_servlead", word: "Servant Leader",      meaning: "Lead by doing the unseen part." },
+
+  // The MINDSET category — how I meet what the day does to me.
+  { id: "idt_resilient", word: "Resilient",           meaning: "Get back up today." },
+  { id: "idt_selfaware", word: "Self-Aware",          meaning: "Notice your own patterns." },
+  { id: "idt_adaptable", word: "Adaptable",           meaning: "Change the plan, not the aim." },
 ] as const satisfies readonly IdentityOption[];
 
 /** Every word BECOME offers. A custom identity is any string that isn't one. */

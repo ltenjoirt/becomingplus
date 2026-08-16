@@ -145,7 +145,7 @@ describe("Foundation Scripture is separated from the feed", () => {
 
 // ── 3. One identity at a time ───────────────────────────────────────────────
 describe("the migration can proceed one identity at a time", () => {
-  it("has moved FAITH, CHARACTER, RELATIONSHIPS and WORK & PURPOSE so far", () => {
+  it("has moved every category — the library is fully migrated", () => {
     // Patient + 6 Faith + 12 Character + 13 Relationships + 11 Work & Purpose
     // + the 5 survivors of the uncategorised-identity cleanup (Present, Calm,
     // Confident, Helpful, Compassionate) + Respectful and Slow to Anger, the
@@ -154,11 +154,12 @@ describe("the migration can proceed one identity at a time", () => {
     // during the Relationships cleanup, its curated pools merged across.
     // Work & Purpose is 11, not 12: `Hardworking` and `Diligent` were the same
     // word in two registers, so Diligent was renamed rather than duplicated.
-    expect(Object.keys(IDENTITY_CONTENT)).toHaveLength(50);
+    expect(Object.keys(IDENTITY_CONTENT)).toHaveLength(53);
     for (const word of [
       "Patient", "Prayerful", "Kind", "Self-Controlled", "Joyful",
       "Better Husband", "Better Mother", "Better Listener", "More Forgiving",
       "Hardworking", "Good Steward", "Servant Leader", "Purposeful", "Teachable",
+      "Resilient", "Self-Aware", "Adaptable", "Confident", "Calm", "Self-Controlled",
     ]) {
       expect({ word, migrated: hasIdentityContent(word) }).toEqual({ word, migrated: true });
     }
@@ -379,6 +380,38 @@ describe("the identity content standard", () => {
         expect({ word, group, enough: c[group].length >= CONTENT_STANDARD.min })
           .toEqual({ word, group, enough: true });
       }
+    }
+  });
+
+  it("gives every identity a full THOUGHT pool", () => {
+    // The higher floor for THOUGHT specifically — see CONTENT_STANDARD.
+    for (const [word, c] of ENTRIES) {
+      expect({ word, thoughts: c.quotes.length >= CONTENT_STANDARD.minThoughts })
+        .toEqual({ word, thoughts: true });
+    }
+  });
+
+  it("gives every identity a full TIP pool", () => {
+    for (const [word, c] of ENTRIES) {
+      expect({ word, tips: c.tips.length >= CONTENT_STANDARD.minTips })
+        .toEqual({ word, tips: true });
+    }
+  });
+
+  it("gives every identity a full SPEAK LIFE pool", () => {
+    for (const [word, c] of ENTRIES) {
+      expect({ word, affirmations: c.affirmations.length >= CONTENT_STANDARD.minAffirmations })
+        .toEqual({ word, affirmations: true });
+    }
+  });
+
+  it("declares direction rather than claiming perfection", () => {
+    // Becoming+ affirmations say who the user is becoming, never that they
+    // have arrived. "I never lose my temper" is the failure mode.
+    const PERFECT = /\bI (always|never)\b|\b(completely|perfectly|flawless|fearless)\b/i;
+    for (const [word, c] of ENTRIES) {
+      const overclaimed = c.affirmations.filter(a => PERFECT.test(a));
+      expect({ word, overclaimed }).toEqual({ word, overclaimed: [] });
     }
   });
 

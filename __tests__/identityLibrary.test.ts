@@ -24,12 +24,12 @@ const code = (rel: string) =>
 const DAY = "2026-08-15";
 
 // ── 1. The catalogue ────────────────────────────────────────────────────────
-describe("the library holds 50 identities in four categories", () => {
-  it("shows all 50 under ALL", () => {
-    expect(IDENTITY_LIBRARY).toHaveLength(50);
-    expect(identitiesForFilter("all")).toHaveLength(50);
+describe("the library holds 53 identities in five categories", () => {
+  it("shows all 53 under ALL", () => {
+    expect(IDENTITY_LIBRARY).toHaveLength(53);
+    expect(identitiesForFilter("all")).toHaveLength(53);
     // No duplicates.
-    expect(new Set(IDENTITY_LIBRARY.map(i => i.word)).size).toBe(50);
+    expect(new Set(IDENTITY_LIBRARY.map(i => i.word)).size).toBe(53);
   });
 
   it("filters to the right words for each category", () => {
@@ -37,9 +37,9 @@ describe("the library holds 50 identities in four categories", () => {
       "Faithful", "Trusting", "Obedient", "Prayerful", "Courageous", "Hopeful",
     ]);
     expect(identitiesForFilter("character").map(i => i.word)).toEqual([
-      "Patient", "Kind", "Humble", "Honest", "Disciplined", "Self-Controlled",
+      "Patient", "Kind", "Humble", "Honest", "Disciplined",
       "Gentle", "Grateful", "Content", "Generous", "Wise",
-      "Peaceful", "Joyful", "Calm", "Confident",
+      "Peaceful", "Joyful",
     ]);
     expect(identitiesForFilter("relationships").map(i => i.word)).toEqual([
       // The surviving original words — relational TRAITS that no role identity
@@ -58,16 +58,21 @@ describe("the library holds 50 identities in four categories", () => {
       "Prepared", "Teachable", "Excellent", "Good Steward", "Servant Leader",
       "Purposeful",
     ]);
-    // The four categories account for every word, once.
-    const grouped = (["faith", "character", "relationships", "work"] as const)
+    expect(identitiesForFilter("mindset").map(i => i.word)).toEqual([
+      "Resilient", "Self-Aware", "Adaptable",
+      "Confident", "Calm", "Self-Controlled",
+    ]);
+    // The five categories account for every word, once.
+    const grouped = (["faith", "character", "relationships", "work", "mindset"] as const)
       .flatMap(f => identitiesForFilter(f));
-    expect(grouped).toHaveLength(50);
+    expect(grouped).toHaveLength(53);
   });
 
-  it("offers ALL first, then the four categories", () => {
-    expect(IDENTITY_FILTERS).toEqual(["all", "faith", "character", "relationships", "work"]);
+  it("offers ALL first, then the five categories", () => {
+    expect(IDENTITY_FILTERS)
+      .toEqual(["all", "faith", "character", "relationships", "work", "mindset"]);
     expect(Object.values(IDENTITY_FILTER_LABEL))
-      .toEqual(["ALL", "FAITH", "CHARACTER", "RELATIONSHIPS", "WORK & PURPOSE"]);
+      .toEqual(["ALL", "FAITH", "CHARACTER", "RELATIONSHIPS", "WORK & PURPOSE", "MINDSET"]);
   });
 
   it("gives every one of them real, identity-anchored content", () => {
@@ -227,6 +232,9 @@ describe("the library is one reusable system", () => {
     expect(libraryEntryFor("patient")?.category).toBe("character");
     expect(libraryEntryFor("Better Listener")?.category).toBe("relationships");
     expect(libraryEntryFor("Good Steward")?.category).toBe("work");
+    expect(libraryEntryFor("Resilient")?.category).toBe("mindset");
+    // Moved out of CHARACTER when MINDSET was built.
+    expect(libraryEntryFor("Self-Controlled")?.category).toBe("mindset");
     // Retired as a duplicate of Better Listener.
     expect(libraryEntryFor("Quick to Listen")).toBeUndefined();
     expect(libraryEntryFor("Servant-Hearted")).toBeUndefined();

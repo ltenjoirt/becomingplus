@@ -112,6 +112,13 @@ export const IDENTITY_THEMES: Record<IdentityWord, ProverbTheme[]> = {
   Excellent:        ["work", "character", "integrity", "discipline"],
   "Good Steward":   ["responsibility", "money", "integrity", "faith"],
   "Servant Leader": ["humility", "generosity", "relationships", "responsibility"],
+
+  // ── The MINDSET category ──────────────────────────────────────────────────
+  // How I meet what the day does to me. Existing themes only; no new
+  // ProverbTheme was invented for these.
+  Resilient:   ["character", "patience", "discipline", "faith"],
+  "Self-Aware": ["humility", "character", "integrity", "wisdom"],
+  Adaptable:   ["decisions", "wisdom", "patience", "humility"],
 };
 
 /**
