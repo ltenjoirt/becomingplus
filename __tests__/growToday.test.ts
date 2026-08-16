@@ -1,7 +1,6 @@
 import {
   GROW_TODAY_ITEMS, growTodayPool, CATEGORY_LABEL, CATEGORY_AREA, TYPE_LABEL,
 } from "../constants/growTodayContent";
-import { pickGrowTodayItem, rememberShown, itemById, RECENT_MEMORY } from "../lib/growToday";
 import { CORE_AREA_IDS } from "../constants/coreAreas";
 import { HEROES, selectHero, type HeroContext } from "../lib/homeHero";
 
@@ -80,56 +79,13 @@ describe("faith gating", () => {
   it("includes them when faith is on", () => {
     expect(growTodayPool(true).some(i => i.faithContent)).toBe(true);
   });
-
-  it("never selects a faith item for a faith-off user, over many draws", () => {
-    for (let n = 0; n < 300; n++) {
-      const item = pickGrowTodayItem(false, [], [], () => n / 300);
-      expect(item?.faithContent).toBeFalsy();
-    }
-  });
 });
 
-describe("selection", () => {
-  it("does not repeat what was just shown", () => {
-    const first = pickGrowTodayItem(true, [], [], () => 0)!;
-    for (let n = 0; n < 50; n++) {
-      const next = pickGrowTodayItem(true, [first.id], [], () => n / 50);
-      expect(next!.id).not.toBe(first.id);
-    }
-  });
-
-  it("avoids everything in recent memory", () => {
-    const recent = GROW_TODAY_ITEMS.slice(0, 10).map(i => i.id);
-    for (let n = 0; n < 100; n++) {
-      const next = pickGrowTodayItem(true, recent, [], () => n / 100);
-      expect(recent).not.toContain(next!.id);
-    }
-  });
-
-  it("still returns something when memory covers the whole pool", () => {
-    const all = GROW_TODAY_ITEMS.map(i => i.id);
-    const next = pickGrowTodayItem(true, all, [], () => 0.5);
-    expect(next).not.toBeNull();
-    expect(next!.id).not.toBe(all[0]);   // never the one currently on screen
-  });
-
-  it("remembers newest first and caps the history", () => {
-    let recent: string[] = [];
-    for (const i of GROW_TODAY_ITEMS) recent = rememberShown(recent, i.id);
-    expect(recent.length).toBe(RECENT_MEMORY);
-    expect(recent[0]).toBe(GROW_TODAY_ITEMS[GROW_TODAY_ITEMS.length - 1].id);
-  });
-
-  it("does not duplicate an id already in memory", () => {
-    const recent = rememberShown(rememberShown([], "sa1"), "sa1");
-    expect(recent.filter(x => x === "sa1").length).toBe(1);
-  });
-
-  it("resolves ids back to items", () => {
-    expect(itemById(GROW_TODAY_ITEMS[0].id)).toBe(GROW_TODAY_ITEMS[0]);
-    expect(itemById("nope")).toBeUndefined();
-  });
-});
+// The selection engine that used to be tested here — pickGrowTodayItem,
+// rememberShown, itemById — lived in lib/growToday.ts, which no screen in
+// Becoming+ imported. The module is gone, so its tests went with it. The
+// library it drew from (constants/growTodayContent.ts) is still live through
+// constants/becomingAreas.ts, and everything above still covers it.
 
 // ── Home hero ────────────────────────────────────────────────────────────────
 const heroCtx = (over: Partial<HeroContext> = {}): HeroContext => ({
