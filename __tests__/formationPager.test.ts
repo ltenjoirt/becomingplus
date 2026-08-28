@@ -186,7 +186,13 @@ describe("going back never erases a selection", () => {
     // BECOME is the one step the user still answers, so it is the one input
     // seeded from the record. CARRY is given and read from the chain.
     expect(today()).toMatch(/useState\(state\.identity \?\? ""\)/);
-    expect(today()).toMatch(/carryFitsIdentity\(state\) \? state\.truth : carry\?\.text/);
+    // The saved truth is still preferred whenever it belongs to the identity on
+    // the record. The added guard is the Foundation feed's preview: while a
+    // different word is being previewed the stored truth belongs to the old
+    // one, so the chain's is read instead. `previewIdentity` is null in this
+    // flow, so the original behaviour is unchanged.
+    expect(today()).toMatch(
+      /\(!previewIdentity && carryFitsIdentity\(state\)\) \? state\.truth : carry\?\.text/);
   });
 });
 
@@ -245,7 +251,9 @@ describe("leaving this screen always lands somewhere", () => {
     // And the places that used to call it directly now do not.
     expect(src_).toMatch(/onPress=\{leave\}/);
     // Finishing the reflection closes the day and leaves through the same door.
-    expect(src_).toMatch(/const onFinishReflection[\s\S]{0,240}leave\(\);/);
+    // Exits run through leaveOnce(), the screen's existing single-exit guard,
+    // and are deferred while the "Carry it with you" question is still owed.
+    expect(src_).toMatch(/const onFinishReflection[\s\S]{0,700}leaveOnce\(\)/);
   });
 
   it("keeps the back arrow present rather than hiding the problem", () => {

@@ -26,6 +26,7 @@ import { RecalibrateProvider } from "../context/RecalibrateContext";
 import { InspirationProvider } from "../context/InspirationContext";
 import { SelfChallengeProvider } from "../context/SelfChallengeContext";
 import { Notifications } from "../lib/notificationService";
+import { reminderDestination } from "../lib/reminderNavigation";
 import { savePushToken } from "../lib/accountService";
 import { Ionicons } from "@expo/vector-icons";
 import Onboarding from "./onboarding";
@@ -101,6 +102,16 @@ function NotificationResponseHandler() {
       // door Home's Reflect Tonight card uses, so there is one way in.
       if (data.type === "reflection_reminder") {
         router.push({ pathname: "/today", params: { reflect: "1" } } as any);
+        return;
+      }
+      if (data.type === "identity_reminder") {
+        // navigate, not push: an identity reminder is frequently tapped while
+        // Today is already open, and pushing would stack a second copy of the
+        // same screen — a duplicate page with a Back that goes nowhere useful.
+        const dest = reminderDestination({ data });
+        if (dest.action === "navigate") {
+          router.navigate({ pathname: dest.pathname, params: dest.params } as any);
+        }
         return;
       }
     };
@@ -377,6 +388,7 @@ function AppShell() {
     isLoaded,
     onboardingComplete,
     profileOnboardingCompleted: user?.onboardingCompleted === true,
+    onboardingCompletedAt: user?.onboardingCompletedAt,
     hasFirstName: isUsableFirstName(user?.firstName ?? user?.name),
   });
 

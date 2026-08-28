@@ -168,7 +168,9 @@ describe("Today's Foundation is unchanged", () => {
 
   it("keeps its sections, in order", () => {
     const src = today();
-    const at = ["YOU'RE BECOMING", "TODAY'S FOUNDATION", "CARRYING", "TODAY'S ACTION"]
+    // The summary now reads from one content bundle: devotional, tip, action,
+    // then the verse it was all written for.
+    const at = ["YOU'RE BECOMING", "TODAY'S DEVOTIONAL", "TODAY'S TIP", "TODAY'S ACTION", "TODAY'S VERSE"]
       .map(l => src.indexOf(l));
     expect(at.every(i => i > -1)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
@@ -204,11 +206,47 @@ describe("Today's Foundation is unchanged", () => {
     expect(code("app/(tabs)/home.tsx")).toContain("<CarryEntry");
   });
 
-  it("did not become the immersive experience", () => {
-    // Two different experiences: structured grounding, and the identity feed.
+  // ── The Foundation feed (test) ────────────────────────────────────────────
+  //
+  // This assertion used to read "did not become the immersive experience" and
+  // forbade `pagingEnabled` and `carryFeedFor` here. That was a real decision —
+  // structured grounding and the identity feed were two different things — and
+  // it has been deliberately revisited: the Foundation is being TESTED as four
+  // full-screen slides.
+  //
+  // What the old rule protected is still protected, and now stated outright:
+  // the original flow was not rewritten to make the test, and one constant
+  // restores it.
+  it("keeps the original flow intact behind the feed flag", () => {
     const src = today();
+    expect(src).toContain("FOUNDATION_FEED");
+    expect(exists("constants/foundationFeedFlag.ts")).toBe(true);
+    // The original steps are all still here — the feed is a branch, not a
+    // rewrite, which is what makes the test revertible.
+    // TODAY'S FOUNDATION is deliberately absent: the completion summary now
+    // draws its four sections from the (identity, verse) content bundle, so
+    // that label was replaced by TODAY'S DEVOTIONAL. The flow steps below are
+    // what this test is actually protecting, and they are untouched.
+    for (const kept of ["YOU'RE BECOMING", "TODAY'S DEVOTIONAL", "TODAY'S ACTION",
+                        "S.foundationVerse", "onLive", "onReceive", "onBecome"]) {
+      expect({ kept, present: src.includes(kept) }).toEqual({ kept, present: true });
+    }
+    // The feed is its own component, so this screen still builds no pager.
     expect(src).not.toContain("pagingEnabled");
-    expect(src).not.toContain("carryFeedFor");
+  });
+
+  it("gives the feed one prompt per screen, never a column", () => {
+    // The complaint that shaped this screen in the first place: a vertical
+    // column of prompts read as an article. Four slides, each the full height
+    // of the pager, is the opposite — and is the shape Carry settled on.
+    const feed = code("components/FoundationFeed.tsx");
+    expect(feed).toContain("pagingEnabled");
+    expect(feed).toMatch(/height: pageH/);
+    // Three panels now: SCRIPTURE folded into DEVOTIONAL, and THOUGHT removed
+    // because the devotional does that work.
+    for (const label of ["DEVOTIONAL", "TIP", "ACTION"]) {
+      expect({ label, present: feed.includes(label) }).toEqual({ label, present: true });
+    }
   });
 
   it("carries no navigation of its own", () => {
@@ -235,7 +273,10 @@ describe("dismissing Today's Foundation", () => {
     expect(code("app/_layout.tsx")).toContain('presentation: "transparentModal"');
     expect(code("app/_layout.tsx")).toContain('animation: "slide_from_bottom"');
     const src = today();
-    expect(src).toMatch(/<View style=\{\{ flex: 1 \}\}>/);
+    // Still a transparent full-screen root — but explicitly `box-none`, so it
+    // shows Carry through without also taking Carry's touches. See the freeze
+    // described at the bottom of this file.
+    expect(src).toMatch(/<View style=\{\{ flex: 1 \}\} pointerEvents="box-none">/);
     expect(src).toMatch(/transform: \[\{ translateY: sheetY \}\]/);
   });
 
@@ -293,13 +334,19 @@ describe("dismissing Today's Foundation", () => {
     // dismissal pops back to it rather than re-creating it.
     expect(code("app/(tabs)/index.tsx")).toContain('router.push("/today"');
     const src = today();
-    expect(src).toMatch(/const closeSheet[\s\S]{0,320}\.start\(\(\) => leave\(\)\)/);
+    // The animation still drives the normal exit; it just routes through the
+    // idempotent `leaveOnce` now, which a timer also calls if the animation's
+    // callback is dropped mid-swap.
+    expect(src).toMatch(/const closeSheet[\s\S]{0,420}\.start\(\(\) => leaveOnce\(\)\)/);
+    expect(src).toMatch(/const leaveOnce[\s\S]{0,320}leave\(\)/);
     expect(src).toMatch(/const leave[\s\S]{0,200}router\.back\(\)/);
   });
 
   it("changes nothing about the page itself", () => {
     const src = today();
-    const at = ["YOU'RE BECOMING", "TODAY'S FOUNDATION", "CARRYING", "TODAY'S ACTION"]
+    // The summary now reads from one content bundle: devotional, tip, action,
+    // then the verse it was all written for.
+    const at = ["YOU'RE BECOMING", "TODAY'S DEVOTIONAL", "TODAY'S TIP", "TODAY'S ACTION", "TODAY'S VERSE"]
       .map(l => src.indexOf(l));
     expect(at.every(i => i > -1)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
@@ -426,5 +473,99 @@ describe("the heart and share pair", () => {
     expect((src.match(/heart-outline/g) ?? []).length).toBe(1);
     expect((src.match(/share-outline/g) ?? []).length).toBe(1);
     expect(src).not.toContain("barBtn");
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Today's Foundation must never be left covering Carry.
+//
+// The freeze: finishing the flow saves `livedAt`, which flips `inMorningFlow`
+// and swaps this screen's whole subtree in the same frames the dismiss
+// animation is running in. When the animation's completion callback was dropped
+// in that window, `leave()` never ran — the route stayed mounted with the sheet
+// translated off-screen. Carry looked completely normal underneath and ate
+// every touch, because the route's transparent full-screen root still captured
+// them.
+//
+// Two independent things have to hold for that to be impossible, and each is
+// asserted separately: the root must not capture touches, and leaving must not
+// depend on the animation.
+// ─────────────────────────────────────────────────────────────────────────────
+describe("finishing the Foundation cannot lock the screen", () => {
+  const today = () => code("app/today.tsx");
+
+  it("never lets the transparent root swallow touches", () => {
+    // `box-none`: this view takes no touches itself, children still take theirs.
+    expect(today()).toMatch(/<View style=\{\{ flex: 1 \}\} pointerEvents="box-none">/);
+  });
+
+  it("leaves the route even if the animation callback never fires", () => {
+    const src = today();
+    // A timer set alongside the animation, and both routed through one
+    // idempotent exit so the route is popped exactly once.
+    expect(src).toContain("leaveTimer.current = setTimeout(leaveOnce");
+    expect(src).toMatch(/\.start\(\(\) => leaveOnce\(\)\)/);
+    expect(src).toMatch(/if \(leftRef\.current\) return;\s*\n\s*leftRef\.current = true;/);
+    // And a pending timer must not outlive the screen.
+    expect(src).toMatch(/if \(leaveTimer\.current\) clearTimeout\(leaveTimer\.current\)/);
+  });
+
+  it("runs one completion per press, and always closes", () => {
+    const src = today();
+    const handler = src.slice(src.indexOf("const onPractice"), src.indexOf("const onToQuestions"));
+    // Guarded by a ref, which is true for the rest of the tick — state would
+    // not land until the next render, which is the window a double tap uses.
+    expect(handler).toContain("if (completing.current || !feedIdentity) return;");
+    expect(handler).toContain("completing.current = true;");
+    // The close is in `finally`, so a throw above still releases the screen.
+    expect(handler).toMatch(/\} finally \{[\s\S]*completing\.current = false;[\s\S]*closeSheet\(\);/);
+    // The network write is not on the path that closes the sheet.
+    expect(handler).not.toMatch(/await save\(/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Identity selection hands straight to the feed.
+//
+// The glitch: `commitStep` both SAVES and slides the horizontal pager forward
+// one page. With the feed on, saving the identity is exactly what makes the
+// feed take over the screen — so tapping "I'll Become Patient" started a
+// horizontal slide toward the LEGACY Scripture card while the feed replaced the
+// pair a frame later. Both screens were briefly on screen, side by side.
+//
+// The fix is not a faster animation: the pager is simply not moved to a page
+// the user will never see.
+// ─────────────────────────────────────────────────────────────────────────────
+describe("identity selection hands straight to the feed", () => {
+  const today = () => code("app/today.tsx");
+
+  it("saves the identity without sliding the pager", () => {
+    const src = today();
+    const onBecome = src.slice(src.indexOf("const onBecome"), src.indexOf("const onLive"));
+    // The feed path saves and returns — no commitStep, so no moveTo, so no slide.
+    const at = onBecome.indexOf("if (FOUNDATION_FEED)");
+    expect(at).toBeGreaterThan(-1);
+    // Slice to the return INSIDE the branch — `indexOf` alone finds the
+    // `if (!identity.trim()) return;` guard above it and yields nothing.
+    const feedPath = onBecome.slice(at, onBecome.indexOf("return;", at) + 7);
+    expect(feedPath).not.toContain("commitStep");
+    expect(feedPath).not.toContain("moveTo");
+    // The stored step still advances, so turning the flag off resumes correctly.
+    expect(feedPath).toContain("advance(next, now)");
+    // The legacy path is untouched for when the flag is off.
+    expect(onBecome).toContain("commitStep(next);");
+  });
+
+  it("arrives with a fade, not a slide, and adds no layer to do it", () => {
+    const feed = code("components/FoundationFeed.tsx");
+    expect(feed).toMatch(/opacity: enter/);
+    expect(feed).toMatch(/duration: 160/);
+    // The fade runs on the root that already exists. An extra full-screen layer
+    // over this flow is what caused the earlier interaction freeze.
+    expect(feed).not.toContain("absoluteFill");
+    // The only absolutely-positioned thing is the hint bar, and it takes no touches.
+    expect(feed).toMatch(/style=\{\[S\.bar[^\]]*\]\} pointerEvents="none"/);
+    // No horizontal paging anywhere in the feed.
+    expect(feed).not.toContain("horizontal");
   });
 });

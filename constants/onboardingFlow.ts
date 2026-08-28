@@ -19,7 +19,7 @@ import type { BecomingAreaId } from "./becomingAreas";
 
 export type OnboardingStepId =
   | "welcome" | "name" | "idea" | "system"
-  | "become" | "receive" | "carry" | "live" | "reflect"
+  | "become" | "foundation" | "reminders" | "reflect"
   | "calendar" | "reflectionTime" | "ready";
 
 export const ONBOARDING_STEPS: OnboardingStepId[] = [
@@ -27,7 +27,12 @@ export const ONBOARDING_STEPS: OnboardingStepId[] = [
   // asks the user to TYPE, and asking it before the tour means every screen
   // after it — and the whole daily loop — can greet them by name.
   "welcome", "name", "idea", "system",
-  "become", "receive", "carry", "live", "reflect",
+  // RECEIVE, CARRY and LIVE were three onboarding pages that drew an imitation
+  // of the daily flow. They are now ONE step that renders the real
+  // components/FoundationFeed, because in the app they are not three screens —
+  // they are three slides of one feed the reader swipes up through. Teaching
+  // them as separate pages taught a flow that does not exist.
+  "become", "foundation", "reminders", "reflect",
   // "personalize" was removed: it asked what the user wanted to become
   // better at, which the daily "Who do you need to be today?" screen now asks
   // directly and per-day. See FOCUS_OPTIONS below, which survives for the
@@ -36,6 +41,24 @@ export const ONBOARDING_STEPS: OnboardingStepId[] = [
 ];
 
 export const TOTAL_ONBOARDING_STEPS = ONBOARDING_STEPS.length;
+
+/**
+ * The steps a REPLAY leaves out.
+ *
+ * "Replay how Becoming+ works" is a request to see the explanation again, not
+ * to be set up again. These two collect answers — a first name, a reflection
+ * time — and a replay saves nothing, so asking would either discard what was
+ * typed or overwrite a setting the user did not come here to change. Everything
+ * that teaches is kept; only the setup is dropped.
+ */
+export const REPLAY_SKIPPED: OnboardingStepId[] = ["name", "reflectionTime"];
+
+/** The steps this run actually shows. */
+export function onboardingStepsFor(replay: boolean): OnboardingStepId[] {
+  return replay
+    ? ONBOARDING_STEPS.filter(id => !REPLAY_SKIPPED.includes(id))
+    : ONBOARDING_STEPS;
+}
 
 /**
  * "What should we call you?" — asked once, then never again.
@@ -89,11 +112,18 @@ export const SYSTEM_STAGES: { name: string; line: string }[] = [
  * Six, not ten: enough to show that the choice is real without turning the
  * tutorial into a configuration screen. Every word is one the real BECOME step
  * offers (constants/todayContent's IDENTITY_OPTIONS) — a tutorial must not
- * demonstrate a choice the app cannot honour — and every one has a full demo
- * Foundation behind it. A test holds both.
+ * demonstrate a choice the app cannot honour — and every one has a real content
+ * bundle for the verse named below, so the devotional and tip the tutorial
+ * shows are the shipped ones and are about the passage printed above them.
+ * A test holds all three.
+ *
+ * Present and Generous were swapped out for Humble and Kind for exactly that
+ * reason: the library has no bundle for either yet, so teaching from them meant
+ * writing onboarding-only prose, which is how the previous tour came to
+ * describe screens the app no longer has.
  */
 export const EXAMPLE_IDENTITIES = [
-  "Patient", "Present", "Honest", "Disciplined", "Courageous", "Generous",
+  "Patient", "Humble", "Honest", "Disciplined", "Courageous", "Kind",
 ] as const;
 
 /** Selected when the demo opens. Every screen after it follows this word. */
@@ -139,12 +169,12 @@ export const ONBOARDING_DEMO: Record<DemoIdentity, DemoFoundation> = {
   Patient: {
     scriptureId: "p011",                       // Proverbs 14:29 — slow to anger
     carry:  "I don't have to react immediately.",
-    action: "The next time something frustrates you, pause for ten seconds before responding.",
+    action: "Pause before responding in one difficult moment today.",
   },
-  Present: {
-    scriptureId: "p010",                       // Proverbs 12:15 — listens to counsel
-    carry:  "The person in front of me is the priority.",
-    action: "Put your phone away for one whole conversation today.",
+  Humble: {
+    scriptureId: "p009",                       // Proverbs 11:2 — with the lowly is wisdom
+    carry:  "I can be corrected without being diminished.",
+    action: "Ask someone what you are getting wrong, and do not defend yourself.",
   },
   Honest: {
     scriptureId: "p020",                       // Proverbs 12:22 — lying lips
@@ -164,10 +194,10 @@ export const ONBOARDING_DEMO: Record<DemoIdentity, DemoFoundation> = {
     carry:  "I don't have to figure it out on my own to take the next step.",
     action: "Take one small step toward the thing you have been avoiding.",
   },
-  Generous: {
-    scriptureId: "p031",                       // Proverbs 3:27 — don't withhold good
-    carry:  "What is in my hands today is for someone else too.",
-    action: "Do one good thing today that you could have withheld.",
+  Kind: {
+    scriptureId: "p043",                       // Proverbs 11:25 — refreshed in turn
+    carry:  "What I give away is not lost.",
+    action: "Do one warm thing today for someone who cannot repay it.",
   },
 };
 
@@ -256,3 +286,161 @@ export const REFLECTION_TIME_COPY = {
 
 export const INTENTION_PREFIX = "I want to become someone who…";
 export const INTENTION_MAX_LENGTH = 160;
+
+
+// ── The guided preview's words ───────────────────────────────────────────────
+//
+// Onboarding-only, every one of them. They are passed as props to the real
+// components and rendered nowhere else, so a daily Foundation cannot show them.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Screen 3 — the claim the whole app rests on, before anything is shown. */
+export const INTRO_COPY = {
+  title:       "It's not about who you are.",
+  highlight:   "It's about who you're becoming.",
+  description:
+    "Choose one identity each day. Becoming+ helps you ground it in Scripture, " +
+    "carry it with you, and put it into practice.",
+  cta:         "SHOW ME HOW",
+} as const;
+
+/** Step 1 — shown above the real identity selector. */
+export const CHOOSE_COPY = {
+  title:      "Who do you need to be today?",
+  lead:       "Not forever.",
+  leadStrong: "Just today.",
+  cta:        "THAT'S WHO I'LL BE",
+} as const;
+
+// ── The guided explanations ─────────────────────────────────────────────────
+//
+// One per stage, shown as an overlay BEFORE that stage is demonstrated.
+//
+// They used to be a line of muted text in the feed's bottom bar, and that was
+// wrong twice over. It read as a footnote, so a first-time user could miss the
+// only explanation on the screen — and the bar is a ROW, so the note and the
+// "Swipe up" cue were laid out side by side, which is what pushed the cue into
+// the corner and clipped both. An overlay cannot be overlooked and cannot
+// compete with the cue for a row.
+//
+// ── Ordered, and keyed by stage rather than by step ──────────────────────────
+//
+// RECEIVE, CARRY and LIVE are three slides of ONE onboarding step, so a guide
+// cannot be addressed by step id. The keys here are the stages the user moves
+// through, which is what they are actually being taught.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type TutorialStageId =
+  | "choose" | "receive" | "carry" | "live"
+  | "reminders" | "reflect" | "keepBecoming";
+
+export type TutorialGuide = {
+  /** The stage, named plainly at the top of the card. */
+  title: string;
+  /** One or two short sentences on what it is for. */
+  description: string;
+  /**
+   * The one button.
+   *
+   * "SHOW ME" where the guide is followed by something to do, "GOT IT" where
+   * it is followed by something to read — so the button says what happens next
+   * rather than being the same word every time.
+   */
+  cta: string;
+};
+
+export const STAGE_GUIDES: Record<TutorialStageId, TutorialGuide> = {
+  choose: {
+    title: "Choose",
+    description:
+      "Choose one identity to practice today. You can change it until you " +
+      "complete Today's Foundation.",
+    cta: "SHOW ME",
+  },
+  receive: {
+    title: "Receive",
+    description:
+      "Start with what Scripture says about the identity you're practicing. " +
+      "Read today's devotional, then swipe up to continue.",
+    cta: "SHOW ME",
+  },
+  carry: {
+    title: "Carry",
+    description: "Take one practical truth with you throughout your day.",
+    cta: "SHOW ME",
+  },
+  live: {
+    title: "Live",
+    description: "Turn today's identity into one small action you can practice.",
+    cta: "SHOW ME",
+  },
+  reminders: {
+    title: "Reminders",
+    description:
+      "Becoming+ can send small reminders throughout your day based on the " +
+      "identity you selected.",
+    cta: "GOT IT",
+  },
+  reflect: {
+    title: "Reflect",
+    description:
+      "Come back tonight and honestly reflect on how you lived out today's identity.",
+    cta: "GOT IT",
+  },
+  keepBecoming: {
+    title: "Keep Becoming",
+    description:
+      "Use the four-square button to reopen Today's Foundation and the flame " +
+      "button to view your Identity Streak.",
+    cta: "GOT IT",
+  },
+};
+
+/** The stages, in the order the tutorial reaches them. */
+export const TUTORIAL_STAGE_ORDER: TutorialStageId[] = [
+  "choose", "receive", "carry", "live", "reminders", "reflect", "keepBecoming",
+];
+
+/**
+ * Which guide a slide of the real feed belongs to.
+ *
+ * Keyed by FoundationSlide["key"], so the guide follows the SLIDE rather than a
+ * position — if a day's content ever drops one, each stage stays attached to
+ * the screen it explains instead of sliding onto the wrong one.
+ */
+export const SLIDE_STAGES: Record<"devotional" | "tip" | "practice", TutorialStageId> = {
+  devotional: "receive",
+  tip:        "carry",
+  practice:   "live",
+};
+
+/** The centred cue under the feed, shown once a stage's guide is dismissed. */
+export const SWIPE_CUE = "Swipe up to continue";
+
+/** Step 5 — described only. Nothing is scheduled and no permission is asked. */
+export const REMINDERS_COPY = {
+  title: "Carry it beyond the app.",
+  /* The sentence that used to sit here is now STAGE_GUIDES.reminders — the
+     guide states it immediately before this screen, and the page repeating it
+     word for word read as a bug. */
+  /** A real one, shown as the notification it would be. */
+  preview: {
+    title: "Becoming+",
+    body:  "You're becoming patient. Slow down and listen before responding.",
+  },
+  note:  "Reminders stay off until you turn them on after your first Foundation.",
+  cta:   "CONTINUE",
+} as const;
+
+/** Step 7 — the two corner buttons, and the last word. */
+export const KEEP_BECOMING_COPY = {
+  title: "Keep becoming.",
+  buttons: [
+    { icon: "grid-outline", label: "Today's Foundation", line: "Reopen the day you're building." },
+    { icon: "flame",        label: "Identity Streak",    line: "See the days you've shown up." },
+  ],
+  closing: "Return each day, choose intentionally, and keep becoming.",
+  cta:     "START BECOMING",
+  /** A replay has already started; it is only closing. */
+  replayCta: "DONE",
+} as const;

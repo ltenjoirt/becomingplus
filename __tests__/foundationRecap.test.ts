@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { recapSections, reflectionSections, buildShareText } from "../lib/dayRecap";
 import { STEP_ORDER, FORMATION_TITLES, formationRows, type TodayState } from "../lib/todayFlow";
-import { SYSTEM_STAGES, ONBOARDING_STEPS } from "../constants/onboardingFlow";
+import { SYSTEM_STAGES, ONBOARDING_STEPS, SLIDE_STAGES } from "../constants/onboardingFlow";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Every Foundation recap says the same thing, in the same order.
@@ -30,6 +30,15 @@ const RECAP_ORDER = ["YOU'RE BECOMING", "SCRIPTURE", "CARRYING", "TODAY'S ACTION
  * reflection are recaps of a finished day and keep SCRIPTURE.
  */
 const DAILY_ORDER = ["YOU'RE BECOMING", "TODAY'S FOUNDATION", "CARRYING", "TODAY'S ACTION"];
+
+/**
+ * today.tsx's completion summary draws from the (identity, verse) content
+ * bundle rather than from the Foundation, the carry engine and the action
+ * library. Its sections changed with it; the other recap surfaces did not.
+ */
+const BUNDLE_SUMMARY_ORDER = [
+  "YOU'RE BECOMING", "TODAY'S DEVOTIONAL", "TODAY'S TIP", "TODAY'S ACTION", "TODAY'S VERSE",
+];
 
 /** Every surface that draws a Foundation recap. */
 const RECAP_SURFACES = [
@@ -84,7 +93,7 @@ describe("a Foundation recap reads in the order it was built", () => {
 
   it("holds that order in the quiet summary and the reflection entry", () => {
     const src = code("app/today.tsx");
-    assertInOrder("today: summary", block(src, "YOU'RE BECOMING", "Today is done."), DAILY_ORDER);
+    assertInOrder("today: summary", block(src, "YOU'RE BECOMING", "Today is done."), BUNDLE_SUMMARY_ORDER);
   });
 
   it("holds it on LIVE's compact recap, in that screen's own casing", () => {
@@ -231,16 +240,24 @@ describe("onboarding teaches the flow the app runs", () => {
   it("names the four steps in order", () => {
     expect(SYSTEM_STAGES.map(s => s.name)).toEqual(["BECOME", "RECEIVE", "CARRY", "LIVE"]);
     expect(STEP_ORDER).toEqual(["become", "receive", "carry", "live"]);
-    expect(ONBOARDING_STEPS.filter(s => (STEP_ORDER as string[]).includes(s)))
-      .toEqual(STEP_ORDER);
+    // BECOME is still its own onboarding step, and still comes first. RECEIVE,
+    // CARRY and LIVE are no longer steps of the tour: they are the three slides
+    // of the real feed, which "foundation" mounts. The tour teaches the same
+    // four stages — it just stopped drawing three of them itself.
+    expect(ONBOARDING_STEPS.indexOf("become"))
+      .toBeLessThan(ONBOARDING_STEPS.indexOf("foundation"));
+    expect(ONBOARDING_STEPS).not.toContain("receive");
   });
 
   it("demonstrates them in that order too", () => {
     const screen = read("app/onboarding.tsx");
-    const at = ["01 — BECOME", "02 — RECEIVE", "03 — CARRY", "04 — LIVE"]
-      .map(l => screen.indexOf(l));
-    expect(at.every(i => i > 0)).toBe(true);
-    expect(at).toEqual([...at].sort((a, b) => a - b));
+    // BECOME is drawn, then the real feed — whose three slides ARE receive,
+    // carry and live, each with its own guided explanation.
+    const become = screen.indexOf("01 — BECOME");
+    const feed   = screen.indexOf("<FoundationFeed");
+    expect(become).toBeGreaterThan(0);
+    expect(feed).toBeGreaterThan(become);
+    expect(Object.values(SLIDE_STAGES)).toEqual(["receive", "carry", "live"]);
   });
 
   it("and Home's four rows agree", () => {

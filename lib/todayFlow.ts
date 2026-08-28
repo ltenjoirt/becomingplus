@@ -106,6 +106,19 @@ export type TodayState = {
   identity?: string;
 
   /**
+   * Whether today's "Carry it with you" question has been answered.
+   *
+   * Absent means it has not been asked yet, which is why closing the app
+   * between finishing the reflection and answering does not lose the day: the
+   * completion is already saved, and the prompt is simply offered again.
+   *
+   * Stored on the day record rather than in app state so it is per-day by
+   * construction — a new day has no value here, so yesterday's answer cannot
+   * suppress today's question.
+   */
+  reminderChoice?: "reminded" | "declined";
+
+  /**
    * LIVE — the one concrete action, from `constants/becomingActions.ts`.
    *
    * This is the app's ONLY daily action. One Step used to run a parallel

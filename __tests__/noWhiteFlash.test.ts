@@ -121,7 +121,11 @@ describe("the destination is painted before it has content", () => {
     // `transparentModal` is what lets Carry show through during the drag. If
     // the screen itself were also transparent, every frame of it would be.
     expect(code("app/_layout.tsx")).toContain('presentation: "transparentModal"');
-    expect(code("app/today.tsx")).toMatch(/<View style=\{\{ flex: 1 \}\}>/);
+    // The root stays transparent; `box-none` only stops it capturing touches,
+    // which is what kept Carry frozen when this route lingered a few frames.
+    // The sheet inside it still paints its own opaque background.
+    expect(code("app/today.tsx")).toMatch(/<View style=\{\{ flex: 1 \}\} pointerEvents="box-none">/);
+    expect(code("app/today.tsx")).toMatch(/backgroundColor: colors\.background,\s*\n\s*transform: \[\{ translateY: sheetY \}\]/);
   });
 
   it("onboarding paints its root too, so the screen it leaves is dark as well", () => {

@@ -22,6 +22,15 @@ import { haptic } from "../lib/haptics";
 import { scriptureForDisplay } from "../lib/proverbOfTheDay";
 import { useFoundationToday } from "../lib/foundationScripture";
 import { faithEnabled } from "../constants/onboardingContent";
+// Devotional, tip and action are fetched as ONE bundle, keyed by the identity
+// and the passage actually on screen. Rotating the verse rotates the whole
+// lesson, and a tip from one lesson cannot appear beside a devotional from
+// another — there is no key by which it could.
+import { devotionalTakeaway } from "../constants/identityBundles";
+import { resolveDailyContent } from "../lib/dailyContent";
+import { needsReminderChoice, withReminderChoice, reminderChoiceReason } from "../lib/reminderChoice";
+import { scheduleIdentityReminders, identityPermissionState } from "../lib/identityReminderService";
+import CarryItWithYou from "../components/CarryItWithYou";
 import {
   advance, withScripture, withAction, withLived, withCarryTruth, withIdentity,
   isActionDone, actionFitsIdentity, carryFitsIdentity,
@@ -34,6 +43,10 @@ import {
   TODAY_COPY, IDENTITY_WORDS, IDENTITY_MAX, becomeCta,
 } from "../constants/todayContent";
 import { IdentityList } from "../components/IdentityList";
+import { IdentityLibrary } from "../components/IdentityLibrary";
+import { FoundationFeed } from "../components/FoundationFeed";
+import { FOUNDATION_FEED } from "../constants/foundationFeedFlag";
+import { carryFeedFor } from "../lib/carryFeed";
 import { actionById } from "../lib/becomingActions";
 import { migrateGrowthAreas, type BecomingAreaId } from "../constants/becomingAreas";
 import { currentFocus } from "../lib/recalibration";
@@ -173,7 +186,7 @@ export default function TodayScreen() {
   const dateKey = useLocalDateKey();       // re-renders at local midnight
   const now     = devNow();
 
-  const { today: stored, loading, save, recentActionIds, rememberAction } = useToday();
+  const { today: stored, loading, localLoaded, save, recentActionIds, rememberAction } = useToday();
   const { history: recalHistory } = useRecalibrate();
   const { recordActivity } = useStreak();
 
@@ -235,14 +248,47 @@ export default function TodayScreen() {
   /** Or a flick: fast enough downward, and distance stops mattering. */
   const DISMISS_VELOCITY = 900;
 
+  /**
+   * Leaving must happen EXACTLY once, and must not depend on the animation.
+   *
+   * `start(cb)` is the only thing that used to pop this route, and its callback
+   * is not guaranteed: completing the flow saves `livedAt`, which flips
+   * `inMorningFlow` and swaps this screen's entire subtree in the same frames
+   * the animation is running in. When that callback is dropped, `leave()` never
+   * runs, the route stays mounted, and the sheet is left translated off-screen
+   * — invisible, and (before `box-none` above) covering Carry.
+   *
+   * So the animation is now only the nicer of two ways out. `leaveOnce` also
+   * fires from a timer set slightly past the animation's own duration, and
+   * whichever arrives first wins.
+   */
+  const leftRef  = useRef(false);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leaveOnce = () => {
+    if (leftRef.current) return;
+    leftRef.current = true;
+    if (leaveTimer.current) { clearTimeout(leaveTimer.current); leaveTimer.current = null; }
+    if (__DEV__) console.log("[Foundation] close: leaving route");
+    leave();
+  };
+  // A pending timer must not outlive the screen.
+  useEffect(() => () => {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    if (__DEV__) console.log("[Foundation] unmount");
+  }, []);
+
   const closeSheet = () => {
     if (dismissing.current) return;
     dismissing.current = true;
+    if (__DEV__) console.log("[Foundation] close: begin");
     // Carry on down and off, so the screen leaves the way it was being pushed
     // rather than snapping away from under the finger.
     Animated.timing(sheetY, {
       toValue: WINDOW_H, duration: 200, useNativeDriver: true,
-    }).start(() => leave());
+    }).start(() => leaveOnce());
+    // The safety net described above. Comfortably past the 200ms animation, so
+    // it never pre-empts the normal path — it only covers the dropped callback.
+    leaveTimer.current = setTimeout(leaveOnce, 450);
   };
 
   const settleSheet = () => {
@@ -398,9 +444,29 @@ export default function TodayScreen() {
   // Once RECEIVE has been completed the SAVED passage wins over anything the
   // draw would produce, which is what makes CARRY certain it is drawing from
   // the verse the user actually received.
+  // ── TEST: the previewed identity ──────────────────────────────────────────
+  //
+  // Tapping the feed's header opens the selector, and choosing a word re-answers
+  // the WHOLE flow for it. It lives here and nowhere else: never written to the
+  // day record, never persisted, and gone if the user backs out — so a browse
+  // cannot outlive the visit or leak into anything that reads the day.
+  //
+  // It is committed at PRACTICE, and only there. The same two-identity split
+  // the Carry screen uses (`committed` vs `browsing`), for the same reason.
+  //
+  // Declared above the Foundation hook because it is an INPUT to it.
+  const [previewIdentity, setPreviewIdentity] = useState<string | null>(null);
+  const [feedPickerOpen, setFeedPickerOpen] = useState(false);
+  /** True for the duration of one completion, so a double tap cannot run two. */
+  const completing = useRef(false);
+  const feedIdentity = (previewIdentity ?? state.identity ?? "").trim();
+
+  // A new day, or a changed committed word, drops any preview from this visit.
+  useEffect(() => { setPreviewIdentity(null); }, [state.identity, dateKey]);
+
   const {
     passage: proverb, ready: scriptureReady, carry, action: drawnAction,
-  } = useFoundationToday();
+  } = useFoundationToday(previewIdentity ?? undefined);
   // NLT when the licence allows it, the shipped public-domain text otherwise,
   // always credited to whichever it really is.
   const scripture = proverb ? scriptureForDisplay(proverb) : null;
@@ -477,11 +543,33 @@ export default function TodayScreen() {
   // it says the same thing RECEIVE just said. A SAVED truth wins — a day
   // already underway keeps the words the user accepted — unless it was drawn
   // for an identity they have since changed.
-  const truth = (carryFitsIdentity(state) ? state.truth : carry?.text) ?? "";
+  // A saved truth belongs to the committed word. While the feed is previewing a
+  // different one it cannot be reused, or CARRY would carry the old identity's
+  // sentence under the new one. `previewIdentity` is null everywhere except the
+  // feed, so the original flow reads exactly as it did.
+  const truth = ((!previewIdentity && carryFitsIdentity(state)) ? state.truth : carry?.text) ?? "";
 
   // The reference exactly as RECEIVE saved it. Only the citation is shown —
   // repeating the passage here would make CARRY a second reading screen.
   const carryRef = state.scriptureRef ?? proverb?.reference ?? null;
+
+  // The recap must describe the day that was COMPLETED, so it keys on the
+  // scripture saved on the day record rather than on whatever the feed would
+  // draw now — those differ the moment the clock passes midnight.
+  // Resolved rather than looked up directly: bundleFor() covers only the
+  // identities whose verse-paired lessons are written, and returned null for
+  // the rest — which drew three headings with nothing under them. The resolver
+  // always returns a complete set or nothing at all.
+  // "Still loading" is not the same as "nothing to show". Until the day record
+  // has hydrated there is no identity to resolve from, and a spinner is the
+  // honest answer; empty headings are not.
+  const summaryLoading = loading || !localLoaded;
+  const summaryBundle = resolveDailyContent({
+    identity:    state.identity,
+    scriptureId: state.scriptureId ?? proverb?.id,
+    dateKey:     state.date,
+    actionId:    state.actionId,
+  });
 
   // ── Advancing ─────────────────────────────────────────────────────────────
   const onReceive = () => {
@@ -505,7 +593,28 @@ export default function TodayScreen() {
   const onBecome = () => {
     if (!identity.trim()) return;
     haptic("light");
-    commitStep(withIdentity(state, identity));
+    const next = withIdentity(state, identity);
+
+    // ── Do not animate a page the user will never see ────────────────────────
+    //
+    // `commitStep` saves AND slides the horizontal pager forward one page. With
+    // the feed on, that page is the LEGACY Scripture card — and saving the
+    // identity is exactly what makes the feed take over the whole screen. So
+    // both happened at once: the pager slid the old "Good evening / TODAY'S
+    // SCRIPTURE" card in from the right while the selector slid out to the
+    // left, and the feed replaced the pair a frame later. That is the flicker
+    // of two screens side by side.
+    //
+    // Here the identity is saved and the pager is left exactly where it is.
+    // `advance` still walks the stored step forward, so the day's record is
+    // identical either way and turning FOUNDATION_FEED off resumes correctly.
+    if (FOUNDATION_FEED) {
+      if (__DEV__) console.log("[Foundation] identity committed → feed:", identity.trim());
+      save(step === furthestStep ? advance(next, now) : next);
+      return;
+    }
+
+    commitStep(next);
   };
 
   const onLive = () => {
@@ -529,12 +638,151 @@ export default function TodayScreen() {
     recordActivity().catch(() => {});
   };
 
+  // ── TEST: Today's Foundation as a feed ────────────────────────────────────
+  //
+  // A presentation layer over everything above — see constants/foundationFeedFlag.
+  // It reads the values this screen has already selected and selects nothing of
+  // its own: the passage is the same `useFoundationToday()` draw, and the
+  // thought and tip come from `carryFeedFor`, which is the same call the Carry
+  // screen makes, so the feed cannot show a line Carry would not.
+  //
+  // Excludes today's passage for the same reason Carry does — Scripture is its
+  // own slide here, and repeating it as a "thought" would waste one of four.
+  const feedCards = useMemo(
+    () => (FOUNDATION_FEED && feedIdentity
+      ? carryFeedFor({
+          identity: feedIdentity,
+          dateKey,
+          // Only the COMMITTED day's verse is excluded. While previewing, the
+          // day holds no verse for this word yet, so there is nothing to skip.
+          excludePassageId: previewIdentity ? undefined : state.scriptureId,
+        })
+      : []),
+    [feedIdentity, previewIdentity, state.scriptureId, dateKey],
+  );
+  const feedTip     = feedCards.find(c => c.kind === "tip")?.text ?? "";
+
+  /**
+   * The feed's single button.
+   *
+   * The four-step flow commits one thing per step; the feed has one button, so
+   * it applies the SAME transitions together, in the same order, using the same
+   * helpers. Nothing new is written and nothing is skipped — `withScripture`,
+   * `withCarryTruth` and `withAction` are each no-ops when the day already holds
+   * that value for this identity, which is what makes finishing here identical
+   * to finishing the long way round.
+   *
+   * Then it ends exactly as `onLive` does: close the sheet onto Carry, and
+   * record the activity that makes the day count.
+   *
+   * This is also where a previewed identity is COMMITTED — the one place it
+   * ever is. `withIdentity` runs first so everything recorded after it is
+   * stamped with the word the user actually finished on, rather than the one
+   * they opened the flow with.
+   */
+  const onPractice = () => {
+    // ── One completion, whatever the user's thumb does ──────────────────────
+    //
+    // A second press used to run the whole handler again: another save, another
+    // rememberAction, another recordActivity. `closeSheet` was already guarded,
+    // so the duplicate work happened silently underneath a screen on its way
+    // out. A ref rather than state, because it has to be true for the REST of
+    // this tick — a state update would not land until the next render, which is
+    // exactly the window a double tap lands in.
+    if (completing.current || !feedIdentity) return;
+    completing.current = true;
+    if (__DEV__) console.log("[Foundation] practice pressed —", feedIdentity);
+    try {
+      haptic("success");
+      let next = withIdentity(state, feedIdentity);
+      if (proverb) next = withScripture(next, proverb.id, proverb.reference, feedIdentity);
+      if (truth.trim()) next = withCarryTruth(next, truth, feedIdentity);
+      if (action) {
+      // The LIVE step's effect normally writes this when the step is first
+      // shown. The feed can reach completion without that step ever mounting,
+      // so the no-repeat history is written here instead — otherwise today's
+      // action could come back around sooner than it should.
+        rememberAction(action.id);
+        next = withAction(next, action.id, action.area, feedIdentity);
+      }
+
+      // Deliberately NOT awaited. `save` writes locally and updates the widget
+      // synchronously before it ever reaches Firestore, so the day is already
+      // recorded by the time this returns — awaiting the network round trip
+      // would hold the flow open on a slow connection for no benefit, and a
+      // failed write is kept locally rather than lost.
+      if (__DEV__) console.log("[Foundation] save: begin");
+      save(withLived(next, now))
+        .then(ok => { if (__DEV__) console.log("[Foundation] save: end, persisted =", ok); })
+        .catch(() => { if (__DEV__) console.log("[Foundation] save: end, failed (kept locally)"); });
+      recordActivity().catch(() => {});
+    } finally {
+      // ── The screen must never be left locked ────────────────────────────
+      //
+      // In `finally`, so a throw anywhere above still closes the sheet and
+      // still releases the guard. The previous handler had no protection here:
+      // if any line above threw, `closeSheet()` would never have run and the
+      // flow would have sat open with a dead button.
+      completing.current = false;
+      if (__DEV__) console.log("[Foundation] close: requested");
+      closeSheet();
+    }
+  };
+
   const onToQuestions   = () => { haptic("light"); save(toReflectionQuestions(state)); };
   /** CLOSE THE DAY — writes onto today's own record and closes it. */
   const onFinishReflection = (answers: EveningAnswers) => {
-    save(withEveningReflection(state, answers, now));
-    // Back to Today, which now shows the closed day rather than a fifth screen.
-    leave();
+    // ── Save the day, then ask about reminders ────────────────────────────
+    //
+    // This used to call leave() on the same tick as the save, which left no
+    // moment for the last step of the Foundation to be shown. The completion
+    // is written first and unconditionally, so closing the app here loses
+    // nothing — the day is finished whether or not the question is answered.
+    //
+    // leave() is deferred rather than removed: it fires once the reminder
+    // choice resolves, from exactly one place (finishAndLeave below).
+    const completed = withEveningReflection(state, answers, now);
+    save(completed);
+    if (!needsReminderChoice(completed, dateKey)) leaveOnce();
+  };
+
+  // ── The one exit ───────────────────────────────────────────────────────────
+  // Records the answer, then exits through the screen's existing single-exit
+  // guard. leaveOnce() already no-ops on a second call, so a double tap or a
+  // choice made while the schedule is still resolving cannot navigate twice.
+  // Development only: says which of the four conditions decided it, so "the
+  // prompt is missing" can be answered from a log rather than by inspection.
+  useEffect(() => {
+    if (!__DEV__) return;
+    if (step !== "complete") return;
+    console.log(
+      "[Carry] reminder prompt:", reminderChoiceReason(state, dateKey),
+      "| record date:", state.date, "| today:", dateKey,
+      "| step:", state.step, "| choice:", state.reminderChoice ?? "(unanswered)",
+      "| identity:", state.identity ?? "(none)",
+    );
+  }, [step, state.date, state.step, state.reminderChoice, state.identity, dateKey]);
+
+  const finishAndLeave = (choice: "reminded" | "declined") => {
+    save(withReminderChoice(state, choice));
+    leaveOnce();
+  };
+
+  /** Schedules today's reminders. Returns what happened; never navigates. */
+  const onRemindToday = async () => {
+    const identity = state.identity?.trim();
+    if (!identity) return "failed" as const;
+
+    const permission = await identityPermissionState();
+    // Already refused at the system level: asking again shows nothing, so the
+    // section offers device settings instead.
+    if (permission === "denied") return "denied" as const;
+
+    const out = await scheduleIdentityReminders({ identity, dateKey });
+    if (out.ok) return "scheduled" as const;
+    return out.reason === "too-late" ? "too-late" as const
+         : out.reason === "denied"   ? "denied" as const
+         : "failed" as const;
   };
 
   // ── Marking things done, only after the day has been lived ────────────────
@@ -611,7 +859,20 @@ export default function TodayScreen() {
   return (
     // Transparent: the sheet below paints the background, so as it is dragged
     // down the Carry screen behind this route shows through.
-    <View style={{ flex: 1 }}>
+    //
+    // ── `box-none` is load-bearing ──────────────────────────────────────────
+    //
+    // This view is invisible and full-screen, and by default a plain View still
+    // CAPTURES touches. So for as long as this route is mounted it is a tap
+    // shield over Carry — and because the sheet inside it is translated fully
+    // off-screen once dismissed, the app looks completely normal underneath
+    // while swallowing every tap and swipe. That is the interaction freeze.
+    //
+    // `box-none` makes this view itself untouchable while its children keep
+    // receiving touches exactly as before, so the sheet behaves identically
+    // when it is on screen, and a route that lingers a few frames — or fails to
+    // pop at all — can no longer block the screen behind it.
+    <View style={{ flex: 1 }} pointerEvents="box-none">
       {/* ── The evening reflection ──────────────────────────────────────────
           The step that used to render nothing at all. It is a branch, not a
           route — adding a route would have left the dead one behind. It brings
@@ -624,7 +885,44 @@ export default function TodayScreen() {
           transform: [{ translateY: sheetY }],
         }}
       >
-      {step === "reflect_write" ? (
+      {/* ── TEST: the feed ─────────────────────────────────────────────────
+          Only for the morning flow, and only once an identity has been chosen
+          — BECOME is where that choice is made, and this test does not touch
+          identity selection. Without a committed identity, or in the evening
+          steps, the original flow below runs exactly as before.
+
+          It sits INSIDE the sheet transform, so drag-down-to-dismiss and the
+          four-square button that opened it behave identically. */}
+      {FOUNDATION_FEED && !loading && inMorningFlow(state) && !!feedIdentity ? (
+        <>
+          <FoundationFeed
+            identity={feedIdentity}
+            onIdentityTap={() => setFeedPickerOpen(true)}
+            scripture={scripture}
+            bundle={resolveDailyContent({
+              identity:    feedIdentity,
+              scriptureId: proverb?.id,
+              dateKey:     state.date,
+              actionId:    state.actionId,
+            })}
+            tip={feedTip}
+            practice={action?.action ?? ""}
+            onPractice={onPractice}
+            ctaLabel="I'll take action today"
+            colors={colors}
+            topInset={insets.top}
+            bottomInset={insets.bottom}
+          />
+          {/* Preview only. `setPreviewIdentity` re-answers the flow and moves
+              nothing else — the day record is untouched until PRACTICE. */}
+          <IdentityLibrary
+            visible={feedPickerOpen}
+            current={feedIdentity}
+            onSelect={word => { setPreviewIdentity(word); setFeedPickerOpen(false); }}
+            onClose={() => setFeedPickerOpen(false)}
+          />
+        </>
+      ) : step === "reflect_write" ? (
           loading ? (
             <View style={S.fallback}>
               <ActivityIndicator color={colors.primary} />
@@ -893,33 +1191,76 @@ export default function TodayScreen() {
                 <Text style={S.summaryLabel}>YOU'RE BECOMING</Text>
                 <Text style={S.identityHero}>{state.identity ?? ""}</Text>
 
-                {/* ── TODAY'S FOUNDATION ───────────────────────────────────
-                    The verse itself, not just its citation. The old screen
-                    printed "Proverbs 15:33" and stopped, which asked the user
-                    to remember Scripture rather than read it — and the whole
-                    point of coming back at 4pm is to read it again. */}
-                <Text style={S.summaryLabel}>TODAY'S FOUNDATION</Text>
+                {/* ── One bundle, four sections ─────────────────────────────
+                    Devotional, tip and action are read from the SAME
+                    (identity, verse) bundle the user just completed, and the
+                    verse is the one that bundle was written for.
+
+                    The old screen assembled this from three unrelated places:
+                    TODAY'S FOUNDATION from the scripture hook, CARRYING from
+                    the carry-truth engine, and TODAY'S ACTION from the
+                    theme-matched action library. Three systems meant the recap
+                    could summarise a day the user did not actually have. */}
+                {/* ── The three sections, or a loader ───────────────────────
+                    Rendered from the resolved bundle as a unit. A heading is
+                    drawn only when there is content to put under it, so the
+                    three-empty-headings state this replaced cannot recur — and
+                    while the day record is still loading the screen holds a
+                    spinner rather than briefly showing nothing. */}
+                {summaryBundle ? (
+                  <>
+                    <Text style={S.summaryLabel}>TODAY'S DEVOTIONAL</Text>
+                    <Text style={S.summaryValue}>
+                      {devotionalTakeaway(summaryBundle.devotional)}
+                    </Text>
+
+                    <Text style={S.summaryLabel}>TODAY'S TIP</Text>
+                    <Text style={S.summaryValue}>{summaryBundle.tip}</Text>
+
+                    <Text style={S.summaryLabel}>TODAY'S ACTION</Text>
+                    <SummaryRow
+                      text={summaryBundle.action}
+                      done={isActionDone(state)}
+                      colors={colors} S={S}
+                    />
+                  </>
+                ) : summaryLoading ? (
+                  <View style={{ paddingVertical: 28, alignItems: "center" }}>
+                    <ActivityIndicator color={colors.mutedForeground} />
+                  </View>
+                ) : null}
+
+                {/* ── The verse, last ──────────────────────────────────────
+                    Bottom of the page, matching the Devotional screen, where
+                    the passage sits under the teaching it grounds rather than
+                    above it. Text, citation and the translation's required
+                    credit travel together — a citation with no text asks the
+                    user to remember Scripture instead of reading it. */}
+                <Text style={S.summaryLabel}>TODAY'S VERSE</Text>
+                {!!scripture?.text && <Text style={S.foundationVerse}>{scripture.text}</Text>}
                 <Text style={[S.foundationRef, { color: colors.purple }]}>
                   {state.scriptureRef ?? scripture?.reference ?? ""}
+                  {scripture?.abbreviation ? ` (${scripture.abbreviation})` : ""}
                 </Text>
-                {!!scripture?.text && (
-                  <>
-                    <Text style={S.foundationVerse}>{scripture.text}</Text>
-                    <Text style={S.credit}>{scripture.attribution}</Text>
-                  </>
+                {!!scripture?.attribution && (
+                  <Text style={S.credit}>{scripture.attribution}</Text>
                 )}
 
-                <Text style={S.summaryLabel}>CARRYING</Text>
-                <Text style={S.summaryValue}>{state.truth ?? ""}</Text>
-
-                <Text style={S.summaryLabel}>TODAY'S ACTION</Text>
-                <SummaryRow
-                  text={actionById(state.actionId ?? "")?.action ?? action?.action ?? ""}
-                  done={isActionDone(state)}
-                  colors={colors} S={S}
-                />
-
-                {step === "complete" ? (
+                {/* ── The last step of the Foundation ────────────────────
+                    Shown only while the question is genuinely owed: today's
+                    record, complete, and not yet answered. Once answered it
+                    never reappears, because the answer lives on the day record
+                    rather than in screen state — so closing the app between
+                    finishing and answering keeps the completed day and simply
+                    offers the question again. */}
+                {needsReminderChoice(state, dateKey) ? (
+                  <CarryItWithYou
+                    identity={state.identity ?? ""}
+                    onRemind={onRemindToday}
+                    onDecline={() => finishAndLeave("declined")}
+                    onScheduled={() => finishAndLeave("reminded")}
+                  />
+                ) : step === "complete" ? (
                   <Text style={S.quiet}>
                     Today is done. Come back tomorrow.
                   </Text>

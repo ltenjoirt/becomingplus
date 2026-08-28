@@ -78,6 +78,17 @@ export type StartupInputs = {
   /** The profile flag, set only by the Becoming+ onboarding. */
   profileOnboardingCompleted: boolean;
   /**
+   * The timestamp written beside that flag, and the second legitimate record
+   * of the same fact.
+   *
+   * Both are written in ONE call by finishOnboarding, so in practice they agree.
+   * It is read anyway because the cost of the two disagreeing is asymmetric: a
+   * profile that carries either one is a profile that finished onboarding, and
+   * sending that user back through it is the failure this input exists to
+   * prevent. A missing timestamp on its own proves nothing.
+   */
+  onboardingCompletedAt?: string | null;
+  /**
    * Whether a first name is stored on the profile.
    *
    * Onboarding asks for it, so anyone who completes it arrives with one. This
@@ -98,18 +109,34 @@ export type StartupDecision = {
 /**
  * Where this launch goes.
  *
- * Both onboarding flags are required: someone who finished the old Us+ wizard
- * has the session flag but not the profile one, and should still see the
- * Becoming+ onboarding exactly once.
+ * ── Which flag settles it ───────────────────────────────────────────────────
+ *
+ * The PROFILE decides. Any legitimate completion key on it — the flag or the
+ * timestamp — means this person has been through the Becoming+ onboarding, and
+ * they are never shown it again.
+ *
+ * The local flag is consulted only when the profile carries neither, and then
+ * only to word the reason. It used to be required TOO, and that was a real bug
+ * rather than extra safety: local state can be absent for someone who genuinely
+ * finished onboarding — storage cleared, the app reinstalled, a signed-in user
+ * opening a second device — and requiring it sent all of them back through the
+ * whole tour. The profile is the durable record; the local flag is a cache of
+ * it, and a missing cache is not evidence of anything.
+ *
+ * Someone who finished the old Us+ wizard still has neither profile key, so
+ * they receive the Becoming+ onboarding exactly once, as before.
  */
 export function startupDestination(i: StartupInputs): StartupDecision {
   if (!i.isLoaded) {
     return { destination: "loading", reason: "Local state is still loading." };
   }
-  if (!i.onboardingComplete) {
-    return { destination: "onboarding", reason: "Onboarding has not been completed." };
-  }
-  if (!i.profileOnboardingCompleted) {
+  const profileSaysDone =
+    i.profileOnboardingCompleted || !!i.onboardingCompletedAt?.trim();
+
+  if (!profileSaysDone) {
+    if (!i.onboardingComplete) {
+      return { destination: "onboarding", reason: "Onboarding has not been completed." };
+    }
     return {
       destination: "onboarding",
       reason: "Onboarded on an older build — the Becoming+ onboarding has not been seen.",

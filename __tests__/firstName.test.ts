@@ -78,7 +78,7 @@ describe("it is asked in onboarding, and saved once", () => {
   it("writes the typed name to the profile at the end of onboarding", () => {
     const on = code("app/onboarding.tsx");
     expect(on).toContain("const [firstName, setFirstName] = useState(");
-    expect(on).toContain("onSubmit={(n) => { setFirstName(n); goTo(at(\"idea\")); }}");
+    expect(on).toContain("onSubmit={(n) => { setFirstName(n); to(\"idea\"); }}");
     // finishOnboarding receives it, and `name` is kept in sync for the older
     // call sites that still read user.name.
     expect(on).toContain("firstName: first,");
@@ -145,13 +145,17 @@ describe("the greeting", () => {
   });
 });
 
-describe("the Receive screen is untouched", () => {
-  it("keeps its card, its button, its progress and its design", () => {
+describe("the screen after the name is untouched by asking for it", () => {
+  it("keeps the guided Foundation, its progress and its design", () => {
     const on = code("app/onboarding.tsx");
-    expect(on).toContain('<CTA label="RECEIVE THIS"');
-    expect(on).toContain('active={idx === at("receive")}');
+    // RECEIVE / CARRY / LIVE are no longer three drawn pages — they are the
+    // real feed, on one step. What this test is actually protecting is that
+    // collecting the name did not disturb whatever comes after it.
+    expect(on).toContain("<FoundationFeed");
+    expect(on).toContain('active={idx === at("become")}');
     // The progress indicator still spans the flow.
-    expect(on).toContain("/ TOTAL_ONBOARDING_STEPS) * 100");
+    // The bar now spans THIS RUN's steps — a replay shows two fewer.
+    expect(on).toContain("/ total) * 100");
     expect(TOTAL_ONBOARDING_STEPS).toBe(ONBOARDING_STEPS.length);
   });
 });

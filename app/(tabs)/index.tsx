@@ -10,6 +10,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme, FullThemeColors } from "../../context/ThemeContext";
 import { useToday } from "../../context/TodayContext";
 import { useLocalDateKey } from "../../lib/dailyCycle";
+import { summariseStreak } from "../../lib/identityStreak";
+import { isDayComplete } from "../../lib/todayFlow";
 import { haptic } from "../../lib/haptics";
 import { carryFeedFor, carryShareText, type CarryCard } from "../../lib/carryFeed";
 import { useSavedCarry } from "../../lib/carrySaved";
@@ -99,7 +101,7 @@ export default function CarryScreen() {
   const S = useMemo(() => makeStyles(colors), [colors]);
 
   const dateKey = useLocalDateKey();          // re-renders at local midnight
-  const { today, loading } = useToday();
+  const { today, days, loading } = useToday();
   const { saved, toggle } = useSavedCarry();
   // Whether this launch has decided where it is going (see lib/dailyStartup).
   const startupResolved = useStartupResolved();
@@ -191,6 +193,23 @@ export default function CarryScreen() {
    * flow and lets the flow place them.
    */
   const openFoundation = () => { haptic("light"); router.push("/today" as never); };
+  const openStreak     = () => { haptic("light"); router.push("/streak" as never); };
+
+  // Derived, never stored — see lib/identityStreak. A day counts only once its
+  // whole flow reached "complete", and the records are keyed by local date, so
+  // reopening the day cannot count it twice.
+  const streak = useMemo(
+    () => summariseStreak(days.filter(isDayComplete).map(d => d.date), dateKey),
+    [days, dateKey],
+  );
+
+  /**
+   * The one way into account controls.
+   *
+   * Becoming+ has no tab bar, so without this there is no route to Settings,
+   * Sign Out or account deletion from the running app at all.
+   */
+  const openSettings = () => { haptic("light"); router.push("/settings" as never); };
 
   // ── Before anything is known ──────────────────────────────────────────────
   //
@@ -219,7 +238,7 @@ export default function CarryScreen() {
   if (!identity || cards.length === 0) {
     return (
       <View style={[S.screen, { paddingTop: insets.top }]}>
-        <Header colors={colors} S={S} />
+        <Header colors={colors} S={S} onSettings={openSettings} />
         <View style={S.empty}>
           <Text style={S.emptyTitle}>Nothing to carry yet.</Text>
           <Text style={S.emptyBody}>
@@ -258,6 +277,33 @@ export default function CarryScreen() {
       >
         <Ionicons name="grid-outline" size={19} color={colors.foreground} />
       </Pressable>
+
+      {/* ── The streak ───────────────────────────────────────────────────
+          Beside the four-square button, same size, same card background, same
+          hairline border, same lift — one line along the bottom edge rather
+          than a second control competing for the corner.
+
+          It sits at left 76 (20 + 44 + 12), clearing the Foundation button by
+          the same gap that button has from the screen edge. The swipe-up
+          indicator is centred and pointerEvents="none", so neither button can
+          intercept the gesture. */}
+      <Pressable
+        onPress={openStreak}
+        hitSlop={10}
+        style={[S.streakBtn, { bottom: insets.bottom + FOUNDATION_LIFT }]}
+        accessibilityRole="button"
+        accessibilityLabel={
+          streak.current > 0
+            ? `Your streak. ${streak.current} ${streak.current === 1 ? "day" : "days"} in a row.`
+            : "Your streak"
+        }
+      >
+        <Ionicons
+          name="flame"
+          size={19}
+          color={streak.current > 0 ? colors.primary : colors.mutedForeground}
+        />
+      </Pressable>
       </View>
     );
   }
@@ -287,7 +333,7 @@ export default function CarryScreen() {
           tracking. It simply became tappable, with a hairline chevron beside
           it and the press opacity a Pressable gives for free. It is not a
           button, and is deliberately not styled as one. */}
-      <Header colors={colors} S={S}>
+      <Header colors={colors} S={S} onSettings={openSettings}>
         <Pressable
           onPress={() => { haptic("light"); setLibraryOpen(true); }}
           hitSlop={12}
@@ -340,6 +386,33 @@ export default function CarryScreen() {
         }
       >
         <Ionicons name="grid-outline" size={19} color={colors.foreground} />
+      </Pressable>
+
+      {/* ── The streak ───────────────────────────────────────────────────
+          Beside the four-square button, same size, background, border and
+          lift — one line along the bottom edge.
+
+          It is rendered in BOTH branches of this screen. The first version of
+          this button existed only in the empty state, so on any day with a
+          feed to show — which is nearly every day — it simply was not there.
+          A single shared control would be better; until then, the test in
+          identityStreak.test.ts asserts the two render counts match. */}
+      <Pressable
+        onPress={openStreak}
+        hitSlop={10}
+        style={[S.streakBtn, { bottom: insets.bottom + FOUNDATION_LIFT }]}
+        accessibilityRole="button"
+        accessibilityLabel={
+          streak.current > 0
+            ? `Your streak. ${streak.current} ${streak.current === 1 ? "day" : "days"} in a row.`
+            : "Your streak"
+        }
+      >
+        <Ionicons
+          name="flame"
+          size={19}
+          color={streak.current > 0 ? colors.primary : colors.mutedForeground}
+        />
       </Pressable>
 
       {/* ── Save and share ───────────────────────────────────────────────
@@ -400,13 +473,37 @@ export default function CarryScreen() {
  *
  * No back arrow: this is where the app opens, so there is nothing behind it.
  */
-function Header({ children, colors, S }: {
+function Header({ children, colors, S, onSettings }: {
   children?: React.ReactNode;
   colors: FullThemeColors; S: ReturnType<typeof makeStyles>;
+  /** Opens Settings. Rendered on every state of this screen, including empty. */
+  onSettings?: () => void;
 }) {
   return (
     <View style={S.header}>
       <View style={S.headerMiddle}>{children}</View>
+
+      {/* ── The way to Settings ────────────────────────────────────────────
+          The app has no tab bar, so account controls need a permanent door.
+          This is it: one small gear, top-right.
+
+          ABSOLUTE on purpose. Laid out in the row it would take width from
+          `headerMiddle` and push the identity off centre — the identity is the
+          anchor of this screen and must stay centred whether or not this
+          button is here. Absolute also keeps it clear of the four-square
+          button (bottom-left), the save/share pair (bottom-centre) and the
+          pager, so it interferes with nothing. */}
+      {!!onSettings && (
+        <Pressable
+          onPress={onSettings}
+          hitSlop={12}
+          style={({ pressed }) => [S.settingsBtn, pressed && { opacity: 0.5 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Settings"
+        >
+          <Ionicons name="settings-outline" size={19} color={colors.mutedForeground} />
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -486,6 +583,17 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
   // The app's own surface language — card, hairline border, soft lift — rather
   // than a translucent overlay: Becoming+ is a white app, and glass would be a
   // second design system arriving for one control.
+  // Identical to foundationBtn in every respect but `left`, so the two read as
+  // a pair. Any change to one belongs in both.
+  streakBtn: {
+    position: "absolute", left: 76,
+    width: 44, height: 44, borderRadius: 22,
+    alignItems: "center", justifyContent: "center",
+    backgroundColor: c.card,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: c.border,
+    shadowColor: "#000", shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08, shadowRadius: 10, elevation: 3,
+  },
   foundationBtn: {
     position: "absolute", left: 20,
     width: 44, height: 44, borderRadius: 22,
@@ -494,6 +602,13 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth, borderColor: c.border,
     shadowColor: "#000", shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.08, shadowRadius: 10, elevation: 3,
+  },
+
+  // Top-right, mirroring the four-square button's corner treatment but quieter:
+  // no surface at all, because it sits on the header rather than over content.
+  settingsBtn: {
+    position: "absolute", right: 12, top: 4,
+    width: 44, height: 44, alignItems: "center", justifyContent: "center",
   },
 
   // ── Save and share ────────────────────────────────────────────────────────

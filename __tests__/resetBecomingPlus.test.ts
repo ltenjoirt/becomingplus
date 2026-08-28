@@ -161,10 +161,15 @@ describe("a reset actually resets", () => {
 
 describe("the way in matches the way out", () => {
   it("renames the settings row too", () => {
+    // Still offered, still worded as a reset — but only to a session that has
+    // no account to delete. A signed-in user gets real account deletion
+    // instead, so the two are mutually exclusive rather than both on screen.
     const s = read("app/settings.tsx");
     expect(s).toContain('label: "Reset Becoming+"');
-    expect(s).toContain('sub: "Erase your data and start over"');
-    expect(s).not.toContain('label: "Delete Account"');
+    expect(s).toContain('value: "Erase your data and start over"');
+    expect(s).toContain('onPress: go("/delete-account")');
+    // Chosen by whether an account exists, and never shown as "Delete account".
+    expect(s).toMatch(/hasRealAccount\s*\?[\s\S]{0,200}"Delete account"[\s\S]{0,200}"Reset Becoming\+"/);
   });
 
   it("keeps account deletion available for the sign-in path", () => {

@@ -242,7 +242,9 @@ describe("the preference", () => {
 
   it("is changeable from Settings", () => {
     const s = read("app/settings.tsx");
-    expect(s).toContain("Daily Reflection");
+    // Sentence case since the Settings rewrite; still the same row, still
+    // showing the current time and still writing through setReflectionTime.
+    expect(s).toContain("Daily reflection");
     expect(s).toContain("formatReflectionTime(user?.reflectionTime)");
     expect(s).toContain("setReflectionTime(");
   });

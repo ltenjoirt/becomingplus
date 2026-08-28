@@ -283,7 +283,7 @@ describe("the morning flow does not include the Carry prompts", () => {
 
   it("leads with the identity, then the Foundation", () => {
     const src = today();
-    const at = ["YOU'RE BECOMING", "TODAY'S FOUNDATION", "TODAY'S ACTION"]
+    const at = ["YOU'RE BECOMING", "TODAY'S DEVOTIONAL", "TODAY'S ACTION"]
       .map(l => src.indexOf(l));
     expect(at.every(i => i > -1)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
@@ -295,14 +295,24 @@ describe("the morning flow does not include the Carry prompts", () => {
   });
 
   it("stacks no prompts on the day's own screen", () => {
-    // The whole complaint: a column of thoughts read as an article. The day
-    // screen builds no feed at all now — it offers a door to one.
+    // The whole complaint: a column of thoughts read as an article.
+    //
+    // This used to be enforced by forbidding `carryFeedFor` here. The day
+    // screen now DOES draw from it — the Foundation feed shows a thought and a
+    // tip — but the thing the rule was defending is unchanged, so the rule is
+    // stated as what it actually meant rather than dropped: nothing is stacked.
+    // Each piece gets a full screen of its own (see FoundationFeed), and the
+    // day screen still renders no column of labelled prompts.
     const src = today();
-    expect(src).not.toContain("carryFeedFor");
     for (const label of ["THOUGHT", "PRACTICE", "REMEMBER", "REFLECT"]) {
       expect({ label, present: src.includes(`>${label}<`) })
         .toEqual({ label, present: false });
     }
+    // Reused rather than reimplemented: the feed's thought and tip come from
+    // the same builder Carry uses, so the two can never disagree about what
+    // this identity says today.
+    expect(src).toContain("carryFeedFor");
+    expect(code("components/FoundationFeed.tsx")).toContain("pagingEnabled");
   });
 
   it("hands the day over to Carry at GO LIVE IT", () => {

@@ -51,7 +51,19 @@ export type FoundationScripture = {
   source?: ScriptureSource | "saved" | "growth_areas";
 };
 
-export function useFoundationScripture(): FoundationScripture {
+/**
+ * @param identityOverride
+ *   Resolve the Foundation for a word the user is only LOOKING at, rather than
+ *   the one recorded on the day. Used by the Foundation feed's identity header,
+ *   where tapping a different word has to re-answer the whole day before
+ *   anything is committed.
+ *
+ *   Optional and defaulted, so every existing caller is unchanged. It exists as
+ *   a parameter rather than a second copy of this logic in the screen precisely
+ *   because of the rule at the top of this file: one hook, so two surfaces can
+ *   never disagree about what today's verse is.
+ */
+export function useFoundationScripture(identityOverride?: string): FoundationScripture {
   const { user } = useUser();
   const { today, days, loading } = useToday();
   const dateKey = useLocalDateKey();          // re-runs at local midnight
@@ -73,8 +85,14 @@ export function useFoundationScripture(): FoundationScripture {
   // going back and choosing a different word before the day is finished has to
   // change what is received, or RECEIVE would be answering a question the user
   // has already withdrawn.
-  const identity = today?.identity;
-  const saved    = scriptureFitsIdentity(today) ? today.scriptureId : undefined;
+  const committed = today?.identity;
+  const preview   = identityOverride?.trim() || "";
+  const identity  = preview || committed;
+  // A saved verse is the one RECEIVE recorded for the COMMITTED word. While a
+  // different word is being previewed it must not be honoured, or the preview
+  // would show the old identity's Scripture under the new identity's name.
+  const previewing = !!preview && preview !== (committed?.trim() || "");
+  const saved = !previewing && scriptureFitsIdentity(today) ? today.scriptureId : undefined;
 
   return useMemo(() => {
     // A received verse is a recorded fact and needs no history to resolve, so
@@ -110,13 +128,16 @@ export function useFoundationScripture(): FoundationScripture {
  * Nothing here writes. Each step persists its own answer when its CTA is
  * pressed, exactly as before.
  */
-export function useFoundationToday(): FoundationToday {
+export function useFoundationToday(identityOverride?: string): FoundationToday {
   const { user } = useUser();
   const { today, recentActionIds } = useToday();
   const dateKey = useLocalDateKey();
-  const scripture = useFoundationScripture();
+  const scripture = useFoundationScripture(identityOverride);
 
-  const identity = today?.identity;
+  // The whole chain follows the previewed word, not just the verse — the truth
+  // and the action are drawn FROM the identity, so a preview that changed only
+  // the Scripture would show one identity's verse beside another's action.
+  const identity = identityOverride?.trim() || today?.identity;
   const faithOn  = faithEnabled(user?.faithPreference);
 
   return useMemo(() => {

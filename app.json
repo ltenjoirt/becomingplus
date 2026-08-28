@@ -29,11 +29,14 @@
         "com.apple.security.application-groups": [
           "group.com.andrewmckenzie.becomingplus"
         ]
-      }
+      },
+      "icon": "./assets/becoming-icon.png"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#000000"
+        "backgroundColor": "#131A2B",
+        "foregroundImage": "./assets/becoming-adaptive-foreground.png",
+        "backgroundImage": "./assets/becoming-adaptive-background.png"
       },
       "package": "com.andrewmckenzie.becomingplus",
       "permissions": [
@@ -43,8 +46,10 @@
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.health.READ_STEPS",
         "android.permission.RECORD_AUDIO",
-        "android.permission.CAMERA"
-      ]
+        "android.permission.CAMERA",
+        "android.permission.POST_NOTIFICATIONS"
+      ],
+      "icon": "./assets/becoming-icon.png"
     },
     "plugins": [
       "expo-router",
@@ -78,7 +83,14 @@
           }
         }
       ],
-      "@bacons/apple-targets"
+      "@bacons/apple-targets",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/becoming-notification-icon.png",
+          "color": "#131A2B"
+        }
+      ]
     ],
     "scheme": "beforeplus",
     "experiments": {

@@ -4,10 +4,13 @@ import {
   ONBOARDING_STEPS, TOTAL_ONBOARDING_STEPS, SYSTEM_STAGES, FOCUS_OPTIONS,
   EXAMPLE_IDENTITIES, HIGHLIGHTED_IDENTITY, REFLECT_PREVIEW, ONBOARDING_DEMO,
   DEMO_DEFAULT, demoFoundationFor,
-  areasForFocus, faithPreferenceFor, INTENTION_PLACEHOLDERS,
+  areasForFocus, faithPreferenceFor, INTENTION_PLACEHOLDERS, SLIDE_STAGES,
+  INTRO_COPY, CHOOSE_COPY, REMINDERS_COPY, KEEP_BECOMING_COPY, STAGE_GUIDES,
 } from "../constants/onboardingFlow";
 import { ALL_PASSAGES, passageById } from "../constants/proverbs";
 import { STEP_ORDER } from "../lib/todayFlow";
+import { startupDestination, type StartupInputs } from "../lib/startupRouting";
+import { tutorialFoundation, TUTORIAL_IDENTITY } from "../lib/tutorialState";
 import { themesForIdentity, matchesGenuinely } from "../lib/identityScripture";
 import { IDENTITY_THEMES } from "../constants/identityScripture";
 import { IDENTITY_WORDS } from "../constants/todayContent";
@@ -33,12 +36,14 @@ const code = (rel: string) =>
 const screen = () => read("app/onboarding.tsx");
 
 describe("it teaches one loop, in order", () => {
-  it("has twelve steps", () => {
+  it("has eleven steps", () => {
     // Thirteen, less "personalize" — "What are you trying to become better at?"
-    // was removed once the daily flow began asking that directly, per day.
-    expect(TOTAL_ONBOARDING_STEPS).toBe(12);
-    expect(ONBOARDING_STEPS).toHaveLength(12);
-    expect(new Set(ONBOARDING_STEPS).size).toBe(12);
+    // was removed once the daily flow began asking that directly, per day —
+    // and less two more: RECEIVE, CARRY and LIVE were three drawn pages and are
+    // now one, "foundation", which mounts the real feed they were imitating.
+    expect(TOTAL_ONBOARDING_STEPS).toBe(11);
+    expect(ONBOARDING_STEPS).toHaveLength(11);
+    expect(new Set(ONBOARDING_STEPS).size).toBe(11);
     expect(ONBOARDING_STEPS).not.toContain("personalize");
   });
 
@@ -50,8 +55,8 @@ describe("it teaches one loop, in order", () => {
       .toBeLessThan(ONBOARDING_STEPS.indexOf("ready"));
   });
 
-  it("walks BECOME → RECEIVE → CARRY → LIVE → REFLECT in that order", () => {
-    const order = ["become", "receive", "carry", "live", "reflect"]
+  it("walks BECOME → the Foundation → REFLECT in that order", () => {
+    const order = ["become", "foundation", "reminders", "reflect"]
       .map(s => ONBOARDING_STEPS.indexOf(s as never));
     expect(order.every(i => i > 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -59,9 +64,13 @@ describe("it teaches one loop, in order", () => {
 
   it("teaches the order the app actually runs", () => {
     // The demo and the daily flow must never disagree about what comes first.
-    const demo = ONBOARDING_STEPS.filter(s =>
-      (STEP_ORDER as string[]).includes(s));
-    expect(demo).toEqual(STEP_ORDER);
+    // BECOME is the one stage the tour still draws itself; RECEIVE, CARRY and
+    // LIVE are the real feed's own slides, in the real feed's own order, which
+    // is exactly why they can no longer be listed in the wrong one.
+    expect(STEP_ORDER[0]).toBe("become");
+    expect(ONBOARDING_STEPS.filter(s => (STEP_ORDER as string[]).includes(s)))
+      .toEqual(["become"]);
+    expect(Object.values(SLIDE_STAGES)).toEqual(["receive", "carry", "live"]);
   });
 
   it("has no step called CHOOSE anywhere in the Foundation", () => {
@@ -91,7 +100,7 @@ describe("it teaches one loop, in order", () => {
     expect(screen()).not.toContain("FOCUS_OPTIONS");
     expect(screen()).not.toContain("toggleFocus");
     // The step before it now hands straight on to the next real screen.
-    expect(screen()).toContain('goTo(at("reflectionTime"))');
+    expect(screen()).toContain('to("reflectionTime")');
   });
 
   it("no longer asks them to finish a sentence", () => {
@@ -113,36 +122,54 @@ describe("it teaches one loop, in order", () => {
     // page. What is checked is unchanged: every step has exactly one page, in
     // order, and each CTA hands on to the very next one.
     const s = screen();
+    // "foundation" is the one step that is NOT a <Page>: it mounts the real
+    // FoundationFeed full-bleed, because that component lays itself out against
+    // the whole screen. It still occupies its slot in the row, in order.
     const ids = [...s.matchAll(/<Page [^>]*active=\{idx === at\("([^"]+)"\)\}/g)].map(m => m[1]);
-    expect(ids).toEqual(ONBOARDING_STEPS.slice(0, TOTAL_ONBOARDING_STEPS - 1));
+    const paged = ONBOARDING_STEPS.slice(0, TOTAL_ONBOARDING_STEPS - 1)
+      .filter(id => id !== "foundation");
+    expect(ids).toEqual(paged);
     expect(s).toMatch(/active=\{idx === last\}/);
+
+    // The feed sits between the step before it and the step after it, so the
+    // row's order still matches ONBOARDING_STEPS exactly.
+    expect(s.indexOf('active={idx === at("become")}'))
+      .toBeLessThan(s.indexOf("<FoundationFeed"));
+    expect(s.indexOf("<FoundationFeed"))
+      .toBeLessThan(s.indexOf('active={idx === at("reminders")}'));
+
     for (let n = 0; n < TOTAL_ONBOARDING_STEPS - 1; n++) {
       const next = ONBOARDING_STEPS[n + 1];
-      expect({ from: ONBOARDING_STEPS[n], hasNext: s.includes(`goTo(at("${next}"))`) })
+      expect({ from: ONBOARDING_STEPS[n], hasNext: s.includes(`to("${next}")`) })
         .toEqual({ from: ONBOARDING_STEPS[n], hasNext: true });
     }
   });
 
   it("carries the copy the brief specified", () => {
+    // The lines still written into the screen itself.
     const s = screen();
     for (const line of [
       "You are becoming someone.",
       "Your days are shaping you.",
       "Most change doesn't happen all at once.",
-      "Your days are shaping you.",
-      "Build your Foundation.",
-      "Receive something worth carrying.",
-      "Carry this with you.",
-      "Who do you need to be today?",
-      "Now make it real.",
       "Come back tonight.",
       "Watch the days add up.",
-      "Don't become better someday.",
-      "Become better today.",
-      "BUILD TODAY'S FOUNDATION",
     ]) {
       expect({ line, present: s.includes(line) }).toEqual({ line, present: true });
     }
+
+    // And the lines that moved into constants when the guided preview replaced
+    // the drawn one. Asserted on the constants rather than on the file, so the
+    // wording is checked once wherever the screen happens to render it.
+    expect(INTRO_COPY.title).toBe("It's not about who you are.");
+    expect(INTRO_COPY.highlight).toBe("It's about who you're becoming.");
+    expect(CHOOSE_COPY.title).toBe("Who do you need to be today?");
+    expect(CHOOSE_COPY.lead).toBe("Not forever.");
+    expect(CHOOSE_COPY.leadStrong).toBe("Just today.");
+    expect(REMINDERS_COPY.title).toBe("Carry it beyond the app.");
+    expect(KEEP_BECOMING_COPY.closing)
+      .toBe("Return each day, choose intentionally, and keep becoming.");
+    expect(KEEP_BECOMING_COPY.cta).toBe("START BECOMING");
   });
 
   it("shows the three reflection questions it will actually ask", () => {
@@ -178,8 +205,26 @@ describe("it teaches one loop, in order", () => {
   });
 
   it("does not read like a feature tour", () => {
-    const s = code("app/onboarding.tsx");
-    for (const rx of [/tap the/i, /swipe up to/i, /tutorial/i, /feature/i, /welcome to the app/i]) {
+    // Checked against the WORDS THE USER READS rather than the source. The
+    // screen now imports lib/tutorialState by name, which is a fact about the
+    // code and not about the writing; testing the file would have failed on an
+    // identifier while leaving the actual copy unchecked.
+    const s = [
+      ...Object.values(INTRO_COPY), ...Object.values(CHOOSE_COPY),
+      ...Object.values(STAGE_GUIDES).flatMap(g => [g.title, g.description]),
+      REMINDERS_COPY.title,
+      REMINDERS_COPY.note, REMINDERS_COPY.cta,
+      REMINDERS_COPY.preview.body,
+      KEEP_BECOMING_COPY.title, KEEP_BECOMING_COPY.closing, KEEP_BECOMING_COPY.cta,
+      ...KEEP_BECOMING_COPY.buttons.flatMap(b => [b.label, b.line]),
+      ...REFLECT_PREVIEW,
+    ].join(" ");
+    // /swipe up to/ is deliberately NOT here any more. The guided preview is
+    // asked to teach the swipe in words — "then swipe up to continue" — because
+    // a first-time user who does not find that gesture cannot use the app at
+    // all. Instructing the one gesture the product depends on is not a feature
+    // tour; listing features would be.
+    for (const rx of [/tap the/i, /tutorial/i, /feature/i, /welcome to the app/i]) {
       expect({ rx: String(rx), matched: rx.test(s) }).toEqual({ rx: String(rx), matched: false });
     }
   });
@@ -208,7 +253,7 @@ describe("one pager, not twelve routes", () => {
   it("keeps a single position that every control writes", () => {
     expect(s()).toMatch(/const \[idx, setIdx\] = useState\(0\)/);
     expect(s()).toMatch(/const goTo = \(i: number\)/);
-    expect(s()).toMatch(/width: W \* TOTAL_ONBOARDING_STEPS/);
+    expect(s()).toMatch(/width: W \* total/);
   });
 
   it("creates no extra routes", () => {
@@ -318,17 +363,37 @@ describe("finishing and returning", () => {
     expect(s).not.toMatch(/router\.replace\("\/\(tabs\)/);
   });
 
-  it("is never shown again once both flags are set", () => {
+  it("is never shown again once the profile records it", () => {
     // The root gate delegates to the shared rule, so assert the inputs it feeds
-    // it (both flags) and the rule's own requirement that both be true.
+    // it — and then assert the RULE, by running it.
     const layout = code("app/_layout.tsx");
     expect(layout).toContain("startupDestination({");
     expect(layout).toContain("onboardingComplete,");
     expect(layout).toContain("profileOnboardingCompleted: user?.onboardingCompleted === true");
+    expect(layout).toContain("onboardingCompletedAt: user?.onboardingCompletedAt");
 
-    const rule = code("lib/startupRouting.ts");
-    expect(rule).toMatch(/if \(!i\.onboardingComplete\)[\s\S]*?destination: "onboarding"/);
-    expect(rule).toMatch(/if \(!i\.profileOnboardingCompleted\)[\s\S]*?destination: "onboarding"/);
+    const go = (over: Partial<StartupInputs>) => startupDestination({
+      isLoaded: true, onboardingComplete: true,
+      profileOnboardingCompleted: true, hasFirstName: true, ...over,
+    }).destination;
+
+    // Finished: never again, and a lost local flag does not undo it — that is
+    // storage cleared or a second device, not a person who never onboarded.
+    expect(go({})).toBe("today");
+    expect(go({ onboardingComplete: false })).toBe("today");
+    // The timestamp is the same fact, and is enough on its own.
+    expect(go({
+      profileOnboardingCompleted: false,
+      onboardingCompletedAt: "2026-08-28T09:00:00.000Z",
+    })).toBe("today");
+    // Blank is not a record of anything.
+    expect(go({ profileOnboardingCompleted: false, onboardingCompletedAt: "  " }))
+      .toBe("onboarding");
+
+    // Never onboarded, and the old Us+ wizard, both still see it exactly once.
+    expect(go({ onboardingComplete: false, profileOnboardingCompleted: false }))
+      .toBe("onboarding");
+    expect(go({ profileOnboardingCompleted: false })).toBe("onboarding");
   });
 
   it("can be replayed from the dev menu", () => {
@@ -411,8 +476,8 @@ describe("onboarding demonstrates the loop without running one", () => {
     }
     expect(DEMO_DEFAULT).toBe(HIGHLIGHTED_IDENTITY);
     expect(EXAMPLE_IDENTITIES).toContain(DEMO_DEFAULT);
-    // Read from the constant, never retyped into the screen.
-    expect(screen()).toContain("demoFoundationFor");
+    // Read from the library through lib/tutorialState, never retyped here.
+    expect(screen()).toContain("tutorialFoundation");
   });
 
   // ── The four screens are one thought ───────────────────────────────────────
@@ -439,8 +504,15 @@ describe("onboarding demonstrates the loop without running one", () => {
       expect(demo.carry).not.toMatch(/^["“]/);
       expect(demo.carry.trim()).toMatch(/[.?]$/);
     }
-    // The demo's own thread: the CARRY card cites the verse it came from.
-    expect(screen()).toContain("FROM {demoReference.toUpperCase()}");
+    // The demo's own thread: the truth is carried on the TIP slide of the real
+    // feed, beside the very passage it was drawn from — one bundle, so the
+    // verse above it and the truth on it cannot come from different lessons.
+    for (const word of EXAMPLE_IDENTITIES) {
+      const f = tutorialFoundation(word);
+      expect({ word, tip: f.bundle?.tip }).toEqual({ word, tip: ONBOARDING_DEMO[word].carry });
+      expect({ word, ref: f.scripture?.reference })
+        .toEqual({ word, ref: passageById(ONBOARDING_DEMO[word].scriptureId)!.reference });
+    }
   });
 
   it("gives an action that practices the identity and the truth", () => {
@@ -449,15 +521,19 @@ describe("onboarding demonstrates the loop without running one", () => {
       expect(demo.action.trim()).toMatch(/[.]$/);
       expect(demo.action).not.toMatch(/^Be (more|less) /i);
     }
-    // LIVE names the identity, because the action is a consequence of it.
-    const live = screen().slice(screen().indexOf("04 — LIVE"));
-    expect(live).toContain("{demoIdentity.toUpperCase()}");
-    expect(live).toContain("{demoFoundation.action}");
+    // The ACTION slide is a consequence of the identity: change the word and
+    // the action changes with it, which is the one thing these slides teach.
+    for (const word of EXAMPLE_IDENTITIES) {
+      expect({ word, action: tutorialFoundation(word).bundle?.action })
+        .toEqual({ word, action: ONBOARDING_DEMO[word].action });
+    }
+    // And the feed names the identity above them all.
+    expect(screen()).toContain("identity={demo.identity}");
   });
 
   it("changes the whole chain when a different identity is tapped", () => {
     const a = demoFoundationFor("Patient");
-    const b = demoFoundationFor("Generous");
+    const b = demoFoundationFor("Kind");
     expect(a.scriptureId).not.toBe(b.scriptureId);
     expect(a.carry).not.toBe(b.carry);
     expect(a.action).not.toBe(b.action);
@@ -466,23 +542,27 @@ describe("onboarding demonstrates the loop without running one", () => {
     expect(demoFoundationFor("zzz")).toEqual(demoFoundationFor(DEMO_DEFAULT));
   });
 
-  it("gives neither CARRY nor LIVE a way to choose", () => {
+  it("gives the Foundation slides no way to choose", () => {
+    // BECOME is the tutorial's one real choice. The feed after it presents;
+    // it never asks a second question, and it offers no way to write an
+    // identity of your own — that belongs to the first REAL Foundation.
     const s = screen();
-    const carry = s.slice(s.indexOf("03 — CARRY"), s.indexOf("04 — LIVE"));
-    const live  = s.slice(s.indexOf("04 — LIVE"), s.indexOf("8 · Reflect"));
-    for (const block of [carry, live]) {
-      for (const gone of ["TextInput", "writeOwn", "Write my own", "Something else"]) {
-        expect(block.includes(gone)).toBe(false);
-      }
+    const feed = s.slice(s.indexOf("<FoundationFeed"), s.indexOf('at("reminders")'));
+    for (const gone of ["TextInput", "writeOwn", "Write my own", "Something else",
+                        "Choose one action"]) {
+      expect({ gone, present: feed.includes(gone) }).toEqual({ gone, present: false });
     }
-    expect(live).not.toContain("Choose one action");
   });
 
   it("lets the user tap an identity on BECOME — the one real choice", () => {
     const s = screen();
-    const become = s.slice(s.indexOf("01 — BECOME"), s.indexOf("02 — RECEIVE"));
-    expect(become).toContain("setDemoIdentity(w)");
-    expect(become).toContain('accessibilityRole="radio"');
+    const become = s.slice(s.indexOf("01 — BECOME"), s.indexOf("<FoundationFeed"));
+    // THE REAL WHEEL — the same component app/today.tsx mounts, pointed at
+    // tutorial state. Its accessibility, its haptics and its snapping are the
+    // app's own, which is the point: what is taught here is what is met later.
+    expect(become).toContain("<IdentityList");
+    expect(become).toContain("setDemoIdentity(w as DemoIdentity)");
+    expect(become).toContain("options={EXAMPLE_IDENTITIES}");
     for (const word of EXAMPLE_IDENTITIES) expect(IDENTITY_THEMES).toHaveProperty(word);
   });
 
@@ -501,9 +581,16 @@ describe("onboarding demonstrates the loop without running one", () => {
     expect(canEmbedText(DEFAULT_TRANSLATION_ID)).toBe(true);
     expect(DEFAULT_TRANSLATION_ID).not.toBe(PREFERRED_TRANSLATION_ID);  // never NLT-labelled
     expect(translation(DEFAULT_TRANSLATION_ID)!.license).toBe("public-domain");
-    // The credit is resolved from the registry, not written into the screen.
-    expect(screen()).toContain("demoTranslation.attribution");
+    // The credit is resolved from the registry, not written into the screen:
+    // scriptureForDisplay carries the licence's own attribution, and the feed
+    // renders it exactly as the daily flow does.
+    expect(screen()).toContain("scripture={demo.scripture}");
     expect(screen()).not.toContain(translation(DEFAULT_TRANSLATION_ID)!.attribution);
+    for (const word of EXAMPLE_IDENTITIES) {
+      const got = tutorialFoundation(word).scripture!;
+      expect({ word, credit: got.attribution })
+        .toEqual({ word, credit: translation(got.translationId)!.attribution });
+    }
   });
 
   it("cannot become the user's real Foundation", () => {
@@ -584,9 +671,9 @@ describe("the staircase says what the screen says", () => {
     const on = code("app/onboarding.tsx");
     expect(on).toContain("<FoundationStaircase");
     expect(on).toMatch(/active=\{idx === at\("system"\)\}/);
-    // Above the headline.
+    // Above the headline, which is now the claim the whole app rests on.
     expect(on.indexOf("<FoundationStaircase"))
-      .toBeLessThan(on.indexOf("Build your Foundation."));
+      .toBeLessThan(on.indexOf("{INTRO_COPY.title}"));
     // No card: the wrapper only positions it.
     expect(on).toMatch(/staircase: \{ alignSelf: "stretch", marginBottom: \d+ \}/);
   });
@@ -757,14 +844,20 @@ describe("the final screen carries the full logo", () => {
     const s = code("app/onboarding.tsx");
     const logo = s.lastIndexOf("<BrandLogo");
     expect(logo).toBeGreaterThan(0);
-    expect(logo).toBeLessThan(s.indexOf("Don't become better someday."));
-    for (const line of [
-      "Don't become better someday.", "Become better today.",
-      "BUILD TODAY'S FOUNDATION",
-    ]) {
-      expect({ line, present: on().includes(line) }).toEqual({ line, present: true });
+    expect(logo).toBeLessThan(s.indexOf("{KEEP_BECOMING_COPY.title}"));
+    // The closing screen now also shows the two corner buttons, because they
+    // are the app's only navigation and a user who has not met them can open
+    // the flow and not know how to leave it.
+    // The icons named here are the ones app/(tabs)/index actually draws.
+    expect(KEEP_BECOMING_COPY.buttons.map(b => b.icon)).toEqual(["grid-outline", "flame"]);
+    const home = read("app/(tabs)/index.tsx");
+    for (const b of KEEP_BECOMING_COPY.buttons) {
+      expect({ icon: b.icon, onHome: home.includes(`name="${b.icon}"`) })
+        .toEqual({ icon: b.icon, onHome: true });
     }
-    // The screen is the two lines and the button. The subtitle was removed on
+    expect(on()).toContain("{KEEP_BECOMING_COPY.closing}");
+    expect(on()).toContain("KEEP_BECOMING_COPY.cta");
+    // The screen is the lines and the button. The subtitle was removed on
     // purpose and nothing replaced it.
     expect(on()).not.toContain("Your first Foundation is waiting.");
   });

@@ -264,7 +264,10 @@ describe("it reaches the calendar archive", () => {
     expect(s).not.toMatch(/setDoc|collection\(|AsyncStorage/);
     // It reports upward; /today owns the save.
     expect(s).toMatch(/onFinish\(answers\)/);
-    expect(code("app/today.tsx")).toMatch(/save\(withEveningReflection\(state, answers, now\)\)/);
+    // The completed record is built first, then saved — so the reminder
+    // question can be offered without delaying or repeating the write.
+    expect(code("app/today.tsx")).toMatch(/const completed = withEveningReflection\(state, answers, now\)/);
+    expect(code("app/today.tsx")).toMatch(/save\(completed\)/);
     // And the archive saves the same way, to the day it is showing.
     expect(code("app/daily-recap.tsx"))
       .toMatch(/save\(withEveningReflection\(record, answers, new Date\(\)\)\)/);

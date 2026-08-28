@@ -145,13 +145,24 @@ describe("browsing is separate from choosing", () => {
       .toMatch(/useEffect\(\(\) => \{ setBrowsing\(null\); \}, \[committed, dateKey\]\)/);
   });
 
-  it("leaves Today's Foundation reading the committed identity", () => {
-    // today.tsx reads state.identity and knows nothing about browsing.
+  it("lets the Foundation preview an identity without committing it", () => {
+    // The Foundation feed's header opens the SAME selector Carry uses, so the
+    // word can still be changed while the flow is being read. What it must not
+    // do is write that choice — the identity becomes the day's only when the
+    // user reaches PRACTICE.
     const today = code("app/today.tsx");
     expect(today).toContain("state.identity");
+    expect(today).toContain("IdentityLibrary");
+    // Preview state is local, and the selector only ever sets it.
+    expect(today).toMatch(/useState<string \| null>\(null\)/);
+    expect(today).toMatch(/onSelect=\{word => \{ setPreviewIdentity\(word\); setFeedPickerOpen\(false\); \}\}/);
+    // The ONE place a previewed word is written, and it is the completion path.
+    const commits = today.match(/withIdentity\(state, feedIdentity\)/g) ?? [];
+    expect(commits.length).toBe(1);
+    expect(today.slice(today.indexOf("const onPractice"))).toContain("withIdentity(state, feedIdentity)");
+    // Carry's own browsing state still has nothing to do with this screen.
     expect(today).not.toContain("browsing");
-    expect(today).not.toContain("IdentityLibrary");
-    // The widget likewise, through the day record.
+    // The widget still reads the committed word, through the day record.
     expect(code("lib/widgetBridge.ts")).toContain("state.identity");
   });
 });

@@ -339,11 +339,18 @@ describe("Today's Foundation prefers the curated pool", () => {
     }
   });
 
-  it("uses the committed identity, never the one being browsed", () => {
-    // The Foundation reads today's record; browsing lives only in the Carry
-    // screen's local state and is not passed to anything that selects Scripture.
+  it("uses the committed identity unless one is explicitly previewed", () => {
+    // The Foundation reads today's record by default. The Foundation feed can
+    // pass an identity the user is only LOOKING at, so the header can re-answer
+    // the day before anything is committed — an explicit, optional parameter,
+    // not a second copy of the selection logic.
     const foundation = code("lib/foundationScripture.ts");
-    expect(foundation).toContain("const identity = today?.identity;");
+    expect(foundation).toMatch(/identityOverride\?: string/);
+    // Defaulted, so every existing caller still resolves the committed word.
+    expect(foundation).toMatch(/identityOverride\?\.trim\(\) \|\| today\?\.identity/);
+    // A verse saved for the committed word must not be reused under a preview.
+    expect(foundation).toContain("previewing");
+    // Carry's local browsing still never reaches this file.
     expect(foundation).not.toContain("browsing");
     // Committed Patient + browsing Respectful still selects Patient's verse.
     const committed = scriptureForIdentity({ dateKey: "2026-08-15", identity: "Patient" });
