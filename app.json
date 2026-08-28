@@ -92,7 +92,7 @@
         }
       ]
     ],
-    "scheme": "beforeplus",
+    "scheme": ["becomingplus", "beforeplus"],
     "experiments": {
       "typedRoutes": true
     },

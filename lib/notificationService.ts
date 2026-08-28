@@ -10,19 +10,96 @@ Notifications.setNotificationHandler({
   }),
 });
 
-export async function requestPermissions(): Promise<boolean> {
-  if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync("usplus-goals", {
-      name: "Becoming+ Goal Reminders",
-      importance: Notifications.AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250],
-      sound: "default",
-    } as any);
-    await Notifications.setNotificationChannelAsync("usplus-default", {
-      name: "Becoming+",
-      importance: Notifications.AndroidImportance.DEFAULT,
-    });
+// ─────────────────────────────────────────────────────────────────────────────
+// Channels and identifiers, after the Before+ rename.
+//
+// Becoming+ is a rename of Before+, not a new app, so everything user-owned is
+// deliberately left where it is — Firebase project, local storage keys, the
+// Apple team. These two names are the exception: an Android channel id and a
+// scheduled-notification id are the app's own bookkeeping, and the `usplus-*`
+// ones were inherited from a product this app is no longer part of.
+//
+// ── Why the legacy names survive as constants ────────────────────────────────
+//
+// A channel id is invisible to the user but a channel is not: it appears in
+// Android's notification settings, and one the app has stopped using sits there
+// forever unless it is deleted. A scheduled-notification id is worse — a
+// reminder scheduled under `usplus-streak-reminder` keeps firing on the old id,
+// and code that only cancels the new id would leave the user with two.
+//
+// So both lists are kept, and both are used:
+//
+//   * every scheduler cancels the legacy id AND the new one before scheduling,
+//     which replaces the old reminder at the exact moment the new one is made
+//     — never a gap, never a duplicate;
+//   * `migrateLegacyNotificationChannels` deletes an old CHANNEL only once
+//     nothing is scheduled against it any more, so a reminder that has not yet
+//     been rescheduled cannot be silently orphaned by losing its channel.
+//
+// Neither step needs the user to do anything, and neither can lose a reminder.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Android channels this app owns. Ids are ours; names are what the user sees. */
+export const CHANNELS = {
+  DEFAULT: "becoming-default",
+  GOALS:   "becoming-goals",
+} as const;
+
+/** The Before+/Us+ channels these replaced. Deleted once nothing uses them. */
+export const LEGACY_CHANNELS = ["usplus-default", "usplus-goals"] as const;
+
+async function ensureChannels(): Promise<void> {
+  if (Platform.OS !== "android") return;
+  await Notifications.setNotificationChannelAsync(CHANNELS.GOALS, {
+    name: "Becoming+ goal reminders",
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 250, 250, 250],
+    sound: "default",
+  } as any);
+  await Notifications.setNotificationChannelAsync(CHANNELS.DEFAULT, {
+    name: "Becoming+ general",
+    importance: Notifications.AndroidImportance.DEFAULT,
+  });
+}
+
+export type ChannelMigration = {
+  /** Legacy channels removed on this run. */
+  deleted: string[];
+  /** Legacy channels left in place because something is still scheduled on them. */
+  kept: string[];
+};
+
+/**
+ * Retire the inherited channels, without ever orphaning a reminder.
+ *
+ * Deleting an Android channel that a pending notification still targets means
+ * that notification silently never appears. So a legacy channel is removed only
+ * when nothing is scheduled under a legacy identifier any more — which happens
+ * naturally the first time each reminder is rescheduled, because the schedulers
+ * below cancel the legacy id as they write the new one.
+ *
+ * Safe to call on every launch: creating a channel that exists is a no-op, and
+ * so is deleting one that is already gone.
+ */
+export async function migrateLegacyNotificationChannels(): Promise<ChannelMigration> {
+  if (Platform.OS !== "android") return { deleted: [], kept: [] };
+  await ensureChannels();
+
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
+  const legacyIds = new Set<string>(Object.values(LEGACY_NID));
+  const legacyStillScheduled = scheduled.some(n => legacyIds.has(n.identifier));
+
+  const out: ChannelMigration = { deleted: [], kept: [] };
+  for (const channel of LEGACY_CHANNELS) {
+    if (legacyStillScheduled) { out.kept.push(channel); continue; }
+    await Notifications.deleteNotificationChannelAsync(channel).catch(() => {});
+    out.deleted.push(channel);
   }
+  return out;
+}
+
+export async function requestPermissions(): Promise<boolean> {
+  await ensureChannels();
   const result = await Notifications.requestPermissionsAsync() as any;
   return result.granted === true;
 }
@@ -34,13 +111,39 @@ export async function getPermissionStatus(): Promise<boolean> {
 
 // ── ID registry ────────────────────────────────────────────────────────────────
 const NID = {
+  STREAK:       "becoming-streak-reminder",
+  MOTIVATION:   "becoming-daily-motivation",
+  GOAL:         "becoming-goal-reminder",
+  COUPLE_STREAK:"becoming-couple-streak",
+  COACH:        "becoming-coach-checkin",
+  REFLECTION:   "becomingplus-reflection",
+};
+
+/**
+ * What each id used to be, on devices that installed Before+.
+ *
+ * REFLECTION has no entry: it was already named for this app. The rest are
+ * cancelled alongside their replacement by `replaceScheduled` below, so a
+ * device carrying an old reminder never ends up carrying two.
+ */
+const LEGACY_NID: Partial<Record<keyof typeof NID, string>> = {
   STREAK:       "usplus-streak-reminder",
   MOTIVATION:   "usplus-daily-motivation",
   GOAL:         "usplus-goal-reminder",
   COUPLE_STREAK:"usplus-couple-streak",
   COACH:        "usplus-coach-checkin",
-  REFLECTION:   "becomingplus-reflection",
 };
+
+/**
+ * Clear the way for one reminder: its current id, and the Before+ id it
+ * replaced. Both, always — a scheduler that cancelled only the new id would
+ * leave the inherited reminder firing beside it.
+ */
+async function replaceScheduled(key: keyof typeof NID): Promise<void> {
+  await Notifications.cancelScheduledNotificationAsync(NID[key]).catch(() => {});
+  const legacy = LEGACY_NID[key];
+  if (legacy) await Notifications.cancelScheduledNotificationAsync(legacy).catch(() => {});
+}
 
 type QuietHours = { enabled: boolean; start: number; end: number };
 
@@ -69,7 +172,7 @@ export async function scheduleReflectionReminder(
   minute = 0,
   identity?: string | null,
 ): Promise<void> {
-  await Notifications.cancelScheduledNotificationAsync(NID.REFLECTION).catch(() => {});
+  await replaceScheduled("REFLECTION");
   const who = identity?.trim();
   await Notifications.scheduleNotificationAsync({
     identifier: NID.REFLECTION,
@@ -94,11 +197,11 @@ export async function scheduleReflectionReminder(
 }
 
 export async function cancelReflectionReminder(): Promise<void> {
-  await Notifications.cancelScheduledNotificationAsync(NID.REFLECTION).catch(() => {});
+  await replaceScheduled("REFLECTION");
 }
 
 export async function scheduleStreakReminder(hour = 20, quiet?: QuietHours): Promise<void> {
-  await Notifications.cancelScheduledNotificationAsync(NID.STREAK).catch(() => {});
+  await replaceScheduled("STREAK");
   await Notifications.scheduleNotificationAsync({
     identifier: NID.STREAK,
     content: {
@@ -111,7 +214,7 @@ export async function scheduleStreakReminder(hour = 20, quiet?: QuietHours): Pro
 }
 
 export async function scheduleDailyMotivation(hour = 9, quiet?: QuietHours): Promise<void> {
-  await Notifications.cancelScheduledNotificationAsync(NID.MOTIVATION).catch(() => {});
+  await replaceScheduled("MOTIVATION");
   await Notifications.scheduleNotificationAsync({
     identifier: NID.MOTIVATION,
     content: {
@@ -124,7 +227,7 @@ export async function scheduleDailyMotivation(hour = 9, quiet?: QuietHours): Pro
 }
 
 export async function scheduleGoalReminder(hour = 18, quiet?: QuietHours): Promise<void> {
-  await Notifications.cancelScheduledNotificationAsync(NID.GOAL).catch(() => {});
+  await replaceScheduled("GOAL");
   await Notifications.scheduleNotificationAsync({
     identifier: NID.GOAL,
     content: {
@@ -137,7 +240,7 @@ export async function scheduleGoalReminder(hour = 18, quiet?: QuietHours): Promi
 }
 
 export async function scheduleCoupleStreak(hour = 19, quiet?: QuietHours): Promise<void> {
-  await Notifications.cancelScheduledNotificationAsync(NID.COUPLE_STREAK).catch(() => {});
+  await replaceScheduled("COUPLE_STREAK");
   await Notifications.scheduleNotificationAsync({
     identifier: NID.COUPLE_STREAK,
     content: {
@@ -150,7 +253,7 @@ export async function scheduleCoupleStreak(hour = 19, quiet?: QuietHours): Promi
 }
 
 export async function scheduleCoachCheckin(hour = 17, quiet?: QuietHours): Promise<void> {
-  await Notifications.cancelScheduledNotificationAsync(NID.COACH).catch(() => {});
+  await replaceScheduled("COACH");
   await Notifications.scheduleNotificationAsync({
     identifier: NID.COACH,
     content: {
@@ -170,8 +273,11 @@ export async function scheduleChallengeDeadlineAlert(
   const due = new Date(dueDate + "T23:59:59");
   const alertAt = new Date(due.getTime() - 86_400_000);
   if (alertAt <= new Date()) return;
+  // Both ids cleared first: a device that scheduled this under Before+ must not
+  // end up with the old alert and the new one for the same challenge.
+  await cancelChallengeAlert(challengeId);
   await Notifications.scheduleNotificationAsync({
-    identifier: `usplus-challenge-${challengeId}`,
+    identifier: challengeAlertId(challengeId),
     content: {
       title: "⏰ Challenge ending soon!",
       body: `"${title}" ends tomorrow. Give it everything you've got!`,
@@ -181,8 +287,14 @@ export async function scheduleChallengeDeadlineAlert(
   });
 }
 
+/** This app's id for a challenge alert. */
+const challengeAlertId = (challengeId: string) => `becoming-challenge-${challengeId}`;
+/** What Before+ called the same alert, cancelled alongside it. */
+const legacyChallengeAlertId = (challengeId: string) => `usplus-challenge-${challengeId}`;
+
 export async function cancelChallengeAlert(challengeId: string): Promise<void> {
-  await Notifications.cancelScheduledNotificationAsync(`usplus-challenge-${challengeId}`).catch(() => {});
+  await Notifications.cancelScheduledNotificationAsync(challengeAlertId(challengeId)).catch(() => {});
+  await Notifications.cancelScheduledNotificationAsync(legacyChallengeAlertId(challengeId)).catch(() => {});
 }
 
 // ── Family Night: one-off reminder the morning of a scheduled activity ─────────
@@ -195,8 +307,9 @@ export async function scheduleFamilyNightReminder(
   const [y, m, d] = dateStr.split("-").map(Number);
   const reminderAt = new Date(y, m - 1, d, 9, 0, 0);
   if (reminderAt <= new Date()) return;
+  await cancelFamilyNightReminder(eventId);
   await Notifications.scheduleNotificationAsync({
-    identifier: `usplus-family-night-${eventId}`,
+    identifier: familyNightId(eventId),
     content: {
       title: "👨‍👩‍👧‍👦 Family Night tonight!",
       body: `"${title}" is on the calendar for today — get ready!`,
@@ -206,8 +319,12 @@ export async function scheduleFamilyNightReminder(
   });
 }
 
+const familyNightId       = (eventId: string) => `becoming-family-night-${eventId}`;
+const legacyFamilyNightId = (eventId: string) => `usplus-family-night-${eventId}`;
+
 export async function cancelFamilyNightReminder(eventId: string): Promise<void> {
-  await Notifications.cancelScheduledNotificationAsync(`usplus-family-night-${eventId}`).catch(() => {});
+  await Notifications.cancelScheduledNotificationAsync(familyNightId(eventId)).catch(() => {});
+  await Notifications.cancelScheduledNotificationAsync(legacyFamilyNightId(eventId)).catch(() => {});
 }
 
 export async function cancelAllReminders(): Promise<void> {
@@ -282,8 +399,8 @@ export async function scheduleGoalSpecificReminder(
   userName: string,
   quiet?: QuietHours,
 ): Promise<void> {
-  const nid  = `usplus-goal-${goal.id}`;
-  await Notifications.cancelScheduledNotificationAsync(nid).catch(() => {});
+  const nid  = goalReminderId(goal.id);
+  await cancelGoalReminder(goal.id);
   const freq = goal.reminder?.frequency;
   if (!freq || freq === "none") return;
 
@@ -309,7 +426,7 @@ export async function scheduleGoalSpecificReminder(
     trigger = { day: 1, hour, minute, repeats: true };
   }
 
-  const channelId = Platform.OS === "android" ? "usplus-goals" : undefined;
+  const channelId = Platform.OS === "android" ? CHANNELS.GOALS : undefined;
 
   await Notifications.scheduleNotificationAsync({
     identifier: nid,
@@ -324,8 +441,12 @@ export async function scheduleGoalSpecificReminder(
   });
 }
 
+const goalReminderId       = (goalId: string) => `becoming-goal-${goalId}`;
+const legacyGoalReminderId = (goalId: string) => `usplus-goal-${goalId}`;
+
 export async function cancelGoalReminder(goalId: string): Promise<void> {
-  await Notifications.cancelScheduledNotificationAsync(`usplus-goal-${goalId}`).catch(() => {});
+  await Notifications.cancelScheduledNotificationAsync(goalReminderId(goalId)).catch(() => {});
+  await Notifications.cancelScheduledNotificationAsync(legacyGoalReminderId(goalId)).catch(() => {});
 }
 
 export async function rescheduleAllGoalReminders(

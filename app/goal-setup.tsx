@@ -638,7 +638,7 @@ export default function GoalSetupScreen() {
             <View style={[S.coachCard, { backgroundColor: colors.primary + "10", borderColor: colors.primary + "28" }]}>
               <View style={S.coachHeader}>
                 <Text style={{ fontSize: 20 }}>✨</Text>
-                <Text style={[S.coachLabel, { color: colors.primary }]}>Before+ Coach Suggests</Text>
+                <Text style={[S.coachLabel, { color: colors.primary }]}>Becoming+ Coach Suggests</Text>
               </View>
               <Text style={[S.coachText, { color: colors.foreground }]}>{content.coachNote}</Text>
             </View>

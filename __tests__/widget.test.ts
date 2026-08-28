@@ -308,9 +308,18 @@ describe("tapping the widget", () => {
   });
 
   it("uses the app's own scheme and existing routes", () => {
-    const scheme = require("../app.json").expo.scheme;
+    // `scheme` is a LIST since the Before+ rename: the first entry is this
+    // app's canonical scheme, and the old one stays registered so widgets
+    // placed by an earlier build keep opening. New links use the first.
+    const declared = require("../app.json").expo.scheme;
+    const schemes: string[] = Array.isArray(declared) ? declared : [declared];
+    expect(schemes[0]).toBe("becomingplus");
+    // The legacy scheme must remain resolvable, or existing widgets break.
+    expect(schemes).toContain("beforeplus");
     for (const link of [WIDGET_LINK_TODAY, WIDGET_LINK_START]) {
-      expect(link.startsWith(`${scheme}://today`)).toBe(true);
+      expect(link.startsWith(`${schemes[0]}://today`)).toBe(true);
+      // Every declared scheme is one the app actually registers.
+      expect(schemes.some(sc => link.startsWith(`${sc}://`))).toBe(true);
     }
     // `?step=become` is the first step, which resumeAt always allows.
     expect(WIDGET_LINK_START).toContain(`step=${STEP_ORDER[0]}`);

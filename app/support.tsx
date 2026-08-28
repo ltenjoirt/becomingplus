@@ -90,7 +90,7 @@ export default function SupportScreen() {
       </View>
 
       {/* Version */}
-      <Text style={[styles.version, { color: colors.mutedForeground }]}>Before+ v1.0 · Made with ❤️</Text>
+      <Text style={[styles.version, { color: colors.mutedForeground }]}>Becoming+ v1.0 · Made with ❤️</Text>
     </ScrollView>
   );
 }

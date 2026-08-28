@@ -216,8 +216,8 @@ export function activeCarryPrompt(
  * or finished, the Today screen, which is where the day already is. Both are
  * existing routes; neither guesses at a step the user has not reached.
  */
-export const WIDGET_LINK_TODAY = "beforeplus://today";
-export const WIDGET_LINK_START = "beforeplus://today?step=become";
+export const WIDGET_LINK_TODAY = "becomingplus://today";
+export const WIDGET_LINK_START = "becomingplus://today?step=become";
 
 export function widgetDeepLink(s: WidgetSnapshot): string {
   return s.identity ? WIDGET_LINK_TODAY : WIDGET_LINK_START;

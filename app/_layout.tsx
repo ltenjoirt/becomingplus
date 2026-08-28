@@ -25,7 +25,7 @@ import { TodayProvider, useToday } from "../context/TodayContext";
 import { RecalibrateProvider } from "../context/RecalibrateContext";
 import { InspirationProvider } from "../context/InspirationContext";
 import { SelfChallengeProvider } from "../context/SelfChallengeContext";
-import { Notifications } from "../lib/notificationService";
+import { Notifications, migrateLegacyNotificationChannels } from "../lib/notificationService";
 import { reminderDestination } from "../lib/reminderNavigation";
 import { savePushToken } from "../lib/accountService";
 import { Ionicons } from "@expo/vector-icons";
@@ -41,6 +41,20 @@ import { DevToolsProvider } from "../providers/DevToolsProvider";
 const ACCT_KEY = "usplus_accountability_v1";
 
 // Registers the device push token with Firebase so the app can deliver this user's own reminders
+/**
+ * Retire the Before+ notification channels, once.
+ *
+ * Becoming+ is a rename, so a device upgrading from Before+ still carries its
+ * Android channels. This removes them — but only once nothing is scheduled
+ * against them any more, because deleting a channel a pending notification
+ * targets would stop that notification appearing at all. See
+ * lib/notificationService for the full rule; it is safe to run on every launch.
+ */
+function NotificationChannelMigration() {
+  React.useEffect(() => { migrateLegacyNotificationChannels().catch(() => {}); }, []);
+  return null;
+}
+
 function PushTokenRegistrar() {
   const { user, updateUser } = useUser();
 
@@ -584,6 +598,7 @@ function AuthenticatedApp() {
     <SelfChallengeProvider>
         <StatusBar style="auto" />
         <AppShell />
+        <NotificationChannelMigration />
         <PushTokenRegistrar />
         <ProvidersUnmountSignal />
     </SelfChallengeProvider>

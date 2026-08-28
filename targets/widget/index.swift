@@ -159,8 +159,8 @@ struct FoundationWidgetView: View {
     /// answered. Both are existing routes.
     private var destination: URL? {
         URL(string: hasFoundation
-            ? "beforeplus://today"
-            : "beforeplus://today?step=become")
+            ? "becomingplus://today"
+            : "becomingplus://today?step=become")
     }
 
     var body: some View {
