@@ -213,3 +213,65 @@ describe("retiring the inherited notification channels", () => {
       .toContain('IDENTITY_CHANNEL = "becoming-identity-reminders"');
   });
 });
+
+// ── Legal links ─────────────────────────────────────────────────────────────
+//
+// Becoming+ and Us+ share one website and one support address, but not one
+// privacy policy: the two products collect different data and describe
+// different deletion routes, so pointing this app at the Us+ root pages would
+// be showing users a policy that does not describe the app they are using.
+//
+// The root pages still exist and still work — they belong to Us+. That is
+// exactly why this needs a test rather than a comment: nothing would visibly
+// break if a link regressed to /privacy, and App Review is where it would be
+// noticed.
+
+describe("legal links point at the Becoming+ pages", () => {
+  const legal = () => read("constants/legal.ts");
+
+  it("uses the /becoming pages for all three", () => {
+    expect(legal()).toContain('privacy:       "https://usplus.app/becoming/privacy"');
+    expect(legal()).toContain('terms:         "https://usplus.app/becoming/terms"');
+    expect(legal()).toContain('deleteAccount: "https://usplus.app/becoming/delete-account"');
+  });
+
+  it("never points at the Us+ root legal pages", () => {
+    // The specific regression: dropping /becoming from any of these silently
+    // lands the user on the Us+ policy, which reads as a working link.
+    for (const rootPage of ["/privacy", "/terms", "/delete-account"]) {
+      const rootUrl = `https://usplus.app${rootPage}"`;
+      expect({ rootPage, present: legal().includes(rootUrl) })
+        .toEqual({ rootPage, present: false });
+    }
+    // Every legal URL in the file sits under /becoming/.
+    const urls = legal().match(/https:\/\/usplus\.app[^\s"]*/g) ?? [];
+    expect(urls.length).toBeGreaterThan(0);
+    for (const u of urls) {
+      expect({ u, scoped: u.startsWith("https://usplus.app/becoming/") })
+        .toEqual({ u, scoped: true });
+    }
+  });
+
+  it("keeps one source of truth, with no link hardcoded past it", () => {
+    // settings.tsx and support.tsx both read LEGAL_URLS. A URL written inline
+    // anywhere else would not be covered by the rule above.
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(path.join(__dirname, "..", dir), { withFileTypes: true })) {
+        const rel = `${dir}/${entry.name}`;
+        if (entry.isDirectory()) { walk(rel); continue; }
+        if (!/\.tsx?$/.test(entry.name)) continue;
+        if (rel === "constants/legal.ts") continue;
+        const src = read(rel);
+        for (const m of src.match(/https:\/\/usplus\.app\/[^\s"'`]*/g) ?? []) offenders.push(`${rel}: ${m}`);
+      }
+    };
+    ["app", "components", "constants", "lib"].forEach(walk);
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps the shared support address", () => {
+    // Shared on purpose: one inbox for both apps.
+    expect(read("app/support.tsx")).toContain("mailto:support@usplus.app");
+  });
+});
