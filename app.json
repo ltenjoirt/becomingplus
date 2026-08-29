@@ -19,9 +19,7 @@
       "usesAppleSignIn": true,
       "buildNumber": "4",
       "infoPlist": {
-        "NSCameraUsageDescription": "Becoming+ uses your camera only when you choose to take a photo to add to one of your own entries.",
         "NSPhotoLibraryUsageDescription": "Becoming+ accesses your photo library only when you choose to add an image to one of your own entries.",
-        "NSSpeechRecognitionUsageDescription": "Becoming+ uses speech recognition when you choose to speak instead of type.",
         "ITSAppUsesNonExemptEncryption": false
       },
       "appleTeamId": "CYWN23FXSJ",
@@ -40,13 +38,6 @@
       },
       "package": "com.andrewmckenzie.becomingplus",
       "permissions": [
-        "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION",
-        "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.health.READ_STEPS",
-        "android.permission.RECORD_AUDIO",
-        "android.permission.CAMERA",
         "android.permission.POST_NOTIFICATIONS"
       ],
       "icon": "./assets/becoming-icon.png"
@@ -55,23 +46,6 @@
       "expo-router",
       "@react-native-community/datetimepicker",
       "expo-apple-authentication",
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "Becoming+ uses your camera only when you choose to take a photo to add to one of your own entries.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false
-        }
-      ],
-      [
-        "@kingstinct/react-native-healthkit",
-        {
-          "NSHealthShareUsageDescription": "Becoming+ reads your step count from Apple Health to track your activity.",
-          "NSHealthUpdateUsageDescription": "Becoming+ updates your Health data only when you choose to participate in fitness features.",
-          "background": false
-        }
-      ],
-      "react-native-health-connect",
       [
         "expo-build-properties",
         {
@@ -92,7 +66,10 @@
         }
       ]
     ],
-    "scheme": ["becomingplus", "beforeplus"],
+    "scheme": [
+      "becomingplus",
+      "beforeplus"
+    ],
     "experiments": {
       "typedRoutes": true
     },
