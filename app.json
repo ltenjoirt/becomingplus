@@ -20,6 +20,7 @@
       "buildNumber": "4",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "Becoming+ accesses your photo library only when you choose to add an image to one of your own entries.",
+        "NSCameraUsageDescription": "Becoming+ uses your camera only when you choose to take a photo for one of your own entries.",
         "ITSAppUsesNonExemptEncryption": false
       },
       "appleTeamId": "CYWN23FXSJ",
@@ -46,6 +47,14 @@
       "expo-router",
       "@react-native-community/datetimepicker",
       "expo-apple-authentication",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Becoming+ accesses your photo library only when you choose to add an image to one of your own entries.",
+          "cameraPermission": "Becoming+ uses your camera only when you choose to take a photo for one of your own entries.",
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-build-properties",
         {
