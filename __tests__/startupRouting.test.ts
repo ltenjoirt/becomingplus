@@ -141,7 +141,7 @@ describe("the auto-launch, and what makes it safe now", () => {
 
   it("still lets onboarding hand off into the first Foundation step", () => {
     // First-run behaviour, deliberately — not a launch rule.
-    expect(code("app/onboarding.tsx")).toMatch(/router\.replace\("\/today\?step=become"/);
+    expect(code("app/onboarding.tsx")).toMatch(/finish = async \(destination = "\/today\?step=become"\)/);
   });
 
   it("shows a branded loading state rather than a bare spinner", () => {

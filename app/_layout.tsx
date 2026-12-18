@@ -101,7 +101,7 @@ function NotificationResponseHandler() {
       // so it satisfies "tap to see the result" without auto-launching results on
       // a normal cold start.
       if (data.type === "verse_result" && data.challengeId) {
-        router.push({ pathname: "/(tabs)/challenges", params: { openVerseResult: data.challengeId } } as any);
+        router.push({ pathname: "/challenges", params: { openVerseResult: data.challengeId } } as any);
         return;
       }
       // Generic challenge update (finished / progress). Only ever fires on an
@@ -109,13 +109,14 @@ function NotificationResponseHandler() {
       // contextual action). Deliberately does NOT auto-open a specific result
       // modal, so a relaunch can't launch a stale result.
       if (data.type === "challenge_update") {
-        router.push({ pathname: "/(tabs)/challenges" } as any);
+        router.push({ pathname: "/challenges" } as any);
         return;
       }
       // The evening nudge. Opens straight into today's Reflection — the same
-      // door Home's Reflect Tonight card uses, so there is one way in.
+      // screen Home's card opens, so there is one way in. Reflection is its
+      // own route now rather than a step of /today.
       if (data.type === "reflection_reminder") {
-        router.push({ pathname: "/today", params: { reflect: "1" } } as any);
+        router.push({ pathname: "/reflect" } as any);
         return;
       }
       if (data.type === "identity_reminder") {

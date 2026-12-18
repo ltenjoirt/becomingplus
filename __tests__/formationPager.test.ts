@@ -241,7 +241,7 @@ describe("leaving this screen always lands somewhere", () => {
     // Bare router.back() throws "GO_BACK was not handled by any navigator"
     // when the screen was opened directly or the app was reloaded on it.
     expect(s()).toMatch(/if \(router\.canGoBack\(\)\) router\.back\(\);/);
-    expect(s()).toMatch(/else router\.replace\("\/\(tabs\)\/" as never\);/);
+    expect(s()).toMatch(/else router\.replace\("\/" as never\);/);
   });
 
   it("routes every exit through the same guard", () => {

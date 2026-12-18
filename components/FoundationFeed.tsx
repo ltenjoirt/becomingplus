@@ -10,6 +10,7 @@ import type { FullThemeColors } from "../context/ThemeContext";
 import type { DisplayScripture } from "../lib/proverbOfTheDay";
 import { haptic } from "../lib/haptics";
 import { SWIPE_CUE } from "../constants/onboardingFlow";
+import { FOUNDATION_STEP_LABELS, type FoundationSlideKey } from "../lib/todayFlow";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TODAY'S FOUNDATION, as a feed.
@@ -62,19 +63,11 @@ const LONG_TEXT = 88;
 const VERY_LONG_TEXT = 200;
 
 export type FoundationSlide = {
-  key: "devotional" | "tip" | "practice";
+  key: FoundationSlideKey;
   /** The small uppercase heading above the words. */
   label: string;
   text: string;
-  /**
-   * Devotional only: the supporting passage, shown above the devotional.
-   *
-   * The verse and the explanation now share one screen, so the passage is set
-   * as supporting text rather than as the headline — the devotional is what
-   * this screen is for, and two competing headlines would fit on no phone.
-   */
-  scriptureText?: string | null;
-  /** Devotional only: the citation under the passage. */
+  /** Scripture only: the citation under the passage. */
   reference?: string | null;
   /** Scripture only: the translation's required credit line. */
   credit?: string | null;
@@ -93,6 +86,28 @@ export type FoundationFeedProps = {
   scripture: DisplayScripture | null;
   tip: string;
   practice: string;
+  /**
+   * SPEAK LIFE — the affirmation for the identity this Foundation is for.
+   *
+   * Selected by the caller from the same identity-anchored content the rest of
+   * the flow uses, so it is the chosen word's affirmation and never a general
+   * one. Empty simply drops the slide, exactly as an empty tip does.
+   */
+  speakLife?: string;
+  /** Whether the affirmation is already bookmarked. Drawn filled if so. */
+  speakLifeSaved?: boolean;
+  /** Save/unsave the affirmation. Absent hides the button. */
+  onSaveSpeakLife?: () => void;
+  /** Share the affirmation as its PNG card. Absent hides the button. */
+  onShareSpeakLife?: () => void;
+  /**
+   * Which slide to open on — an index into the slides this day actually has.
+   *
+   * The Foundation is resumable: closing the app on SPEAK LIFE and reopening it
+   * must come back to SPEAK LIFE. The caller resolves the stored marker (see
+   * `resumeFoundationSlide`); this component only obeys it, once, on mount.
+   */
+  initialSlide?: number;
   /** The one action: the caller's existing "this day is complete" path. */
   onPractice: () => void;
   /**
@@ -142,34 +157,57 @@ export type FoundationFeedProps = {
 export function foundationSlides(o: {
   scripture: FoundationFeedProps["scripture"];
   devotional?: string;
+  speakLife?: string;
   tip: string; practice: string;
 }): FoundationSlide[] {
   const out: FoundationSlide[] = [];
 
-  // ── DEVOTIONAL — identity, scripture and explanation on one screen ────────
+  // ── SCRIPTURE first, then the DEVOTIONAL that explains it ────────────────
   //
-  // Scripture used to be its own slide and THOUGHT another. The devotional now
-  // does the work THOUGHT did — it says what the word means — so keeping both
-  // asked the reader to swipe through two screens making the same point.
+  // These were one screen for a while, with the passage set as supporting text
+  // beneath the explanation. Reading it back, that asked the reader to take in
+  // an interpretation of a verse they had not read yet.
   //
-  // The passage stays because the devotional is grounded in it; it is set as
-  // supporting text above the explanation rather than as a headline of its own.
-  // A passage with a reference but no licensed text still belongs here — the
-  // citation alone is a real answer, and it is what the flow already falls back
-  // to when a translation cannot be embedded.
+  // So they are two screens again, in the order the reader needs: the passage
+  // on its own, then a swipe to what it means. Each gets a full page, which
+  // also means neither has to be shrunk to fit beside the other.
+  //
+  // A passage with a citation but no licensed text still earns its slide — the
+  // reference alone is a real answer, and it is what the flow already falls
+  // back to when a translation cannot be embedded.
   const verse = o.scripture?.text?.trim();
   const ref   = o.scripture?.reference?.trim();
-  if (o.devotional?.trim()) {
+  if (verse || ref) {
     out.push({
-      key: "devotional", label: "DEVOTIONAL",
-      text: o.devotional.trim(),
-      scriptureText: verse || (ref ? `This passage is at ${ref}.` : null),
+      key: "scripture", label: "SCRIPTURE",
+      text: verse || `This passage is at ${ref}.`,
       reference: verse && ref ? `${ref} (${o.scripture?.abbreviation})` : ref || null,
       credit: verse ? o.scripture?.attribution ?? null : null,
     });
   }
 
-  if (o.tip.trim())      out.push({ key: "tip",      label: "TIP",    text: o.tip.trim() });
+  if (o.devotional?.trim()) {
+    out.push({ key: "devotional", label: "DEVOTIONAL", text: o.devotional.trim() });
+  }
+
+  // ── SPEAK LIFE, between the teaching and the takeaway ────────────────────
+  //
+  // It was on the main screen, in a rotation with a thought and a tip, which
+  // put an affirmation for the identity somewhere the identity was not the
+  // subject. Here it follows the devotional that just explained the verse and
+  // precedes the practical CARRY — read what it means, say it, then carry it.
+  //
+  // Same slide as the others: no card, no surface, the words on the page. What
+  // it adds is Save and Share, because an affirmation is the one piece of this
+  // flow a person wants to keep or send.
+  if (o.speakLife?.trim()) {
+    out.push({ key: "speak_life", label: "SPEAK LIFE", text: o.speakLife.trim() });
+  }
+
+  // `key` stays "tip" — it is the data key the day record and the panel
+  // ordering are built on. Only the displayed label changed, to match the
+  // flow the app names everywhere else: RECEIVE → CARRY → ACTION → REFLECT.
+  if (o.tip.trim())      out.push({ key: "tip",      label: "CARRY",  text: o.tip.trim() });
   // `key` stays "practice" — it is the data key the day record and the panel
   // ordering are built on. Only the displayed label changed.
   if (o.practice.trim()) out.push({ key: "practice", label: "ACTION", text: o.practice.trim() });
@@ -178,6 +216,7 @@ export function foundationSlides(o: {
 
 export function FoundationFeed({
   identity, onIdentityTap, scripture, bundle, tip, practice, onPractice, ctaLabel,
+  speakLife, speakLifeSaved, onSaveSpeakLife, onShareSpeakLife, initialSlide = 0,
   onSlideChange, guidedCue, scrollEnabled = true, colors, topInset, bottomInset,
 }: FoundationFeedProps) {
   const S = useMemo(() => makeStyles(colors), [colors]);
@@ -185,20 +224,40 @@ export function FoundationFeed({
     () => foundationSlides({
       scripture,
       devotional: bundle?.devotional,
+      speakLife,
       tip: bundle?.tip ?? tip,
       practice: bundle?.action ?? practice,
     }),
-    [scripture, bundle, tip, practice],
+    [scripture, bundle, speakLife, tip, practice],
   );
 
   const { height: WINDOW_H } = useWindowDimensions();
   const pager = useRef<ScrollView>(null);
-  const [index, setIndex] = useState(0);
+  // Opened where the day was left. Clamped, because the slides available today
+  // are not necessarily the ones available when the marker was written.
+  const opensAt = Math.min(Math.max(0, initialSlide), Math.max(0, slides.length - 1));
+  const [index, setIndex] = useState(opensAt);
 
   // Measured rather than computed, for the same reason the Carry feed measures
   // it: subtracting a header and two safe-area insets by hand is how paging ends
   // up a few points out on one device and correct on another.
   const [viewportH, setViewportH] = useState(0);
+
+  // ── The devotional page scrolls; every other page does not ────────────────
+  //
+  // Devotionals are written long enough to tell a story, which is more than one
+  // page holds. Only that page gets an inner ScrollView, and only when its text
+  // genuinely overflows — a short devotional still sits centred and static, so
+  // nothing changes for the pages that already fit.
+  //
+  // `devoOverflows` arms the inner scroll. `devoDragging` locks the PAGER while
+  // that inner scroll is being dragged, because two vertical scrolls competing
+  // for one gesture is how a swipe meant to read the next paragraph turns into
+  // a swipe to the next slide. It releases the moment the drag ends, so paging
+  // is never blocked for longer than a single gesture.
+  const [devoOverflows, setDevoOverflows] = useState(false);
+  const [devoDragging,  setDevoDragging]  = useState(false);
+  const [devoViewportH, setDevoViewportH] = useState(0);
   const pageH = Math.max(1, viewportH || WINDOW_H - topInset - bottomInset);
 
   // ── The swipe cue ─────────────────────────────────────────────────────────
@@ -229,6 +288,21 @@ export function FoundationFeed({
     setIndex(next);
   };
 
+  // ── Landing on the slide the day was left on ──────────────────────────────
+  //
+  // `index` alone only moves the dots — the ScrollView has to be told. It can
+  // only be told once the page height is MEASURED, because scrolling to
+  // slide × height with a height of zero scrolls nowhere.
+  //
+  // Once, and never again: this is a resume, not a position the component is
+  // allowed to keep re-asserting while the user swipes.
+  const resumed = useRef(false);
+  React.useEffect(() => {
+    if (resumed.current || viewportH === 0) return;
+    resumed.current = true;
+    if (opensAt > 0) pager.current?.scrollTo({ y: opensAt * pageH, animated: false });
+  }, [viewportH, opensAt, pageH]);
+
   // ── A new identity starts the day again ───────────────────────────────────
   //
   // Every slide is an answer to the word at the top, so changing the word
@@ -236,7 +310,14 @@ export function FoundationFeed({
   // resetting only one would leave the dots reading 1 / 4 with the third slide
   // on screen. Not animated — this is a different day's answer arriving, not
   // the user moving through the one they were reading.
+  //
+  // Skipped on the FIRST run. Mounting is not a change of identity, and without
+  // this the effect would fire once on mount and drag a resumed Foundation back
+  // to its first slide — the exact thing the resume exists to prevent.
+  const knownIdentity = useRef(identity);
   React.useEffect(() => {
+    if (knownIdentity.current === identity) return;
+    knownIdentity.current = identity;
     setIndex(0);
     pager.current?.scrollTo({ y: 0, animated: false });
   }, [identity]);
@@ -296,8 +377,13 @@ export function FoundationFeed({
         </Pressable>
       </View>
 
-      {/* Four dots, so the depth of the flow is visible from the first screen.
-          Same shape as the step dots the original flow uses. */}
+      {/* ── Six dots, because the Foundation has six steps ──────────────────
+          Five of them are the slides below. The sixth is REFLECT, which happens
+          tonight rather than now, so it is drawn at half opacity: the depth of
+          the whole flow is visible from the first screen without implying there
+          is another page to swipe to.
+
+          Same shape and size as before — only the count changed. */}
       <View style={S.dots}>
         {slides.map((s, i) => (
           <View key={s.key} style={[
@@ -305,6 +391,11 @@ export function FoundationFeed({
             i === last && { backgroundColor: colors.primary, width: 18 },
           ]} />
         ))}
+        <View
+          style={[S.dot, S.dotLater]}
+          accessible
+          accessibilityLabel={`${FOUNDATION_STEP_LABELS.reflect}. Tonight.`}
+        />
       </View>
 
       <ScrollView
@@ -316,42 +407,70 @@ export function FoundationFeed({
         onMomentumScrollEnd={onPaged}
         onScrollBeginDrag={hideCue}
         onScrollEndDrag={restoreCue}
-        scrollEnabled={scrollEnabled}
+        scrollEnabled={scrollEnabled && !devoDragging}
         scrollEventThrottle={16}
         style={{ flex: 1 }}
       >
-        {slides.map(slide => (
-          <View
-            key={slide.key}
-            style={[S.page, { height: pageH }]}
-            accessible
-            accessibilityLabel={`${slide.label}. ${slide.text}${slide.reference ? `. ${slide.reference}` : ""}`}
-          >
+        {slides.map(slide => {
+          const scrolls = slide.key === "devotional";
+          const Body = (
+            <>
             <Text style={[S.kind, { color: colors.purple }]}>{slide.label}</Text>
 
             <Text style={[
               S.prompt,
               slide.text.length > LONG_TEXT && S.promptLong,
               slide.text.length > VERY_LONG_TEXT && S.promptVeryLong,
-              // A devotional sharing the screen with a passage gets the
-              // smallest step regardless of its own length, so the pair fits a
-              // single page on a small phone without the pager clipping.
-              !!slide.scriptureText && S.promptVeryLong,
             ]}>
               {slide.text}
             </Text>
 
-            {/* The passage sits UNDER the devotional it grounds, with its
-                citation and credit directly beneath it — the reader meets the
-                explanation first and the verse as its footing. Set in the
-                supporting size so the two blocks read as explanation-then-verse
-                rather than as two headlines competing for one screen. */}
-            {!!slide.scriptureText && (
-              <>
-                <Text style={S.verse}>{slide.scriptureText}</Text>
-                {!!slide.reference && <Text style={S.verseRef}>{slide.reference}</Text>}
-                {!!slide.credit    && <Text style={S.credit}>{slide.credit}</Text>}
-              </>
+            {/* The citation and the licence credit, directly under the
+                passage they belong to. The verse itself is the headline now,
+                so these are the only supporting lines on the screen. */}
+            {!!slide.reference && <Text style={S.verseRef}>{slide.reference}</Text>}
+            {!!slide.credit    && <Text style={S.credit}>{slide.credit}</Text>}
+
+            {/* ── SPEAK LIFE's two controls ────────────────────────────
+                The only slide with anything to press before the last one, and
+                they act on the words rather than on the flow: neither advances
+                anything, and swiping on is how the step is completed.
+
+                Centred under the affirmation, share then bookmark — the same
+                pair, the same order and the same sizes the app uses wherever
+                something can be kept or sent. */}
+            {slide.key === "speak_life" && (!!onShareSpeakLife || !!onSaveSpeakLife) && (
+              <View style={S.slideActions}>
+                {!!onShareSpeakLife && (
+                  <Pressable
+                    onPress={onShareSpeakLife}
+                    hitSlop={14}
+                    style={({ pressed }) => [S.slideAction, pressed && { opacity: 0.55 }]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Share this affirmation"
+                  >
+                    <Ionicons name="share-outline" size={21} color={colors.mutedForeground} />
+                  </Pressable>
+                )}
+                {!!onSaveSpeakLife && (
+                  <Pressable
+                    onPress={onSaveSpeakLife}
+                    hitSlop={14}
+                    style={({ pressed }) => [S.slideAction, pressed && { opacity: 0.55 }]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: !!speakLifeSaved }}
+                    accessibilityLabel={
+                      speakLifeSaved ? "Saved. Tap to remove." : "Save this affirmation"
+                    }
+                  >
+                    <Ionicons
+                      name={speakLifeSaved ? "bookmark" : "bookmark-outline"}
+                      size={21}
+                      color={speakLifeSaved ? colors.primary : colors.mutedForeground}
+                    />
+                  </Pressable>
+                )}
+              </View>
             )}
 
             {/* The only button in the flow, and only on the last screen.
@@ -367,8 +486,38 @@ export function FoundationFeed({
                 <Text style={[S.ctaText, { color: colors.purple }]}>{ctaLabel}</Text>
               </Pressable>
             )}
-          </View>
-        ))}
+            </>
+          );
+
+          return (
+            <View
+              key={slide.key}
+              style={[S.page, { height: pageH }]}
+              accessible
+              accessibilityLabel={`${slide.label}. ${slide.text}${slide.reference ? `. ${slide.reference}` : ""}`}
+            >
+              {scrolls ? (
+                <ScrollView
+                  style={S.devoScroll}
+                  contentContainerStyle={S.devoScrollBody}
+                  showsVerticalScrollIndicator={false}
+                  nestedScrollEnabled
+                  // Armed only by real overflow, measured rather than guessed —
+                  // so a devotional that fits cannot lock the pager at all.
+                  scrollEnabled={devoOverflows}
+                  onLayout={e => setDevoViewportH(e.nativeEvent.layout.height)}
+                  onContentSizeChange={(_w, h) =>
+                    setDevoOverflows(devoViewportH > 0 && h > devoViewportH + 1)}
+                  onScrollBeginDrag={() => setDevoDragging(true)}
+                  onScrollEndDrag={() => setDevoDragging(false)}
+                  onMomentumScrollEnd={() => setDevoDragging(false)}
+                >
+                  {Body}
+                </ScrollView>
+              ) : Body}
+            </View>
+          );
+        })}
       </ScrollView>
 
       {/* ── The cue, on its own row, centred ────────────────────────────────
@@ -455,6 +604,15 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
     textAlign: "center", paddingHorizontal: 32, marginBottom: 14,
   },
 
+  /* SPEAK LIFE's save/share pair. Sits under the affirmation with the same
+     44pt targets and the same 24pt gap the main screen uses, so the two
+     screens' controls are the same controls. */
+  slideActions: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center",
+    gap: 24, marginTop: 34,
+  },
+  slideAction: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+
   header: {
     flexDirection: "row", alignItems: "center", justifyContent: "center",
     paddingHorizontal: 16, height: 52,
@@ -469,6 +627,8 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
     flexDirection: "row", alignItems: "center", justifyContent: "center",
     gap: 6, height: 20,
   },
+  /* REFLECT — a step of the Foundation that is not a slide of this feed. */
+  dotLater: { opacity: 0.4 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.border },
 
   // ── A slide ───────────────────────────────────────────────────────────────
@@ -477,6 +637,13 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
     justifyContent: "center", alignItems: "center",
     paddingHorizontal: 38, paddingBottom: 56,
   },
+
+  // The devotional's inner scroll. flexGrow keeps a SHORT devotional centred
+  // exactly as it was before this existed; a long one starts at the top and
+  // scrolls, which is the only way a story-length devotional is readable on
+  // one page.
+  devoScroll:     { width: "100%" },
+  devoScrollBody: { flexGrow: 1, justifyContent: "center", alignItems: "center" },
 
   // Above the words, so the gap belongs underneath it. Small enough that it
   // introduces the sentence rather than competing with it.

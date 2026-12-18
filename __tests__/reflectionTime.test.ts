@@ -202,11 +202,12 @@ describe("entering reflection", () => {
     // A card and a notification, not a popup. Launching the app must not force
     // reflection open — the only way in from the root layout is the user
     // deliberately tapping the evening notification.
+    // Reflection is its own route now rather than a param on /today.
     const layout = code("app/_layout.tsx");
-    const opens = layout.match(/params: \{ reflect: "1" \}/g) ?? [];
+    const opens = layout.match(/pathname: "\/reflect"/g) ?? [];
     expect(opens.length).toBe(1);
     expect(layout).toMatch(
-      /if \(data\.type === "reflection_reminder"\)[\s\S]{0,160}reflect: "1"/,
+      /if \(data\.type === "reflection_reminder"\)[\s\S]{0,200}pathname: "\/reflect"/,
     );
   });
 

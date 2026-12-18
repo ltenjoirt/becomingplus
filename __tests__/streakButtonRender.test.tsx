@@ -34,13 +34,27 @@ let mockDays: any[] = [
   { date: "2026-08-25", step: "complete" },
   { date: "2026-08-26", step: "complete" },
 ];
+let mockToday: any = { date: "2026-08-27", identity: "Patient", step: "become" };
 jest.mock("../context/TodayContext", () => ({
   useToday: () => ({
-    today: { date: "2026-08-27", identity: "Patient", step: "become" },
+    today: mockToday,
     days: mockDays, loading: false, localLoaded: true, recentActionIds: [],
   }),
 }));
+// The evening control's state depends on the hour, so the hour is fixed here.
+// Reading the real clock would make these tests pass or fail depending on when
+// they ran — before 20:30 or after it.
+jest.mock("../lib/reflection", () => ({
+  ...jest.requireActual("../lib/reflection"),
+  minutesOfDay: () => 9 * 60,        // 09:00 — well before any reflection time
+}));
 jest.mock("../lib/dailyCycle", () => ({ useLocalDateKey: () => "2026-08-27" }));
+// Home reads the reflection time to decide whether tonight's reflection is
+// open yet. Mocked because UserContext reaches Firebase, which this render
+// does not need and jest cannot parse as ESM.
+jest.mock("../context/UserContext", () => ({
+  useUser: () => ({ user: { reflectionTime: "20:30" } }),
+}));
 jest.mock("../lib/dailyStartup", () => ({ useStartupResolved: () => true }));
 jest.mock("../lib/carrySaved", () => ({ useSavedCarry: () => ({ saved: {}, toggle: jest.fn() }) }));
 
@@ -173,5 +187,92 @@ describe("every branch that shows the Foundation button also shows the flame", (
     const foundation = (src.match(/S\.foundationBtn/g) ?? []).length;
     const streak = (src.match(/S\.streakBtn/g) ?? []).length;
     expect({ foundation, streak }).toEqual({ foundation, streak: foundation });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The evening control is a circle like the other two.
+//
+// It began as a wide pill reading "Come back tonight", which put a lozenge and
+// two round buttons on one row. The words moved into the accessibility label
+// and into the screen it opens; what is drawn is a moon, at the same size and
+// on the same line as the four-square and the flame.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("the reflect control", () => {
+  // It only appears once the morning flow is finished.
+  beforeEach(() => {
+    mockToday = {
+      date: "2026-08-27", identity: "Patient", step: "living",
+      livedAt: "2026-08-27T09:00:00Z",
+    };
+  });
+  afterEach(() => {
+    mockToday = { date: "2026-08-27", identity: "Patient", step: "become" };
+  });
+
+  /** Every bottom control, by the style the three of them share. */
+  const bottomCircles = (tree: renderer.ReactTestRenderer) =>
+    tree.root
+      .findAll((n: ReactTestInstance) => {
+        if (typeof n.type === "string") return false;
+        const st = StyleSheet.flatten(n.props?.style) as any;
+        return !!st && st.position === "absolute" && st.width === 44
+            && st.height === 44 && st.borderRadius === 22;
+      }, { deep: true })
+      .map((n) => ({ node: n, style: StyleSheet.flatten(n.props.style) as any }));
+
+  it("is a circle the same size as the four-square and the flame", () => {
+    const tree = render(DARK);
+    const circles = bottomCircles(tree);
+    // Foundation, streak, reflect.
+    expect(circles.length).toBeGreaterThanOrEqual(3);
+    for (const c of circles) {
+      expect(c.style.width).toBe(44);
+      expect(c.style.height).toBe(44);
+      expect(c.style.borderRadius).toBe(22);
+      expect(c.style.alignItems).toBe("center");
+    }
+  });
+
+  it("sits in the bottom-right, opposite the other two", () => {
+    const tree = render(DARK);
+    const reflect = bottomCircles(tree)
+      .find((c) => c.node.props.accessibilityLabel === "Come back tonight");
+    expect(reflect).toBeTruthy();
+    expect(reflect!.style.right).toBe(20);
+    expect(reflect!.style.left).toBeUndefined();
+    // Level with the others, and clear of the home indicator.
+    const others = bottomCircles(tree).filter((c) => c.style.left !== undefined);
+    for (const o of others) expect(o.style.bottom).toBe(reflect!.style.bottom);
+    expect(reflect!.style.bottom).toBeGreaterThanOrEqual(34);   // mocked safe area
+  });
+
+  it("draws a moon and no words", () => {
+    const tree = render(DARK);
+    const reflect = bottomCircles(tree)
+      .find((c) => c.node.props.accessibilityLabel === "Come back tonight")!;
+    const icons = reflect.node.findAll(
+      (n: ReactTestInstance) => (n.type as unknown as string) === "Ionicons", { deep: true });
+    expect(icons.map((i) => i.props.name)).toContain("moon-outline");
+    // The pill's label is gone from the screen — it lives in the a11y label.
+    const labels = reflect.node.findAll(
+      (n: ReactTestInstance) => (n.type as unknown as string) === "Text", { deep: true });
+    expect(labels).toHaveLength(0);
+  });
+
+  it("still says what it is, for a screen reader", () => {
+    const tree = render(DARK);
+    const reflect = bottomCircles(tree)
+      .find((c) => c.node.props.accessibilityLabel === "Come back tonight")!;
+    expect(reflect.node.props.accessibilityRole).toBe("button");
+    expect(reflect.node.props.accessibilityState).toMatchObject({ disabled: true });
+  });
+
+  it("leaves the other bottom controls alone", () => {
+    const tree = render(DARK);
+    const labels = bottomCircles(tree).map((c) => c.node.props.accessibilityLabel);
+    expect(labels.some((l) => /Foundation/.test(l ?? ""))).toBe(true);
+    expect(labels.some((l) => /streak/i.test(l ?? ""))).toBe(true);
   });
 });

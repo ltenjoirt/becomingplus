@@ -368,7 +368,7 @@ export default function HistoryScreen() {
                   c={c}
                   myName={myName}
                   partnerName={partnerName}
-                  onRematch={() => router.push("/(tabs)/challenges" as any)}
+                  onRematch={() => router.push("/challenges" as any)}
                 />
               ))}
             </View>

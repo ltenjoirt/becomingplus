@@ -64,6 +64,128 @@ export const LEGACY_STEPS: Record<string, TodayStep> = { choose: "carry" };
 /** The evening steps. Not counted by the dots; entered from `living`. */
 export const REFLECT_STEPS: TodayStep[] = ["reflect_review", "reflect_write"];
 
+// ─────────────────────────────────────────────────────────────────────────────
+// The Foundation's own slides.
+//
+// STEP_ORDER above is the flow's four COMMITTING steps — what the day record is
+// built from. These are the pages of the Foundation itself, which is one
+// experience the user swipes through rather than four things they complete.
+//
+//   SCRIPTURE   the passage                         God's word
+//   DEVOTIONAL  what it means for the chosen identity what it means
+//   SPEAK LIFE  the affirmation, to say not to read   what they declare
+//   CARRY       the takeaway to hold all day          what they remember
+//   LIVE        the one thing to do today             what they do
+//   REFLECT     the one question, that evening        what they consider
+//
+// Six steps, each adding something the previous one did not. The stored keys
+// for CARRY and LIVE are "tip" and "practice" — see below.
+//
+// ── Why the stored keys are not the labels ───────────────────────────────────
+//
+// "tip" and "practice" are what the day record and the content bundles call
+// these two, and thousands of stored days use those names. The DISPLAYED labels
+// became CARRY and ACTION; renaming the keys would orphan every one of those
+// records for a word. The step is CARRY, the key is `tip` — the same trade the
+// `truth` field makes above.
+//
+// SPEAK_LIFE was added after those records were written, so any day begun
+// before it exists simply has no memory of it — see `resumeFoundationSlide`,
+// which resolves an absent or unknown marker to the beginning rather than to
+// nothing.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type FoundationSlideKey =
+  | "scripture" | "devotional" | "speak_life" | "tip" | "practice" | "reflect";
+
+/**
+ * The whole Foundation, in order — including the step that happens at night.
+ *
+ * REFLECT is the sixth. It is not a slide of the morning feed: the flow's own
+ * rule is that a reflection written before the day happened is not a
+ * reflection, so it is entered in the evening from its own screen. It IS a step
+ * of the Foundation, though, so it is counted here, shown in the progress dots
+ * and recorded on the day like every other one.
+ */
+export const FOUNDATION_SLIDE_ORDER: FoundationSlideKey[] =
+  ["scripture", "devotional", "speak_life", "tip", "practice", "reflect"];
+
+/** The five the morning feed actually renders. REFLECT comes back at night. */
+export const FOUNDATION_MORNING_SLIDES: FoundationSlideKey[] =
+  FOUNDATION_SLIDE_ORDER.filter(k => k !== "reflect");
+
+/** What each step is called on screen. */
+export const FOUNDATION_STEP_LABELS: Record<FoundationSlideKey, string> = {
+  scripture:  "SCRIPTURE",
+  devotional: "DEVOTIONAL",
+  speak_life: "SPEAK LIFE",
+  tip:        "CARRY",
+  practice:   "LIVE",
+  reflect:    "REFLECT",
+};
+
+/** Where a slide sits in the flow, or -1 for a key this build does not know. */
+export function foundationSlideIndex(key: string | null | undefined): number {
+  return FOUNDATION_SLIDE_ORDER.indexOf(key as FoundationSlideKey);
+}
+
+/**
+ * Record how far through the Foundation the user has read.
+ *
+ * MONOTONIC. Swiping back to re-read the Scripture does not un-progress the
+ * day: this is a high-water mark, so closing the app on slide four and
+ * reopening it never lands earlier than slide four. An unknown key — a record
+ * from a build with slides this one does not have — is ignored rather than
+ * stored, so a downgrade cannot write a marker nothing can resolve.
+ */
+export function withFoundationSlide(
+  state: TodayState,
+  key: string,
+): TodayState {
+  const next = foundationSlideIndex(key);
+  if (next < 0) return state;
+  if (foundationSlideIndex(state.foundationSlide) >= next) return state;
+  return { ...state, foundationSlide: FOUNDATION_SLIDE_ORDER[next] };
+}
+
+/**
+ * Which slide to reopen on, as an index into the slides actually available.
+ *
+ * `available` is what the day genuinely has content for — the feed drops a
+ * slide it has nothing to show for rather than presenting a blank page — so
+ * this resolves against that list rather than against the canonical order.
+ *
+ * Every unresolvable case lands on 0, which is the state the app had before any
+ * of this was stored. That is the rule that keeps an older record from trapping
+ * anyone: a day begun before SPEAK LIFE existed has no marker, opens at the
+ * beginning, and can be swiped through normally.
+ */
+export function resumeFoundationSlide(
+  state: Pick<TodayState, "foundationSlide">,
+  available: readonly string[],
+): number {
+  // REFLECT is not in the morning feed, so a day marked as having reached it
+  // reopens on the last slide that IS — the feed is finished either way.
+  if (state.foundationSlide === "reflect") return Math.max(0, available.length - 1);
+  const marker = state.foundationSlide;
+  if (!marker) return 0;
+
+  const exact = available.indexOf(marker);
+  if (exact >= 0) return exact;
+
+  // The marked slide is not on offer today — the identity has no content for
+  // it, or the build dropped it. Fall back to the last available slide BEFORE
+  // it, so progress is respected without pointing at a page that is not there.
+  const wanted = foundationSlideIndex(marker);
+  if (wanted < 0) return 0;
+  let best = 0;
+  available.forEach((key, i) => {
+    const at = foundationSlideIndex(key);
+    if (at >= 0 && at <= wanted) best = i;
+  });
+  return best;
+}
+
 export type TodayState = {
   /** Local YYYY-MM-DD. This is the reset mechanism. */
   date: string;
@@ -104,6 +226,15 @@ export type TodayState = {
 
   /** BECOME — the kind of person they said they need to be today. */
   identity?: string;
+
+  /**
+   * How far through the Foundation's slides the user has read.
+   *
+   * A high-water mark, not a cursor — see `withFoundationSlide`. Absent on
+   * every record written before the Foundation tracked this, which resolves to
+   * the first slide.
+   */
+  foundationSlide?: FoundationSlideKey;
 
   /**
    * Whether today's "Carry it with you" question has been answered.
@@ -715,7 +846,11 @@ export function withEveningReflection(
     ? { actionCompleted: true, actionCompletedAt: now.toISOString() }
     : { actionCompleted: false, actionCompletedAt: undefined };
 
-  return { ...state, ...done, step: "complete", reflection };
+  // REFLECT is the Foundation's sixth step, so finishing it advances the same
+  // marker the other five move. That is what makes the progress dots able to
+  // show a completed Foundation rather than one stuck at five of six.
+  const reflected = withFoundationSlide({ ...state, ...done, step: "complete", reflection }, "reflect");
+  return reflected;
 }
 
 /** @deprecated The gratitude-shaped reflection. Kept for records already written. */
@@ -735,6 +870,43 @@ export function withReflection(
 /** True once the evening reflection has been finished. */
 export function isDayComplete(state: TodayState): boolean {
   return state.step === "complete";
+}
+
+/**
+ * The MORNING flow is finished: identity chosen, Scripture received, truth
+ * carried, action committed to. `livedAt` is written by exactly that step.
+ *
+ * ── This, not isDayComplete, is what the streak counts ──────────────────────
+ *
+ * The two used to be the same thing, because reflection was the last step of
+ * one long flow. Reflection is now its own end-of-day experience, and tying the
+ * streak to it meant a day someone genuinely lived was erased at midnight
+ * because they fell asleep before writing about it. The streak records that you
+ * showed up and practised; whether you also reflected is tracked separately and
+ * shown separately.
+ *
+ * `livedAt` rather than `step`, deliberately: the pointer moves on afterwards
+ * (living → reflect_review → complete), so a step check would have to list
+ * every later state and would silently miss a new one.
+ */
+export function isFlowComplete(state: TodayState): boolean {
+  if (state.livedAt) return true;
+  // A record that reached any step AFTER live is evidence the flow was
+  // finished, whatever its fields look like. Without this, an older or
+  // repaired record with a missing `livedAt` would silently drop out of a
+  // streak it had already earned — and a streak that quietly loses days is
+  // worse than one that is slightly generous about how it reads history.
+  return state.step === "living" || state.step === "reflect_review"
+      || state.step === "reflect_write" || state.step === "complete";
+}
+
+/**
+ * The evening reflection was finished — FINISH REFLECTION pressed, not merely
+ * a field typed into. Never a condition of the streak; only ever an addition
+ * to it.
+ */
+export function isReflectionComplete(state: TodayState): boolean {
+  return state.reflection?.reflectionCompleted === true;
 }
 
 /** True when the user wrote something, as opposed to simply closing the day. */

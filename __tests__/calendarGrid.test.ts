@@ -353,7 +353,10 @@ describe("a past day opens as a recap", () => {
   it("offers the share sheet only when there is something to share", () => {
     expect(recap).toMatch(/\{recorded && \(/);
     expect(recap).toContain("SHARE MY DAY");
-    expect(recap).toContain("Share.share");
+    // The day is shared as a PNG card now, through the one shared path —
+    // the screen no longer calls Share.share itself. See lib/shareImage.
+    expect(recap).toContain("shareCardImage(");
+    expect(recap).toContain("dayCard(");
   });
 });
 

@@ -1,5 +1,9 @@
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
+import { REFLECT_COPY } from "./reflection";
+
+/** The wording the evening reminder uses. Kept beside the copy it belongs to. */
+const REFLECT_REMINDER_BODY = REFLECT_COPY.reminder;
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -177,11 +181,12 @@ export async function scheduleReflectionReminder(
   await Notifications.scheduleNotificationAsync({
     identifier: NID.REFLECTION,
     content: {
-      title: "Close the day",
-      // Names the identity when there is one — a reminder about the day they
-      // actually built lands differently from a generic prompt.
-      body: who ? `You chose ${who} today. How did you live it?` : "How did today go?",
-      data: { type: "reflection_reminder" },
+      title: "Reflect on today",
+      // One line, the same whether or not an identity is known: the reflection
+      // screen names the identity itself, and a reminder that changes shape is
+      // harder to recognise at a glance in a notification shade.
+      body: REFLECT_REMINDER_BODY,
+      data: { type: "reflection_reminder", route: "/reflect" },
     },
     // A typed daily trigger, NOT the older `{ hour, minute, repeats: true }`.
     // expo-notifications validates every trigger through `hasValidTriggerObject`,

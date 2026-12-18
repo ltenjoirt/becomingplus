@@ -37,6 +37,7 @@ import {
   inMorningFlow, startReflection, toReflectionQuestions,
   backToReview, enterReflection, withEveningReflection, type EveningAnswers,
   stepIndex, STEP_ORDER, TOTAL_STEPS, resumeAt, type TodayStep,
+  withFoundationSlide, resumeFoundationSlide,
   type TodayState,
 } from "../lib/todayFlow";
 import {
@@ -44,9 +45,13 @@ import {
 } from "../constants/todayContent";
 import { IdentityList } from "../components/IdentityList";
 import { IdentityLibrary } from "../components/IdentityLibrary";
-import { FoundationFeed } from "../components/FoundationFeed";
+import { FoundationFeed, foundationSlides } from "../components/FoundationFeed";
+import { ShareCardImage, type ShareCardHandle } from "../components/ShareCardImage";
+import { shareCardImage } from "../lib/shareImage";
+import { statementCard } from "../lib/shareCard";
+import { useSavedCarry } from "../lib/carrySaved";
 import { FOUNDATION_FEED } from "../constants/foundationFeedFlag";
-import { carryFeedFor } from "../lib/carryFeed";
+import { carryFeedFor, carryPieceId, carryShareText } from "../lib/carryFeed";
 import { actionById } from "../lib/becomingActions";
 import { migrateGrowthAreas, type BecomingAreaId } from "../constants/becomingAreas";
 import { currentFocus } from "../lib/recalibration";
@@ -459,6 +464,17 @@ export default function TodayScreen() {
   const [feedPickerOpen, setFeedPickerOpen] = useState(false);
   /** True for the duration of one completion, so a double tap cannot run two. */
   const completing = useRef(false);
+
+  // ── SPEAK LIFE's two controls, hoisted ────────────────────────────────────
+  //
+  // Declared with the other hooks rather than beside the handlers that use
+  // them, several hundred lines below. That is not tidiness: this screen has
+  // conditional returns further down, and a hook declared after one runs on
+  // some renders and not others — the exact shape that crashed the Carry
+  // screen with "Rendered more hooks than during the previous render".
+  const { saved: savedCarry, toggle: toggleSaved } = useSavedCarry();
+  const speakLifeCardRef  = useRef<ShareCardHandle>(null);
+  const sharingSpeakLife  = useRef(false);
   const feedIdentity = (previewIdentity ?? state.identity ?? "").trim();
 
   // A new day, or a changed committed word, drops any preview from this visit.
@@ -661,6 +677,111 @@ export default function TodayScreen() {
     [feedIdentity, previewIdentity, state.scriptureId, dateKey],
   );
   const feedTip     = feedCards.find(c => c.kind === "tip")?.text ?? "";
+  /**
+   * SPEAK LIFE — the affirmation for the identity this Foundation is for.
+   *
+   * The same `carryFeedFor` draw the tip comes from, so it is anchored to the
+   * chosen word exactly as everything else on these slides is. It used to be
+   * one of three kinds rotating on the main screen; it is a step of the flow
+   * now, and this is the only place it is selected.
+   */
+  const feedSpeakLife = feedCards.find(c => c.kind === "speak_life")?.text ?? "";
+
+  /** The affirmation as something saveable — content-addressed, like Carry. */
+  const speakLifeCard = useMemo(
+    () => (feedSpeakLife
+      ? {
+          id: carryPieceId("speak_life", feedSpeakLife),
+          kind: "speak_life" as const,
+          label: "SPEAK LIFE",
+          text: feedSpeakLife,
+        }
+      : null),
+    [feedSpeakLife],
+  );
+  const speakLifeSaved = !!(speakLifeCard && savedCarry[speakLifeCard.id]);
+
+  const onSaveSpeakLife = () => {
+    if (!speakLifeCard) return;
+    haptic(speakLifeSaved ? "light" : "success");
+    toggleSaved(speakLifeCard, feedIdentity);
+  };
+
+  const onShareSpeakLife = async () => {
+    // A ref, not state: the share sheet takes a moment to appear and a second
+    // tap in that window would write and open a second one.
+    if (!speakLifeCard || sharingSpeakLife.current) return;
+    sharingSpeakLife.current = true;
+    haptic("light");
+    try {
+      await shareCardImage({
+        toPng: async () => (await speakLifeCardRef.current?.toPng()) ?? null,
+        spec: statementCard("speak_life", speakLifeCard.text),
+        // Only if the image cannot be produced at all.
+        fallbackText: carryShareText(speakLifeCard as never, feedIdentity),
+      });
+    } finally {
+      sharingSpeakLife.current = false;
+    }
+  };
+
+  // ── Where the Foundation reopens ──────────────────────────────────────────
+  //
+  // The slides the day actually has, resolved against the marker on the record.
+  // Computed from the same `foundationSlides` the feed itself builds from, so
+  // the index can never point at a slide the feed did not render.
+  //
+  // A record written before the Foundation tracked this — every day begun
+  // before SPEAK LIFE existed — has no marker and opens at the beginning.
+  const feedBundle = useMemo(
+    () => resolveDailyContent({
+      identity:    feedIdentity,
+      scriptureId: proverb?.id,
+      dateKey:     state.date,
+      actionId:    state.actionId,
+    }),
+    [feedIdentity, proverb?.id, state.date, state.actionId],
+  );
+  const feedSlideKeys = useMemo(
+    () => foundationSlides({
+      scripture,
+      devotional: feedBundle?.devotional,
+      speakLife:  feedSpeakLife,
+      tip:        feedBundle?.tip ?? feedTip,
+      practice:   feedBundle?.action ?? action?.action ?? "",
+    }).map(sl => sl.key),
+    [scripture, feedBundle, feedSpeakLife, feedTip, action?.action],
+  );
+  /**
+   * Resolved ONCE, and not before there is anything to resolve against.
+   *
+   * The obvious version — `useRef(resumeFoundationSlide(...)).current` — reads
+   * the record on the component's FIRST render, which happens while the day is
+   * still loading and before the slides are known. It would capture a resume of
+   * 0 every time and the feature would silently do nothing.
+   *
+   * So the answer is latched the first time the feed genuinely has both: a
+   * loaded record and a list of slides. After that it is fixed, because a
+   * resume that could recompute would yank the feed back under a reader who is
+   * already swiping.
+   */
+  const resumeRef = useRef<number | null>(null);
+  if (resumeRef.current === null && !loading && localLoaded && feedSlideKeys.length > 0) {
+    resumeRef.current = resumeFoundationSlide(state, feedSlideKeys);
+  }
+  const resumeSlide = resumeRef.current ?? 0;
+
+  /**
+   * Remember how far through the Foundation they got.
+   *
+   * Written only when it MOVES FORWARD (`withFoundationSlide` is a high-water
+   * mark), so swiping back to re-read the verse costs nothing and the whole
+   * morning is at most one write per slide.
+   */
+  const onFeedSlide = (key: string) => {
+    const next = withFoundationSlide(state, key);
+    if (next !== state) save(next);
+  };
 
   /**
    * The feed's single button.
@@ -799,7 +920,7 @@ export default function TodayScreen() {
    */
   const leave = () => {
     if (router.canGoBack()) router.back();
-    else router.replace("/(tabs)/" as never);
+    else router.replace("/" as never);
   };
 
   // ── Header ────────────────────────────────────────────────────────────────
@@ -899,20 +1020,31 @@ export default function TodayScreen() {
             identity={feedIdentity}
             onIdentityTap={() => setFeedPickerOpen(true)}
             scripture={scripture}
-            bundle={resolveDailyContent({
-              identity:    feedIdentity,
-              scriptureId: proverb?.id,
-              dateKey:     state.date,
-              actionId:    state.actionId,
-            })}
+            bundle={feedBundle}
             tip={feedTip}
             practice={action?.action ?? ""}
+            speakLife={feedSpeakLife}
+            speakLifeSaved={speakLifeSaved}
+            onSaveSpeakLife={speakLifeCard ? onSaveSpeakLife : undefined}
+            onShareSpeakLife={speakLifeCard ? onShareSpeakLife : undefined}
+            initialSlide={resumeSlide}
+            onSlideChange={onFeedSlide}
             onPractice={onPractice}
             ctaLabel="I'll take action today"
             colors={colors}
             topInset={insets.top}
             bottomInset={insets.bottom}
           />
+          {/* Drawn off-screen purely so SPEAK LIFE's Share has something to
+              export. Never visible, never part of the layout — the slide the
+              user reads is unchanged. */}
+          {!!speakLifeCard && (
+            <ShareCardImage
+              ref={speakLifeCardRef}
+              spec={statementCard("speak_life", speakLifeCard.text)}
+            />
+          )}
+
           {/* Preview only. `setPreviewIdentity` re-answers the flow and moves
               nothing else — the day record is untouched until PRACTICE. */}
           <IdentityLibrary

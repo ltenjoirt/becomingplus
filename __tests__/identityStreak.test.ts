@@ -153,13 +153,21 @@ describe("the streak is derived, so it persists for free", () => {
 
   it("the screen reads completed day records", () => {
     const screen = strip(read("app/streak.tsx"));
-    expect(screen).toMatch(/days\.filter\(isDayComplete\)\.map/);
+    expect(screen).toMatch(/days\.filter\(isFlowComplete\)\.map/);
     expect(screen).toMatch(/summariseStreak\(/);
   });
 
-  it("a day counts only on full completion of the flow", () => {
+  it("a day counts on the MORNING flow, not on the evening reflection", () => {
+    // These were the same thing while reflection was the flow's last step.
+    // Separating them means a day someone genuinely lived is no longer erased
+    // because they fell asleep before writing about it.
     const flow = strip(read("lib/todayFlow.ts"));
-    expect(flow).toMatch(/export function isDayComplete[\s\S]{0,120}step === "complete"/);
+    expect(flow).toMatch(/export function isFlowComplete[\s\S]{0,200}state\.livedAt/);
+    // Older records that reached a post-LIVE step still count, so no existing
+    // streak loses a day to the change.
+    expect(flow).toMatch(/export function isFlowComplete[\s\S]{0,400}step === "complete"/);
+    // Reflection remains knowable, separately.
+    expect(flow).toMatch(/export function isReflectionComplete[\s\S]{0,160}reflectionCompleted/);
   });
 });
 
@@ -192,8 +200,13 @@ describe("the Home button matches its neighbour", () => {
     expect(home).toMatch(/streak\.current > 0 \? colors\.primary : colors\.mutedForeground/);
   });
 
-  it("does not touch the swipe-up control", () => {
-    expect(home).toMatch(/pointerEvents="none"/);
+  it("shares the bottom row without colliding with it", () => {
+    // The swipe-up cue this used to check went with the feed it instructed.
+    // What still matters is that the three round buttons keep their lanes:
+    // Foundation at left 20, streak at left 76, the moon mirrored right.
+    expect(home).toMatch(/foundationBtn:[\s\S]{0,80}left: 20/);
+    expect(home).toMatch(/streakBtn:[\s\S]{0,80}left: 76/);
+    expect(home).toMatch(/reflectBtn:[\s\S]{0,80}right: 20/);
   });
 });
 
@@ -213,8 +226,29 @@ describe("the screen uses theme tokens in both modes", () => {
   });
 
   it("shows the required elements", () => {
-    for (const t of ["flame", "Longest streak", "THIS WEEK", "You're becoming"]) {
+    // "THIS WEEK" is gone with the seven circles: the history is a month grid
+    // now, so the label names the month being shown rather than a fixed span.
+    for (const t of ["flame", "Current streak", "Longest streak", "You're becoming",
+                     "grid.label", "A record of who you've been becoming."]) {
       expect(screen).toContain(t);
     }
+  });
+
+  it("renders the grid from real history, never a fixed pattern", () => {
+    // The onboarding illustration hard-codes which squares fill. This screen
+    // must not: every square comes from the completed-day list.
+    expect(screen).toContain("monthGrid(completed, dateKey, -monthsBack, reflected)");
+    expect(screen).toContain("days.filter(isFlowComplete)");
+    expect(screen).not.toMatch(/new Set\(\[\s*\d+\s*,/);   // the demo's pattern
+  });
+
+  it("leaves the streak logic where it was", () => {
+    // Presentation only: the screen still asks the shared helpers, and decides
+    // nothing about whether a day counted.
+    expect(screen).toContain("summariseStreak(completed, dateKey)");
+    // The streak reads the MORNING flow. Reflection is tracked separately and
+    // only marks a square — it can never add or remove a day.
+    expect(screen).toContain("isFlowComplete");
+    expect(screen).toContain("isReflectionComplete");
   });
 });

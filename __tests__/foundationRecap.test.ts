@@ -257,7 +257,13 @@ describe("onboarding teaches the flow the app runs", () => {
     const feed   = screen.indexOf("<FoundationFeed");
     expect(become).toBeGreaterThan(0);
     expect(feed).toBeGreaterThan(become);
-    expect(Object.values(SLIDE_STAGES)).toEqual(["receive", "carry", "live"]);
+    // CARRY no longer has a guide of its own — the panel is labelled, so its
+    // slide maps to a stage already seen and nothing opens. SPEAK LIFE, added
+    // to the flow later, is mapped the same way and for the same reason.
+    expect(SLIDE_STAGES).toEqual({
+      scripture: "receive", devotional: "receive", speak_life: "receive",
+      tip: "receive", practice: "live",
+    });
   });
 
   it("and Home's four rows agree", () => {
