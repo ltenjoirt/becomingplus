@@ -49,6 +49,9 @@ export const BECOMING_LOCAL_KEYS: string[] = [
   "beforeplus_dating_toolkit_v1",
   "beforeplus_grow_today_v1",
 
+  // My Life
+  "becomingplus_my_life_v1",
+
   // Progress
   "usplus_streak_v1",          // this app's streak, despite the legacy prefix
 

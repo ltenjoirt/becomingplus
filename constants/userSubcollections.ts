@@ -32,6 +32,9 @@ export const USER_SUBCOLLECTIONS = [
   "journeyProgress",
   "livingFaith",
   "meta",
+  // My Life (Phase 1: settings only — which areas someone chose). Device-only
+  // kinds such as mental wellness and injury recovery never reach the account.
+  "myLife",
   // RETIRED (One Step was consolidated into Today's LIVE step). Kept in the
   // sweep list so any document written before the removal is still deleted with
   // the account — nothing writes here any more.

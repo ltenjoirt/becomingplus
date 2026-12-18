@@ -24,6 +24,8 @@ import {
   wordsToCarryStack, quoteSaveCard, quoteShareText, STACK_SIZE,
 } from "../../lib/wordsToCarry";
 import { WORDS_TO_CARRY_COPY, type ChristianQuote } from "../../constants/christianQuotes";
+import { myLifeEnabled } from "../../constants/myLifeFlag";
+import { MY_LIFE_COPY } from "../../constants/myLifeContent";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WORDS TO CARRY.
@@ -202,6 +204,8 @@ export default function CarryScreen() {
    */
   const openFoundation = () => { haptic("light"); router.push("/today" as never); };
   const openStreak     = () => { haptic("light"); router.push("/streak" as never); };
+  /** My Life — its own door, separate from the Foundation. Behind myLifeEnabled. */
+  const openMyLife     = () => { haptic("light"); router.push("/my-life" as never); };
 
   /**
    * The one way into account controls.
@@ -416,6 +420,23 @@ export default function CarryScreen() {
           color={streak.current > 0 ? colors.primary : colors.mutedForeground}
         />
       </Pressable>
+
+      {/* ── My Life ──────────────────────────────────────────────────────
+          The streak's mirror on the right — same circle, fill, hairline and
+          lift — so the bottom row stays one set of controls. A separate door:
+          the four squares still open the Foundation and nothing else.
+          Development builds only until MY_LIFE_RELEASED (constants/myLifeFlag). */}
+      {myLifeEnabled() && (
+        <Pressable
+          onPress={openMyLife}
+          hitSlop={10}
+          style={[S.myLifeBtn, { bottom: insets.bottom + FOUNDATION_LIFT }]}
+          accessibilityRole="button"
+          accessibilityLabel={MY_LIFE_COPY.buttonLabel}
+        >
+          <Ionicons name="leaf-outline" size={19} color={colors.foreground} />
+        </Pressable>
+      )}
 
       {/* ── Save and share ───────────────────────────────────────────────
           Together, centred, and directly under the words they act on — share
@@ -632,6 +653,18 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
      edge, so the bottom row reads as one set of controls. */
   reflectBtn: {
     position: "absolute", right: 20,
+    width: 44, height: 44, borderRadius: 22,
+    alignItems: "center", justifyContent: "center",
+    backgroundColor: c.card,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: c.border,
+    shadowColor: "#000", shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08, shadowRadius: 10, elevation: 3,
+  },
+
+  /* My Life: the streak button mirrored to the right, one lane in from the
+     moon — identical in every respect but its position. */
+  myLifeBtn: {
+    position: "absolute", right: 76,
     width: 44, height: 44, borderRadius: 22,
     alignItems: "center", justifyContent: "center",
     backgroundColor: c.card,
