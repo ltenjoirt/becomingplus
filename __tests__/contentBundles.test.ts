@@ -6,7 +6,10 @@ import path from "path";
 import { CONTENT_BUNDLES, bundleFor, bundledPairs } from "../constants/identityBundles";
 import { IDENTITY_CONTENT } from "../constants/identityContent";
 import { IDENTITY_OPTIONS } from "../constants/todayContent";
-import { auditContent, MIN_TIP_CHARS, MIN_ACTION_CHARS, MIN_DEVOTIONAL_CHARS } from "../lib/contentQuality";
+import {
+  auditContent, MIN_TIP_CHARS, MIN_ACTION_CHARS, MIN_DEVOTIONAL_CHARS,
+  MIN_CARRY_CHARS, MAX_CARRY_CHARS, MAX_CARRY_SENTENCES,
+} from "../lib/contentQuality";
 
 const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), "utf8");
 const strip = (s: string) =>
@@ -47,7 +50,14 @@ describe("the three parts always belong to the same pair", () => {
   });
 
   it("the screen takes the bundle as one object", () => {
-    expect(strip(read("app/today.tsx"))).toMatch(/bundle=\{resolveDailyContent\(\{/);
+    const today = strip(read("app/today.tsx"));
+    // Resolved ONCE and handed over whole. It moved out of the JSX when the
+    // Foundation gained a resumable slide — the same object now also decides
+    // which slides exist — but it is still one call and one prop.
+    expect(today).toMatch(/const feedBundle = useMemo\(\s*\(\) => resolveDailyContent\(\{/);
+    expect(today).toMatch(/bundle=\{feedBundle\}/);
+    // And the feed is handed that object, never three separate lookups.
+    expect(today).not.toMatch(/devotional=\{/);
   });
 
   it("the feed reads all three parts from that one bundle", () => {
@@ -102,9 +112,20 @@ describe("no thin, vague or duplicated content is shipped", () => {
     }).filter((f) => f.issue !== "near-duplicate")).toEqual([]);
   });
 
-  it("tips pass, including the requirement to say why", () => {
-    expect(auditContent({ kind: "tip", entries: parts("tip") })
-      .filter((f) => f.issue !== "near-duplicate")).toEqual([]);
+  it("carries pass: short, bounded, and never the devotional again", () => {
+    // The `tip` field holds CARRY — the day's takeaway. It used to be guidance
+    // that had to say why it worked, and it was audited against that standard.
+    // It is now one or two sentences to hold on to, so the audit changed with
+    // it: bounded at both ends, capped in sentences, and checked against the
+    // devotional it sits beside, which is the failure that mattered.
+    expect(auditContent({
+      kind: "carry",
+      entries: pairs.map((p) => ({
+        key: `${p.identity}/${p.verse}`,
+        text: p.bundle.tip,
+        against: p.bundle.devotional,
+      })),
+    }).filter((f) => f.issue !== "near-duplicate")).toEqual([]);
   });
 
   it("actions pass", () => {
@@ -113,7 +134,12 @@ describe("no thin, vague or duplicated content is shipped", () => {
   });
 
   it("the thresholds are the ones the audit set", () => {
-    expect([MIN_DEVOTIONAL_CHARS, MIN_TIP_CHARS, MIN_ACTION_CHARS]).toEqual([240, 140, 90]);
+    // The devotional floor moved from 240 to 190 when the verse restatements
+    // came out: the same teaching now occupies about a sentence less. The check
+    // that catches thinness is MIN_DEVOTIONAL_SENTENCES, not the character
+    // count. MIN_TIP_CHARS is unchanged and unused — CARRY has its own bounds.
+    expect([MIN_DEVOTIONAL_CHARS, MIN_TIP_CHARS, MIN_ACTION_CHARS]).toEqual([190, 140, 90]);
+    expect([MIN_CARRY_CHARS, MAX_CARRY_CHARS, MAX_CARRY_SENTENCES]).toEqual([60, 220, 3]);
   });
 });
 

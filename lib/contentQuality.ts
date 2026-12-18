@@ -15,8 +15,11 @@
 
 export type QualityIssue =
   | "too-short"
+  | "too-long"
+  | "too-many-sentences"
   | "no-reason-given"
   | "vague-instruction"
+  | "repeats-devotional"
   | "duplicate"
   | "near-duplicate";
 
@@ -26,7 +29,41 @@ export type QualityFinding = { key: string; issue: QualityIssue; detail: string 
 export const MIN_TIP_CHARS = 140;
 /** An action names one concrete step; it needs less room than a tip. */
 export const MIN_ACTION_CHARS = 90;
-export const MIN_DEVOTIONAL_CHARS = 240;
+
+/**
+ * A devotional's floor, lowered from 240 when the restatements came out.
+ *
+ * Most devotionals used to open by repeating the verse the reader had just
+ * been shown on the previous slide. Removing that took roughly a sentence off
+ * every one of them without removing any teaching — so the same lesson now
+ * occupies fewer characters, and a floor calibrated against the padded version
+ * would fail content that got better.
+ *
+ * `MIN_DEVOTIONAL_SENTENCES` is the check that actually catches thinness now:
+ * a devotional has to develop something, and three sentences is the least that
+ * can.
+ */
+export const MIN_DEVOTIONAL_CHARS = 190;
+export const MIN_DEVOTIONAL_SENTENCES = 3;
+
+/**
+ * CARRY — the takeaway, and a different thing from the old TIP.
+ *
+ * A tip was guidance that had to say why it worked, which is why its floor was
+ * 140 characters. CARRY is not guidance: it is one or two sentences a person
+ * can hold in their head until the evening, and the failure it has to be
+ * guarded against is the opposite one — a second devotional, or the first one
+ * compressed.
+ *
+ * So the bounds run both ways, sentences are capped, and `repeats-devotional`
+ * exists at all.
+ */
+export const MIN_CARRY_CHARS = 60;
+export const MAX_CARRY_CHARS = 220;
+export const MAX_CARRY_SENTENCES = 3;
+
+/** Above this shared run of words, a carry is reproducing its devotional. */
+export const CARRY_DEVOTIONAL_RUN = 8;
 
 /**
  * Openings and phrasings that instruct without teaching.
@@ -79,22 +116,33 @@ export function sharesPhrase(a: string, b: string, n = 6): string | null {
 }
 
 export type AuditInput = {
-  kind: "devotional" | "tip" | "action";
-  entries: readonly { key: string; text: string }[];
+  kind: "devotional" | "tip" | "carry" | "action";
+  /**
+   * `against` is the devotional this entry sits beside in the same Foundation.
+   * Supplied for CARRY only, so the audit can catch a takeaway that is really
+   * the devotional again in fewer words.
+   */
+  entries: readonly { key: string; text: string; against?: string }[];
   /** Phrases allowed to recur — direct scripture quotations, normally. */
   allowShared?: readonly string[];
 };
+
+/** Sentences, for the length checks that count them rather than characters. */
+export function sentenceCount(text: string): number {
+  return text.trim().split(/(?<=[.!?])\s+/).filter(s => s.trim().length > 1).length;
+}
 
 export function auditContent(input: AuditInput): QualityFinding[] {
   const min =
     input.kind === "devotional" ? MIN_DEVOTIONAL_CHARS
     : input.kind === "tip"      ? MIN_TIP_CHARS
+    : input.kind === "carry"    ? MIN_CARRY_CHARS
     : MIN_ACTION_CHARS;
 
   const out: QualityFinding[] = [];
   const seen = new Map<string, string>();
 
-  for (const { key, text } of input.entries) {
+  for (const { key, text, against } of input.entries) {
     const t = text.trim();
     if (t.length < min) {
       out.push({ key, issue: "too-short", detail: `${t.length} chars, minimum ${min}` });
@@ -106,6 +154,26 @@ export function auditContent(input: AuditInput): QualityFinding[] {
     // and an action is deliberately a single step.
     if (input.kind === "tip" && !hasReason(t)) {
       out.push({ key, issue: "no-reason-given", detail: "states what to do without why" });
+    }
+    // A devotional has to develop something rather than assert one thing.
+    if (input.kind === "devotional" && sentenceCount(t) < MIN_DEVOTIONAL_SENTENCES) {
+      out.push({ key, issue: "too-short",
+                 detail: `${sentenceCount(t)} sentences, minimum ${MIN_DEVOTIONAL_SENTENCES}` });
+    }
+    // ── CARRY's bounds run both ways ────────────────────────────────────────
+    if (input.kind === "carry") {
+      if (t.length > MAX_CARRY_CHARS) {
+        out.push({ key, issue: "too-long", detail: `${t.length} chars, maximum ${MAX_CARRY_CHARS}` });
+      }
+      if (sentenceCount(t) > MAX_CARRY_SENTENCES) {
+        out.push({ key, issue: "too-many-sentences",
+                   detail: `${sentenceCount(t)} sentences, maximum ${MAX_CARRY_SENTENCES}` });
+      }
+      // The defect this whole standard exists for: the devotional, again.
+      const lifted = against ? sharesPhrase(t, against, CARRY_DEVOTIONAL_RUN) : null;
+      if (lifted) {
+        out.push({ key, issue: "repeats-devotional", detail: `shares "${lifted}" with its devotional` });
+      }
     }
     const norm = normalise(t);
     const prior = seen.get(norm);

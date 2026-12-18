@@ -206,7 +206,7 @@ describe("every identity on every assigned Scripture", () => {
 // ── The screens that render it ──────────────────────────────────────────────
 
 describe("every pairing renders", () => {
-  it("gives the daily feed three full slides, with no empty heading", () => {
+  it("gives the daily feed four full slides, verse first, none empty", () => {
     for (const p of PAIRINGS) {
       const c = resolveFor(p)!;
       const slides = foundationSlides({
@@ -214,13 +214,15 @@ describe("every pairing renders", () => {
                      abbreviation: "WEB", attribution: "Public domain", isPreferred: true },
         devotional: c.devotional, tip: c.tip, practice: c.action,
       });
+      // The passage comes first and the devotional explains it — a reader
+      // should not meet an interpretation of a verse they have not read.
       expect({ at: `${p.identity}/${p.scriptureId}`, keys: slides.map(s => s.key) })
-        .toEqual({ at: `${p.identity}/${p.scriptureId}`, keys: ["devotional", "tip", "practice"] });
+        .toEqual({ at: `${p.identity}/${p.scriptureId}`,
+                   keys: ["scripture", "devotional", "tip", "practice"] });
       for (const s of slides) assertRealText(`${p.identity}/${p.scriptureId} slide ${s.key}`, s.text);
-      // The devotional slide carries the passage it is about.
-      const dev = slides[0];
-      assertRealText(`${p.identity}/${p.scriptureId} slide scripture`, dev.scriptureText);
-      assertRealText(`${p.identity}/${p.scriptureId} slide reference`, dev.reference);
+      const verse = slides[0];
+      assertRealText(`${p.identity}/${p.scriptureId} verse`, verse.text);
+      assertRealText(`${p.identity}/${p.scriptureId} citation`, verse.reference);
     }
   });
 
@@ -428,9 +430,13 @@ describe("the reviewed passages stay inside what their verse says", () => {
 
   it("Colossians 3:21 names who Paul actually addresses", () => {
     const b = bundle("Better Mother", "rel_10");
-    // The quotation keeps Paul's own address rather than trimming it away.
-    expect(b.devotional).toMatch(/^Fathers,/);
-    expect(b.devotional).toMatch(/addresses fathers directly/i);
+    // It used to OPEN by quoting "Fathers, ..." — a restatement of the verse
+    // the reader had just been shown, which the devotional standard now
+    // forbids. The theological requirement is unchanged and is what is checked:
+    // Paul's actual addressee is named, and named in the first sentence rather
+    // than buried after the application.
+    const first = b.devotional.split(/(?<=[.!?])\s+/)[0];
+    expect(first).toMatch(/addresses fathers directly/i);
     // And the extension to a mother is labelled as an application, not a quote.
     expect(b.devotional).toMatch(/broader application|rather than a quotation/i);
   });

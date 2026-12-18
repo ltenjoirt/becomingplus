@@ -42,20 +42,166 @@ describe("every identity has its own devotional", () => {
   });
 });
 
+// ── Every identity devotional is story-led ─────────────────────────────────
+//
+// All 53 were rewritten from ~70-word explanations into 180–250 word readings
+// that open on a scene, carry it through, turn into Scripture, and close on a
+// takeaway for today. REWRITTEN is kept — rather than just checking `entries` —
+// because it is what makes "did this actually cover everything?" a test rather
+// than an assumption. The set must equal the full list, and pending must be
+// empty; adding a 54th identity without writing its devotional fails here.
+const REWRITTEN = new Set<string>([
+  // Batch 1
+  "Patient", "Faithful", "Trusting", "Obedient", "Prayerful",
+  "Courageous", "Hopeful", "Kind", "Humble", "Honest",
+  // Batch 2
+  "Disciplined", "Self-Controlled", "Gentle", "Grateful", "Content",
+  "Generous", "Wise", "Peaceful", "Joyful", "Present",
+  // Batch 3
+  "Compassionate", "Respectful", "Responsible", "Purposeful", "Reliable",
+  "Confident", "Hardworking", "Teachable", "Focused", "Helpful",
+  // Batch 4
+  "Calm", "Resilient", "Self-Aware", "Adaptable", "Productive",
+  "Prepared", "Excellent", "Good Steward", "Servant Leader", "More Forgiving",
+  // Batch 5 — the relational identities, and the last of the 53
+  "Better Husband", "Better Wife", "Better Father", "Better Mother",
+  "Better Son", "Better Daughter", "Better Brother", "Better Sister",
+  "Better Friend", "Better Listener", "Better Communicator",
+  "More Encouraging", "Slow to Anger",
+]);
+
+// The identities that name a family role. A user picks these deliberately, so
+// speaking to the role is right — but ONLY in these, and never with added
+// assumptions about the rest of their situation.
+const ROLE_IDENTITIES = new Set<string>([
+  "Better Husband", "Better Wife", "Better Father", "Better Mother",
+  "Better Son", "Better Daughter", "Better Brother", "Better Sister",
+]);
+
+const rewritten = entries.filter(([w]) => REWRITTEN.has(w));
+const pending   = entries.filter(([w]) => !REWRITTEN.has(w));
+
+describe("the rewrite covers what it claims to", () => {
+  it("every listed name is a real identity", () => {
+    for (const w of REWRITTEN) expect(entries.map(([k]) => k)).toContain(w);
+  });
+
+  it("covers every identity — the rewrite is complete", () => {
+    expect(rewritten.length + pending.length).toBe(entries.length);
+    expect(pending).toHaveLength(0);
+    expect(rewritten.length).toBe(entries.length);
+  });
+});
+
+// ── Biblical accuracy ──────────────────────────────────────────────────────
+//
+// A devotional may explain what Scripture says. It may not invent support for
+// it. Two failure modes are easy to fall into and hard to spot once written:
+//
+//   1. Word-origin claims. "The word for gentleness described a trained war
+//      horse" is a sermon illustration, not a definition — it reads as expert
+//      and is not checkable by the reader. Gentleness can be explained from
+//      the biblical context instead, which is both safer and stronger.
+//   2. Popular illustrations repeated as history. The "Eye of the Needle" gate
+//      in Jerusalem, the shepherd who breaks a lamb's leg, the eagle that
+//      renews itself — all widely repeated, none supported.
+//
+// Explaining an ENGLISH translation is fine ("long-suffering", "guard"), and
+// naming which book or writer says something is fine. Asserting what a Greek
+// or Hebrew word originally meant is not.
+describe("nothing claims more than Scripture supports", () => {
+  const ORIGIN_CLAIMS = [
+    /\bthe (Greek|Hebrew|Aramaic)\b/i,
+    /\bin the original\b/i,
+    /\bliterally means\b/i,
+    /\bcomes from a word\b/i,
+    /\bthe word .{0,40}\b(originally|literally) (meant|means)\b/i,
+    /\b(root|etymolog)/i,
+  ];
+  const KNOWN_LEGENDS = [
+    /eye of the needle.{0,40}gate/i,
+    /breaks? (a|the) lamb'?s leg/i,
+    /eagle.{0,30}(renew|pluck|beak)/i,
+    /pelican.{0,30}(blood|breast)/i,
+    /\btrained (war ?horse|animal)\b/i,
+    /high priest.{0,40}rope.{0,40}ankle/i,
+  ];
+
+  it.each(rewritten)("%s makes no word-origin claim", (_word, text) => {
+    for (const re of ORIGIN_CLAIMS) expect({ re: re.source, hit: re.test(text) })
+      .toEqual({ re: re.source, hit: false });
+  });
+
+  it.each(rewritten)("%s repeats no popular legend as fact", (_word, text) => {
+    for (const re of KNOWN_LEGENDS) expect({ re: re.source, hit: re.test(text) })
+      .toEqual({ re: re.source, hit: false });
+  });
+
+  it("Respectful does not name the emperor Scripture leaves unnamed", () => {
+    // 1 Peter 2:17 says "honour the emperor". It does not say which one.
+    // Naming him is a historical conclusion, not part of the wording.
+    const r = IDENTITY_DEVOTIONALS["Respectful" as never] as unknown as string;
+    expect(r).not.toMatch(/\bNero\b/);
+    expect(r).toContain("honour the emperor");
+    expect(r).toContain("Honouring someone is not the same as approving");
+  });
+
+  it("no devotional assumes a family situation it was not told about", () => {
+    // Role identities may address their role. Nothing else may hand the reader
+    // a spouse, a child, or a marriage they never said they had.
+    const ASSUMES = /\byour (husband|wife|spouse|marriage|children|kids|son|daughter)\b|\bas a (husband|wife|father|mother)\b/i;
+    for (const [word, text] of rewritten) {
+      if (ROLE_IDENTITIES.has(word)) continue;
+      expect({ word, assumesFamily: ASSUMES.test(text) })
+        .toEqual({ word, assumesFamily: false });
+    }
+  });
+
+  it("Gentle explains itself from the biblical context, not a lexicon", () => {
+    const gentle = IDENTITY_DEVOTIONALS["Gentle" as never] as unknown as string;
+    expect(gentle).not.toMatch(/powerful animal/i);
+    expect(gentle).toContain("gentle and lowly in heart");
+    expect(gentle).toContain("all authority in heaven and on earth");
+  });
+
+  it("Courageous attributes 'let us go up at once' to Caleb, as Numbers does", () => {
+    const c = IDENTITY_DEVOTIONALS["Courageous" as never] as unknown as string;
+    expect(c).toMatch(/Caleb says the opposite/);
+    expect(c).toMatch(/Joshua stands with him/);
+  });
+});
+
 describe("each one is written for its own identity", () => {
-  it.each(entries)("%s is 3–5 sentences", (_word, text) => {
-    const sentences = text.split(/(?<=\.)\s+/).filter((s) => s.trim().length > 0);
-    expect(sentences.length).toBeGreaterThanOrEqual(3);
-    expect(sentences.length).toBeLessThanOrEqual(5);
+  // These were "3–5 sentences". Devotionals are now story-driven and run
+  // 180–250 words over several paragraphs, so length is checked in words and
+  // shape is checked in paragraphs. The old ceiling described a different
+  // format, not a standard worth keeping.
+  // 180–250 is the target; 165 is the floor — see devotionalPairs.test.ts.
+  // Padding to hit a number produces worse writing than a shorter finished one.
+  it.each(rewritten)("%s runs 165–250 words", (_word, text) => {
+    const words = text.trim().split(/\s+/).length;
+    expect(words).toBeGreaterThanOrEqual(165);
+    expect(words).toBeLessThanOrEqual(250);
   });
 
-  it.each(entries)("%s ends pointing at today", (_word, text) => {
-    const last = text.split(/(?<=\.)\s+/).filter(Boolean).slice(-1)[0] ?? "";
-    expect(last.toLowerCase()).toContain("today");
+  it.each(rewritten)("%s is built in paragraphs, not one block", (_word, text) => {
+    // Story, struggle, Scripture, meaning, takeaway — each needs its own beat.
+    const paras = text.split(/\n\n/).filter((p) => p.trim().length > 0);
+    expect(paras.length).toBeGreaterThanOrEqual(4);
   });
 
-  it.each(entries)("%s is substantial, not a line", (_word, text) => {
-    expect(text.length).toBeGreaterThan(240);
+  it.each(rewritten)("%s closes on a takeaway for today", (_word, text) => {
+    // The final PARAGRAPH carries the takeaway. It may run past the "Today,"
+    // sentence into a closing line, which the old last-sentence check rejected.
+    const paras = text.split(/\n\n/).filter((p) => p.trim().length > 0);
+    expect((paras[paras.length - 1] ?? "").toLowerCase()).toContain("today");
+  });
+
+  it.each(rewritten)("%s carries no scripted prayer", (_word, text) => {
+    // Prayer comes from the reader, not from the app: there is no written
+    // prayer in a devotional and no Prayer page in the flow.
+    expect(text).not.toMatch(/\bamen\b/i);
+    expect(text).not.toMatch(/^\s*(Father|Lord|God),/im);
   });
 
   it("none is a template with the word swapped in", () => {
@@ -124,8 +270,8 @@ describe("the flow is Identity \u2192 Devotional \u2192 Tip \u2192 Action", () =
   });
   const keys = slides.map((s) => s.key);
 
-  it("is exactly three panels, in order", () => {
-    expect(keys).toEqual(["devotional", "tip", "practice"]);
+  it("is exactly four panels, verse first", () => {
+    expect(keys).toEqual(["scripture", "devotional", "tip", "practice"]);
   });
 
   it("THOUGHT is gone \u2014 the devotional does that work now", () => {
@@ -133,21 +279,29 @@ describe("the flow is Identity \u2192 Devotional \u2192 Tip \u2192 Action", () =
     expect(slides.map((s) => s.label)).not.toContain("THOUGHT");
   });
 
-  it("Scripture is no longer its own panel", () => {
-    expect(keys).not.toContain("scripture");
-    expect(slides.map((s) => s.label)).not.toContain("SCRIPTURE");
+  it("Scripture is its own panel again, ahead of the devotional", () => {
+    // They shared a screen for a while, with the passage as supporting text
+    // under the explanation — which asked the reader to take in a reading of a
+    // verse they had not read yet.
+    expect(keys.indexOf("scripture")).toBe(0);
+    expect(keys.indexOf("scripture")).toBeLessThan(keys.indexOf("devotional"));
   });
 
-  it("the devotional panel carries the supporting passage and its citation", () => {
-    const d = slides[0];
+  it("the passage comes first, with its citation and credit", () => {
+    const v = slides[0];
+    expect(v.label).toBe("SCRIPTURE");
+    expect(v.text).toContain("patience");
+    expect(v.reference).toBe("Luke 21:19 (KJV)");
+    expect(v.credit).toBe("Public domain");
+  });
+
+  it("the devotional follows it, on a panel of its own", () => {
+    const d = slides[1];
     expect(d.label).toBe("DEVOTIONAL");
-    expect(d.scriptureText).toContain("patience");
-    expect(d.reference).toBe("Luke 21:19 (KJV)");
-    expect(d.credit).toBe("Public domain");
-  });
-
-  it("the devotional itself is the panel's main text", () => {
-    expect(slides[0].text).toBe(devotionalFor("Patient"));
+    expect(d.text).toBe(devotionalFor("Patient"));
+    // Nothing else on it — the verse had its own screen.
+    expect(d.reference ?? null).toBeNull();
+    expect(d.credit ?? null).toBeNull();
   });
 
   it("the action stays last and stays labelled ACTION", () => {
@@ -159,7 +313,8 @@ describe("the flow is Identity \u2192 Devotional \u2192 Tip \u2192 Action", () =
       scripture: { text: "", reference: "Luke 21:19", abbreviation: "KJV", attribution: null } as never,
       devotional: "d", tip: "t", practice: "a",
     });
-    expect(s2[0].scriptureText).toContain("Luke 21:19");
+    expect(s2[0].label).toBe("SCRIPTURE");
+    expect(s2[0].text).toContain("Luke 21:19");
     expect(s2[0].credit).toBeNull();
   });
 
@@ -179,12 +334,10 @@ describe("the devotional screen renders label \u2192 devotional \u2192 verse \u2
     expect(at("S.kind")).toBeLessThan(at("S.prompt,"));
   });
 
-  it("the devotional text comes before the verse", () => {
-    expect(at("S.prompt,")).toBeLessThan(at("S.verse"));
-  });
-
-  it("the verse comes before its reference", () => {
-    expect(at("S.verse")).toBeLessThan(at("S.verseRef"));
+  it("the passage is the headline, with its citation beneath", () => {
+    // The verse is `prompt` now rather than supporting text: it has its own
+    // screen, so nothing else is competing for the top of it.
+    expect(at("S.prompt,")).toBeLessThan(at("S.verseRef"));
   });
 
   it("the reference comes before the translation credit", () => {
@@ -192,7 +345,7 @@ describe("the devotional screen renders label \u2192 devotional \u2192 verse \u2
   });
 
   it("the whole order holds in one comparison", () => {
-    const order = ["S.kind", "S.prompt,", "S.verse", "S.verseRef", "S.credit"].map(at);
+    const order = ["S.kind", "S.prompt,", "S.verseRef", "S.credit"].map(at);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(order.every((n) => n > -1)).toBe(true);
   });
@@ -246,9 +399,11 @@ describe("presentation is unchanged", () => {
   });
 
   it("today.tsx passes the devotional as data, nothing more", () => {
-    expect(strip(read("app/today.tsx")))
-      // Resolved bundle now — devotional, tip and action still arrive together.
-      .toMatch(/bundle=\{resolveDailyContent\(\{/);
+    const today = strip(read("app/today.tsx"));
+    // Resolved bundle now — devotional, tip and action still arrive together,
+    // as one object built by one call.
+    expect(today).toMatch(/const feedBundle = useMemo\(\s*\(\) => resolveDailyContent\(\{/);
+    expect(today).toMatch(/bundle=\{feedBundle\}/);
   });
 
   it("today.tsx no longer computes a thought", () => {

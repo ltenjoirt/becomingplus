@@ -119,11 +119,15 @@ describe("browsing is separate from choosing", () => {
     }
   });
 
-  it("keeps today's identity and the viewed identity as two values", () => {
+  it("no longer browses on the main screen, because there is nothing to browse", () => {
+    // Browsing existed so a different word's FEED could be read without
+    // committing to it. Words to Carry is the same quote whoever the user is
+    // becoming, so a browsed identity would change nothing on screen — and a
+    // control that appears to do something and does not is worse than none.
     const src = code("app/(tabs)/index.tsx");
-    expect(src).toContain("const committed = today.identity?.trim() ?? \"\";");
-    expect(src).toContain("const [browsing, setBrowsing] = useState<string | null>(null);");
-    expect(src).toContain("const identity = browsing ?? committed;");
+    expect(src).toContain("const identity = today?.identity?.trim() ?? \"\";");
+    expect(src).not.toContain("setBrowsing");
+    expect(src).not.toContain("IdentityLibrary");
   });
 
   it("never writes a browsed identity to the day record", () => {
@@ -139,10 +143,12 @@ describe("browsing is separate from choosing", () => {
     }
   });
 
-  it("resets what is viewed when today's choice changes", () => {
-    // A new day, or a changed mind in the morning flow, wins over browsing.
-    expect(code("app/(tabs)/index.tsx"))
-      .toMatch(/useEffect\(\(\) => \{ setBrowsing\(null\); \}, \[committed, dateKey\]\)/);
+  it("shows today's committed word, and only that", () => {
+    // With browsing gone there is one identity on this screen: the one on the
+    // day record. Nothing can put a different word in the header.
+    const src = code("app/(tabs)/index.tsx");
+    expect(src).toMatch(/const identity = today\?\.identity\?\.trim\(\) \?\? "";/);
+    expect((src.match(/const identity = /g) ?? []).length).toBe(1);
   });
 
   it("lets the Foundation preview an identity without committing it", () => {
@@ -171,26 +177,31 @@ describe("browsing is separate from choosing", () => {
 describe("the identity name opens it", () => {
   const carry = () => code("app/(tabs)/index.tsx");
 
-  it("makes the title tappable without turning it into a button", () => {
+  it("is opened from the Foundation, which is where changing the word means something", () => {
+    // The main screen's header used to open it. That tap moved with the feed
+    // it served: the Foundation's own header still opens the SAME selector,
+    // and there the choice actually re-answers the day.
+    expect(carry()).not.toContain("setLibraryOpen");
+    const today = code("app/today.tsx");
+    expect(today).toContain("setFeedPickerOpen(true)");
+    expect(today).toContain("<IdentityLibrary");
+  });
+
+  it("leaves the identity on the main screen as a label, not a control", () => {
     const src = carry();
-    expect(src).toContain("setLibraryOpen(true)");
-    // Same text style as before; the Pressable adds layout and nothing else.
     expect(src).toContain("<Text style={S.headerIdentity}>{identity.toUpperCase()}</Text>");
-    expect(src).toMatch(/headerTap: \{ flexDirection: "row", alignItems: "center", gap: 6 \}/);
-    // A subtle cue only: press opacity and a small chevron.
-    expect(src).toContain("pressed && { opacity: 0.55 }");
-    expect(src).toMatch(/name="chevron-down" size=\{11\}/);
+    // No chevron and no press state: nothing is behind it any more, and a cue
+    // suggesting otherwise would be a lie about the screen.
+    expect(src).not.toMatch(/name="chevron-down"/);
+    expect(src).not.toContain("headerTap");
   });
 
   it("adds no second permanent control to the screen", () => {
     const src = carry();
     // The four-square button still does exactly one thing, and it is not this.
     expect(src).toContain('router.push("/today"');
-    // One four-square control, drawn in each of Carry's two states, and
-    // neither of them opens the library.
-    expect((src.match(/grid-outline/g) ?? []).length).toBe(2);
-    expect((src.match(/onPress=\{openFoundation\}/g) ?? []).length).toBe(2);
-    expect(src).not.toMatch(/grid-outline[\s\S]{0,200}setLibraryOpen/);
+    expect((src.match(/grid-outline/g) ?? []).length).toBe(1);
+    expect((src.match(/onPress=\{openFoundation\}/g) ?? []).length).toBe(1);
   });
 
   it("marks the identity being viewed", () => {
@@ -210,9 +221,9 @@ describe("the identity name opens it", () => {
     expect(lib).toContain("!atTop.current || e.translationY <= 0) return;");
   });
 
-  it("selecting one changes what is read, and closes", () => {
-    expect(carry())
-      .toMatch(/onSelect=\{word => \{ setBrowsing\(word\); setLibraryOpen\(false\); \}\}/);
+  it("selecting one re-answers the Foundation, and closes", () => {
+    expect(code("app/today.tsx"))
+      .toMatch(/onSelect=\{word => \{ setPreviewIdentity\(word\); setFeedPickerOpen\(false\); \}\}/);
   });
 });
 
@@ -254,30 +265,49 @@ describe("the library is one reusable system", () => {
   });
 });
 
-// ── 5. A new identity starts at the beginning ───────────────────────────────
-describe("changing the viewed identity resets the feed", () => {
+// ── 5. A new identity starts the Foundation again ───────────────────────────
+//
+// This used to describe the main screen's nine-card feed. That feed is gone —
+// the quote does not change with the identity — so the behaviour lives where
+// the identity still selects content: the Foundation's own slides.
+describe("changing the identity resets the Foundation", () => {
   const carry = () => code("app/(tabs)/index.tsx");
+  const feed  = () => code("components/FoundationFeed.tsx");
 
-  it("resets the index AND the scroll, not just one of them", () => {
-    const src = carry();
-    const effect = src.slice(src.indexOf("useEffect(() => {\n    setIndex(0);"));
+  it("resets the slide AND the scroll, not just one of them", () => {
+    const src = feed();
+    const effect = src.slice(src.indexOf("knownIdentity.current = identity;"));
     expect(effect).toContain("setIndex(0);");
-    expect(effect).toContain("scrollY.setValue(0);");
-    // The counter reading 1 / 9 while the pager sat on the ninth card would be
-    // worse than not resetting at all.
+    // The dots reading 4 / 5 while the third slide is on screen would be worse
+    // than not resetting at all.
     expect(effect).toContain("pager.current?.scrollTo({ y: 0, animated: false })");
   });
 
-  it("fires on the viewed identity, and only when it changes", () => {
-    const src = carry();
-    // Keyed on the value the feed is built from — so opening and closing the
-    // library, or reselecting the word already shown, changes nothing.
-    expect(src).toMatch(/pager\.current\?\.scrollTo\(\{ y: 0, animated: false \}\);\s*\}, \[identity\]/);
-    expect(src).toContain("const identity = browsing ?? committed;");
+  it("fires on a CHANGE, and never on the first render", () => {
+    const src = feed();
+    // Mounting is not a change of identity. Without the guard the effect would
+    // drag a resumed Foundation back to its first slide the moment it opened.
+    expect(src).toMatch(/if \(knownIdentity\.current === identity\) return;/);
+    expect(src).toMatch(/\}, \[identity\]\);/);
   });
 
-  it("does not animate, because this is a different feed arriving", () => {
-    expect(carry()).toContain("animated: false");
+  it("does not animate, because this is a different day's answer arriving", () => {
+    expect(feed()).toContain("animated: false");
+  });
+
+  it("resets the main screen's stack when the identity changes", () => {
+    // This used to assert the main screen had no feed to reset. It has one now
+    // — the day's five quotes — so the guarantee it was really protecting has
+    // to be stated rather than assumed: a new word is a different stack, and
+    // BOTH the counter and the scroll offset go back to the top. Resetting one
+    // without the other would leave "3 of 5" above the first quote.
+    const src = carry();
+    expect(src).toContain("setIndex(0);");
+    expect(src).toMatch(/pager\.current\?\.scrollTo\(\{ y: 0, animated: false \}\)/);
+    // Keyed on the day AND the word, so either one changing starts again.
+    expect(src).toMatch(/const stackKey = `\$\{dateKey\}\|\$\{identity\}`/);
+    // Still no scroll-position tracking of its own beyond the page index.
+    expect(src).not.toContain("scrollY");
   });
 
   it("leaves the committed identity alone", () => {

@@ -96,14 +96,11 @@ export const CARRY_COPY = {
   heading: "CARRY IT WITH YOU",
   /** Under the entry point on Today and Home. Says when to come back. */
   lead:    "Come back when you need to recenter.",
-  /**
-   * The one instruction the experience needs.
-   *
-   * Shown on the first prompt and replaced by the position after that — a
-   * permanent arrow is a permanent unfinished instruction.
-   */
-  swipe:   "Swipe up",
 } as const;
+
+// `swipe: "Swipe up"` lived here. It instructed the main screen's nine-card
+// pager, and it went when the pager did — one quote a day has nowhere to swipe
+// to, and a permanent arrow pointing at nothing is worse than no arrow.
 
 /**
  * The identities not yet moved to the new library.
