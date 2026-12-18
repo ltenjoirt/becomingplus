@@ -308,9 +308,9 @@ describe("the morning flow does not include the Carry prompts", () => {
       expect({ label, present: src.includes(`>${label}<`) })
         .toEqual({ label, present: false });
     }
-    // Reused rather than reimplemented: the feed's thought and tip come from
-    // the same builder Carry uses, so the two can never disagree about what
-    // this identity says today.
+    // Reused rather than reimplemented: the Foundation's CARRY takeaway and
+    // its SPEAK LIFE affirmation come from the same identity-anchored builder,
+    // so nothing in the flow can disagree about what this word says today.
     expect(src).toContain("carryFeedFor");
     expect(code("components/FoundationFeed.tsx")).toContain("pagingEnabled");
   });
@@ -353,7 +353,7 @@ describe("Carry It With You is its own experience", () => {
     // stacking a second copy on top would be a screen they cannot leave by
     // the same gesture they used to get here.
     expect(entry()).toContain("if (router.canGoBack()) router.back();");
-    expect(entry()).toContain('router.replace("/(tabs)/"');
+    expect(entry()).toContain('router.replace("/"');
   });
 
   it("shows the identity, so the user knows what is behind the door", () => {
@@ -373,23 +373,34 @@ describe("Carry It With You is its own experience", () => {
   });
 });
 
-// ── 7. One prompt, one screen ───────────────────────────────────────────────
+// ── 7. One quote, one screen ────────────────────────────────────────────────
+//
+// This section used to describe the nine-card pager, then the single quote that
+// replaced it. The screen now holds the day's FIVE quotes — but the shape it
+// protects is unchanged and is the reason the section exists: one thing on
+// screen at a time, the words as the design, the identity above them, and
+// nothing on it that completes anything.
 describe("the Carry screen shows one thing at a time", () => {
   const carry = () => read("app/(tabs)/index.tsx");
 
-  it("is a vertical pager, one card per screen", () => {
+  it("shows exactly one card at a time", () => {
+    // A pager now, where there was none — but the guarantee is the same one,
+    // reached differently: every page is the MEASURED viewport height, so a
+    // swipe lands square on one quote and the next never peeks in beside it.
+    // "No pager" was how this was achieved before, not what was being promised.
     const src = carry();
+    expect(src).toContain("<QuoteCard");
     expect(src).toContain("pagingEnabled");
-    // Each page is given the window's own height — that is what "one at a
-    // time" means here, rather than a tall column that happens to snap.
-    expect(src).toMatch(/const pageH = /);
-    expect(src).toMatch(/<CarryPage[\s\S]{0,120}height=\{pageH\}/);
-    expect(src).toMatch(/cards\.map\(card =>/);
+    expect(src).toMatch(/const pageH = viewportH \|\| 1;/);
+    expect(src).toMatch(/style=\{\{ height: pageH \}\}/);
+    // Still no horizontal carousel and no card-deck of its own.
+    expect(src).not.toContain("horizontal");
+    expect(src).not.toContain("CarryPage");
   });
 
   it("centres the words, with the kind as a heading above them", () => {
     const src = carry();
-    const page = src.slice(src.indexOf("function CarryPage"), src.indexOf("const makeStyles"));
+    const page = src.slice(src.indexOf("function QuoteCard"), src.indexOf("const makeStyles"));
     // The kind is drawn first: a small heading that says what is about to be
     // read, so the reader arrives at the sentence knowing how to take it.
     expect(page.indexOf("S.kind,")).toBeLessThan(page.indexOf("S.prompt,"));
@@ -400,9 +411,11 @@ describe("the Carry screen shows one thing at a time", () => {
     expect(src).toMatch(/kind: \{[\s\S]{0,120}fontSize: 10,/);
     expect(src).toMatch(/kind: \{[\s\S]{0,120}letterSpacing: 2,/);
     expect(src).toMatch(/prompt: \{[\s\S]{0,120}fontSize: 27/);
-    // A screen reader hears it in the order it is drawn.
-    expect(page).toContain("`${card.label}. ${card.text}`");
-    expect(src).toMatch(/page: \{\s*\n?\s*justifyContent: "center", alignItems: "center"/);
+    // A screen reader hears it in the order it is drawn — the heading, where
+    // in the day's stack this is, the quote, then who said it. The position is
+    // spoken because the counter is the sighted half of the same fact.
+    expect(page).toContain("${WORDS_TO_CARRY_COPY.label}. ${position} of ${total}. ${quote.text} ${quote.speaker}.");
+    expect(src).toMatch(/page: \{[\s\S]{0,40}justifyContent: "center", alignItems: "center"/);
   });
 
   it("keeps the identity above every prompt, and never moves it", () => {
@@ -415,13 +428,13 @@ describe("the Carry screen shows one thing at a time", () => {
     expect(src).toMatch(/headerIdentity: \{[\s\S]{0,140}color: c\.mutedForeground/);
   });
 
-  it("says once that there is more below", () => {
+  it("says nothing about swiping, because there is nowhere to swipe", () => {
     const src = carry();
-    expect(src).toContain("chevron-up");
-    expect(src).toContain("CARRY_COPY.swipe");
-    // And then gets out of the way, becoming the position.
-    expect(src).toMatch(/index === 0 \?/);
-    expect(src).toMatch(/\{index \+ 1\} \/ \{cards\.length\}/);
+    expect(src).not.toContain("chevron-up");
+    expect(src).not.toContain("CARRY_COPY.swipe");
+    // The speaker takes the place the position counter had: the one line
+    // under the words, and it is part of the content rather than a control.
+    expect(src).toMatch(/\{`\u2014 \$\{quote\.speaker\}`\}/);
   });
 
   it("gives the identity eight to ten prompts", () => {
@@ -439,18 +452,21 @@ describe("the Carry screen shows one thing at a time", () => {
     }
   });
 
-  it("carries every prompt from today's identity, and builds none of its own", () => {
+  it("takes its quotes from the library, and invents nothing", () => {
     const src = carry();
-    expect(src).toMatch(/carryFeedFor\(\{\s*\n?\s*identity,/);
-    expect(src).toContain("today.identity");
-    for (const invented of ["Math.random", "identityPiecesFor", "THEME_CARRY"]) {
+    expect(src).toMatch(/wordsToCarryStack\(dateKey, identity, STACK_SIZE\)/);
+    // The identity selects the pool the quote is drawn from.
+    expect(src).toContain("today?.identity");
+    for (const invented of ["Math.random", "identityPiecesFor", "THEME_CARRY", "carryFeedFor"]) {
       expect({ invented, present: src.includes(invented) })
         .toEqual({ invented, present: false });
     }
   });
 
-  it("explains itself rather than showing an empty pager", () => {
-    expect(carry()).toContain("Nothing to carry yet.");
+  it("needs no empty state, because the day always has a quote", () => {
+    // "Nothing to carry yet." existed because the feed was built from the
+    // identity. The quote is chosen by the date, so it is always there.
+    expect(carry()).not.toContain("Nothing to carry yet.");
   });
 
   it("completes nothing — there is no step to advance here", () => {
@@ -542,16 +558,18 @@ describe("a prompt can be kept or passed on", () => {
 
   it("wires both controls to the prompt on screen", () => {
     const src = carry();
-    expect(src).toContain("heart-outline");
+    expect(src).toContain("bookmark-outline");
     expect(src).toContain("share-outline");
     // One of each — the pair was moved, not duplicated.
     expect((src.match(/onPress=\{onShare\}/g) ?? []).length).toBe(1);
     expect((src.match(/onPress=\{onSave\}/g) ?? []).length).toBe(1);
-    expect(src).toMatch(/const current = cards\[/);
-    expect(src).toMatch(/toggle\(current, identity\)/);
-    expect(src).toMatch(/carryShareText\(current, identity\)/);
-    // The heart reports the state of THIS prompt, not of the screen.
-    expect(src).toMatch(/const isSaved = !!saved\[current\.id\]/);
+    // Both act on today's quote, and the bookmark reports the state of THAT
+    // quote rather than of the screen.
+    expect(src).toMatch(/toggle\(saveCard, null\)/);
+    expect(src).toMatch(/quoteShareText\(quote\)/);
+    expect(src).toMatch(/const isSaved  = !!\(saveCard && saved\[saveCard\.id\]\)/);
+    // No identity travels with a quote: it was not carried for a word.
+    expect(src).not.toMatch(/toggle\([a-zA-Z]+, identity\)/);
   });
 
   it("stores saved prompts where a reset will find them", () => {
@@ -564,7 +582,7 @@ describe("Carry is the index route", () => {
   it("is what \"/\" resolves to", () => {
     expect(fs.existsSync(path.join(__dirname, "..", "app/(tabs)/index.tsx"))).toBe(true);
     const src = code("app/(tabs)/index.tsx");
-    expect(src).toContain("carryFeedFor");
+    expect(src).toContain("wordsToCarryStack");
     expect(src).toContain("export default function CarryScreen");
   });
 

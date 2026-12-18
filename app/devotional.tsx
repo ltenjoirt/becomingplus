@@ -10,6 +10,9 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ShareCardImage, type ShareCardHandle } from "../components/ShareCardImage";
+import { shareCardImage } from "../lib/shareImage";
+import { verseCard } from "../lib/shareCard";
 import {
   Animated, Image, KeyboardAvoidingView, Modal, Platform, Pressable,
   ScrollView, Share, StyleSheet, Text, TextInput, Vibration, View, Dimensions,
@@ -714,6 +717,7 @@ function CompletionAvatar({ photo, name, size = 64, colors }: { photo?: string; 
       {photo
         ? <Image source={{ uri: photo }} style={{ width: size, height: size }} />
         : <Text style={{ fontSize: size * 0.4, fontWeight: "800", color: "#fff" }}>{name.charAt(0).toUpperCase()}</Text>}
+
     </View>
   );
 }
@@ -1102,9 +1106,24 @@ export default function DevotionalScreen() {
     }
   }, [devotional, isSpeaking]);
 
-  const shareVerse = useCallback(() => {
-    if (!devotional) return;
-    Share.share({ message: `"${devotional.content.verse}" — ${devotional.content.reference}\n\nFrom today's Becoming+ devotional` });
+  // Shared as the card, not as the words — see lib/shareImage. The ref points
+  // at an off-screen renderer mounted below.
+  const verseCardRef = useRef<ShareCardHandle>(null);
+  const sharingVerse = useRef(false);
+
+  const shareVerse = useCallback(async () => {
+    if (!devotional || sharingVerse.current) return;
+    sharingVerse.current = true;
+    try {
+      await shareCardImage({
+        toPng: async () => (await verseCardRef.current?.toPng()) ?? null,
+        spec: verseCard(devotional.content.verse, devotional.content.reference),
+        // Only if the image cannot be produced at all.
+        fallbackText: `"${devotional.content.verse}" — ${devotional.content.reference}\n\nFrom today's Becoming+ devotional`,
+      });
+    } finally {
+      sharingVerse.current = false;
+    }
   }, [devotional]);
 
   const handleBack = () => {
@@ -1128,7 +1147,7 @@ export default function DevotionalScreen() {
     try {
       await markFirstJourneyComplete();
       if (__DEV__) console.log("[FirstJourney] firstJourneyComplete persistence succeeded");
-      const homeRoute = "/(tabs)/";
+      const homeRoute = "/";
       if (__DEV__) console.log("[FirstJourney] Home route selected:", homeRoute);
       router.replace(homeRoute as any);
       if (__DEV__) console.log("[FirstJourney] navigation to Home completed");
@@ -2106,6 +2125,15 @@ export default function DevotionalScreen() {
         onSelect={setLength}
         onClose={() => setShowLengthModal(false)}
       />
+
+      {/* Drawn off-screen purely so Share has something to export. Never
+          visible, and never part of the layout above. */}
+      {!!devotional && (
+        <ShareCardImage
+          ref={verseCardRef}
+          spec={verseCard(devotional.content.verse, devotional.content.reference)}
+        />
+      )}
     </KeyboardAvoidingView>
   );
 }

@@ -32,24 +32,34 @@ describe("Carry is what the app opens on", () => {
   it("is the index route", () => {
     const src = code("app/(tabs)/index.tsx");
     expect(src).toContain("export default function CarryScreen");
-    expect(src).toContain("carryFeedFor");
-    // One prompt at a time, vertical swipe.
+    // ONE card on screen at a time. The nine-card pager that Words to Carry
+    // replaced was a rotation of thoughts, tips and affirmations — different
+    // KINDS of thing dressed as a feed. What pages now is five quotes for the
+    // day's identity: the same kind of thing, all of it tagged for that word,
+    // one filling the screen at a time.
+    expect(src).toContain("wordsToCarryStack");
+    expect(src).toContain("<QuoteCard");
     expect(src).toContain("pagingEnabled");
-    expect(src).toMatch(/<CarryPage[\s\S]{0,120}height=\{pageH\}/);
+    expect(src).not.toContain("CarryPage");
+    expect(src).not.toContain("carryFeedFor");
   });
 
-  it("keeps heart and share, and nothing else in the way", () => {
+  it("keeps save and share, and nothing else in the way", () => {
     const src = code("app/(tabs)/index.tsx");
-    expect(src).toContain("heart-outline");
+    expect(src).toContain("bookmark-outline");
     expect(src).toContain("share-outline");
-    expect(src).toContain("carryShareText");
+    expect(src).toContain("quoteShareText");
     expect(src).toContain("useSavedCarry");
   });
 
-  it("shows the identity, and content selected by it", () => {
+  it("shows the identity, and draws the quote from the pool tagged for it", () => {
     const src = code("app/(tabs)/index.tsx");
+    // The quote used to come from one global pool, which produced a Courageous
+    // morning followed by a quote about something else entirely. The identity
+    // now selects the pool, and every quote in it was tagged by hand.
     expect(src).toMatch(/identity\.toUpperCase\(\)/);
-    expect(src).toMatch(/carryFeedFor\(\{\s*\n?\s*identity,/);
+    expect(src).toMatch(/wordsToCarryStack\(dateKey, identity, STACK_SIZE\)/);
+    expect(src).not.toContain("carryFeedFor");
   });
 
   it("has no back arrow, because there is nothing behind it", () => {
@@ -135,9 +145,10 @@ describe("the four-square button", () => {
     expect(src).not.toMatch(/menu/i);
     expect(src).not.toContain('"/(tabs)/goals"');
     expect(src).not.toContain('"/(tabs)/me"');
-    // It is present in both of Carry's states — before the Foundation exists
-    // and after — and both press the SAME single-destination handler.
-    expect((src.match(/onPress=\{openFoundation\}/g) ?? []).length).toBe(2);
+    // One button, one handler. It used to be written twice because the screen
+    // had two branches — an empty state and a feed — and the second branch went
+    // when the content stopped depending on the identity.
+    expect((src.match(/onPress=\{openFoundation\}/g) ?? []).length).toBe(1);
     expect((src.match(/const openFoundation/g) ?? []).length).toBe(1);
   });
 
@@ -147,10 +158,9 @@ describe("the four-square button", () => {
     // line along the bottom, button in the corner, indicator centred.
     expect(src).toMatch(/bottom: insets\.bottom \+ FOUNDATION_LIFT/);
     expect(src).toMatch(/const FOUNDATION_LIFT = 14;/);
-    expect(src).toContain("paddingBottom: insets.bottom + 14");
-    // Left of the indicator, and the indicator cannot take its taps.
+    // Bottom-left, with the streak beside it and the moon mirrored right.
     expect(src).toMatch(/foundationBtn: \{[\s\S]{0,80}left: 20/);
-    expect(src).toMatch(/S\.bar[\s\S]{0,60}pointerEvents="none"/);
+    expect(src).toMatch(/streakBtn: \{[\s\S]{0,80}left: 76/);
   });
 
   it("is drawn in the app's own surface language", () => {
@@ -196,11 +206,12 @@ describe("Today's Foundation is unchanged", () => {
     expect(src).toMatch(/paddingBottom: insets\.bottom \+ 64/);
   });
 
-  it("leaves the Carry experience itself untouched", () => {
+  it("leaves the main screen's own controls untouched", () => {
     const carry = code("app/(tabs)/index.tsx");
-    expect(carry).toContain("pagingEnabled");
-    expect(carry).toContain("carryFeedFor");
-    expect(carry).toContain("heart-outline");
+    // Its content changed; the controls around it did not.
+    expect(carry).toContain("onPress={openFoundation}");
+    expect(carry).toContain("bookmark-outline");
+    expect(carry).toContain("share-outline");
     // The component the card used is still there, still used by the old Home.
     expect(exists("components/CarryEntry.tsx")).toBe(true);
     expect(code("app/(tabs)/home.tsx")).toContain("<CarryEntry");
@@ -244,7 +255,7 @@ describe("Today's Foundation is unchanged", () => {
     expect(feed).toMatch(/height: pageH/);
     // Three panels now: SCRIPTURE folded into DEVOTIONAL, and THOUGHT removed
     // because the devotional does that work.
-    for (const label of ["DEVOTIONAL", "TIP", "ACTION"]) {
+    for (const label of ["DEVOTIONAL", "CARRY", "ACTION"]) {
       expect({ label, present: feed.includes(label) }).toEqual({ label, present: true });
     }
   });
@@ -403,16 +414,18 @@ describe("the startup sequence never flashes an empty Carry", () => {
       .toBeLessThan(effect.indexOf("resolveStartup()"));
   });
 
-  it("keeps the empty state for when it is the right answer", () => {
-    // Dismissing the Foundation without choosing leaves a genuinely empty day,
-    // and then this screen should say so. The screen was not redesigned — it
-    // is gated, not replaced.
+  it("no longer needs an empty state, and the gate still comes first", () => {
+    // "Nothing to carry yet." existed because the feed was built from the
+    // identity and had nothing to show without one. Words to Carry is chosen by
+    // the DATE, so there is always content and the empty state is gone.
+    //
+    // What the gate protects is unchanged: nothing is drawn until the launch
+    // has decided whether the Foundation is opening over this screen.
     const src = carry();
-    expect(src).toContain("Nothing to carry yet.");
-    expect(src).toContain("BUILD TODAY'S FOUNDATION");
-    // And the gate sits BEFORE it, so it can only be reached after the launch
-    // has decided.
-    expect(src.indexOf("!startupResolved")).toBeLessThan(src.indexOf("Nothing to carry yet."));
+    expect(src).not.toContain("Nothing to carry yet.");
+    const gate = src.indexOf("!startupResolved");
+    expect(gate).toBeGreaterThan(0);
+    expect(gate).toBeLessThan(src.indexOf("<QuoteCard"));
     expect(exists("lib/dailyStartup.ts")).toBe(true);
   });
 
@@ -453,26 +466,44 @@ describe("the heart and share pair", () => {
     expect(src).toMatch(/const FOUNDATION_LIFT = 14;/);
   });
 
-  it("left the swipe indicator where it was", () => {
+  it("took the swipe indicator away with the feed it belonged to", () => {
+    // "Swipe up" was an instruction for a nine-card pager. With one card a day
+    // there is nothing to swipe to, and a permanent arrow pointing at nothing
+    // is worse than no arrow.
     const src = carry();
-    // The row lost two 44-tall buttons, so the middle carries that height
-    // itself rather than letting the indicator drop.
-    expect(src).toMatch(/barMiddle: \{[\s\S]{0,160}height: 44/);
-    expect(src).toContain("paddingBottom: insets.bottom + 14");
-    expect(src).toContain("CARRY_COPY.swipe");
+    expect(src).not.toContain("CARRY_COPY.swipe");
+    expect(src).not.toContain("barMiddle");
+    expect(src).not.toContain("Swipe up");
   });
 
-  it("does not swallow taps meant for the buttons above it", () => {
-    // The indicator is decorative and now spans the width, so it must not
-    // sit over the pair as a touch target.
-    expect(carry()).toMatch(/S\.bar, \{ paddingBottom: insets\.bottom \+ 14 \}\]\} pointerEvents="none"/);
-  });
-
-  it("moved the buttons rather than adding new ones", () => {
+  it("has one of each button rather than a pair per branch", () => {
     const src = carry();
+    // The two controls are deliberately DIFFERENT marks, because they do
+    // different things: the header's bookmark is the door to the Saved page,
+    // and the heart under the quote is what puts today's quote in it. They
+    // were briefly both bookmarks; a heart reads as the act of saving, where
+    // two identical icons read as the same control shown twice.
+    expect((src.match(/bookmark-outline/g) ?? []).length).toBe(1);
     expect((src.match(/heart-outline/g) ?? []).length).toBe(1);
+    expect(src).toMatch(/accessibilityLabel="Saved"/);
+    expect(src).toMatch(/accessibilityLabel=\{isSaved \? "Saved\. Tap to remove\." : "Save this quote"\}/);
     expect((src.match(/share-outline/g) ?? []).length).toBe(1);
     expect(src).not.toContain("barBtn");
+  });
+
+  it("the heart fills in the brand blue only once the quote is saved", () => {
+    const src = carry();
+    expect(src).toMatch(/name=\{isSaved \? "heart" : "heart-outline"\}/);
+    expect(src).toMatch(/color=\{isSaved \? colors\.primary : colors\.mutedForeground\}/);
+    // Same tap target and size as the share button beside it — this was an
+    // icon swap, not a layout change.
+    expect((src.match(/size=\{22\}/g) ?? []).length).toBe(2);
+  });
+
+  it("leaves the header bookmark alone — it opens the whole collection", () => {
+    const src = carry();
+    expect(src).toContain('<Ionicons name="bookmark-outline" size={19} color={colors.mutedForeground} />');
+    expect(src).toMatch(/accessibilityLabel="Saved"/);
   });
 });
 

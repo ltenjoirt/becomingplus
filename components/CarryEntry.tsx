@@ -52,7 +52,7 @@ export function CarryEntry({ identity, style }: {
       onPress={() => {
         haptic("light");
         if (router.canGoBack()) router.back();
-        else router.replace("/(tabs)/" as never);
+        else router.replace("/" as never);
       }}
       style={[S.row, { borderColor: colors.purple + "40" }, style]}
       accessibilityRole="button"

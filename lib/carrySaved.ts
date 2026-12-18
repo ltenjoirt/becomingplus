@@ -34,11 +34,46 @@ import type { CarryCard } from "./carryFeed";
 
 export const CARRY_SAVED_KEY = "becomingplus_carry_saved_v1";
 
-export type SavedCarry = {
+/**
+ * What can be saved.
+ *
+ * Two things now: a SPEAK LIFE affirmation from the Foundation, and a WORDS TO
+ * CARRY quote from the main screen. The older kinds — THOUGHT and TIP — are
+ * still in the union because they are still on people's devices; nothing writes
+ * them any more.
+ */
+export type SavedKind = CarryCard["kind"] | "quote";
+
+/**
+ * The shape anything saveable has to present.
+ *
+ * A structural type rather than a union of concrete cards, so the Foundation's
+ * affirmation and a quote can both be saved without this module importing
+ * either of their content libraries.
+ */
+export type SaveableCard = {
   id: string;
-  kind: CarryCard["kind"];
+  kind: SavedKind;
+  /** The heading the card showed — SPEAK LIFE, WORDS TO CARRY. */
   label: string;
   text: string;
+  /** A quote's speaker. Absent for everything else. */
+  attribution?: string | null;
+};
+
+export type SavedCarry = {
+  id: string;
+  kind: SavedKind;
+  label: string;
+  text: string;
+  /**
+   * Who said it — quotes only.
+   *
+   * Stored with the words rather than looked up on read: the Saved page must be
+   * able to render an entry truthfully even if that quote is one day removed
+   * from the library.
+   */
+  attribution?: string;
   /**
    * Kept on the type for entries saved before Carry dropped its Scripture
    * cards. Nothing writes it now; a stored one still reads back.
@@ -83,11 +118,11 @@ export function migrateSavedCarry(saved: SavedCarryMap): SavedCarryMap {
 
 /** What goes into the store for a card. Pure, so the shape can be tested. */
 export function savedCarryFor(
-  card: CarryCard,
+  card: SaveableCard,
   identity: string | null | undefined,
   at: Date,
 ): SavedCarry {
-  return {
+  const entry: SavedCarry = {
     id:        card.id,
     kind:      card.kind,
     label:     card.label,
@@ -95,12 +130,16 @@ export function savedCarryFor(
     identity:  (identity ?? "").trim(),
     savedAt:   at.toISOString(),
   };
+  // Only when there is one: an undefined field would be written to Firestore
+  // as a null by some paths and read back as a visible empty attribution.
+  if (card.attribution?.trim()) entry.attribution = card.attribution.trim();
+  return entry;
 }
 
 /** Save if unsaved, remove if saved. Pure — the caller persists the result. */
 export function toggleSavedCarry(
   saved: SavedCarryMap,
-  card: CarryCard,
+  card: SaveableCard,
   identity: string | null | undefined,
   at: Date,
 ): SavedCarryMap {
@@ -116,40 +155,99 @@ export function savedCarryList(saved: SavedCarryMap): SavedCarry[] {
   return Object.values(saved).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
 }
 
+/** Remove one entry by id. Pure — the caller persists the result. */
+export function removeSavedCarry(saved: SavedCarryMap, id: string): SavedCarryMap {
+  if (!saved[id]) return saved;
+  const { [id]: _gone, ...rest } = saved;
+  return rest;
+}
+
+/** The saved entries of one kind, newest first. `null` means every kind. */
+export function savedCarryOfKind(
+  saved: SavedCarryMap,
+  kind: SavedKind | null,
+): SavedCarry[] {
+  const all = savedCarryList(saved);
+  return kind ? all.filter(e => e.kind === kind) : all;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// One store, shared by every screen that reads it.
+//
+// Carry has the bookmark and Saved has the list, and the two are different
+// screens. With per-component state they would each hold their own copy: remove
+// something on Saved, go back, and Carry would still show it as saved until the
+// app relaunched.
+//
+// So the map lives in the module and components subscribe to it. Small enough
+// not to need a context provider, and it keeps `useSavedCarry`'s shape — a
+// caller cannot tell the difference except that the answer is now always
+// current.
+// ─────────────────────────────────────────────────────────────────────────────
+
+let store: SavedCarryMap = {};
+let hydrated = false;
+let hydrating: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+
+function publish(next: SavedCarryMap) {
+  store = next;
+  for (const l of listeners) l();
+}
+
+/** Load once per launch, migrating whatever is already on the device. */
+function hydrate(): Promise<void> {
+  if (hydrated) return Promise.resolve();
+  if (hydrating) return hydrating;
+  hydrating = AsyncStorage.getItem(CARRY_SAVED_KEY)
+    .then(raw => {
+      if (raw) {
+        // migrateSavedCarry runs on read: entries written before PRACTICE
+        // became TIP still match the cards they came from.
+        try { publish(migrateSavedCarry(JSON.parse(raw))); } catch {}
+      }
+    })
+    .catch(() => {})
+    .finally(() => { hydrated = true; hydrating = null; });
+  return hydrating;
+}
+
+function persist(next: SavedCarryMap) {
+  publish(next);
+  AsyncStorage.setItem(CARRY_SAVED_KEY, JSON.stringify(next)).catch(() => {});
+}
+
+/** Reset the module store. Tests only — a launch starts empty anyway. */
+export function __resetSavedCarry() {
+  store = {}; hydrated = false; hydrating = null; listeners.clear();
+}
+
 /**
  * The store, as a hook.
  *
- * Optimistic: the heart fills on tap and the write follows. A failed write
+ * Optimistic: the bookmark fills on tap and the write follows. A failed write
  * leaves the app's state ahead of the disk until the next launch, which is the
  * right trade for a bookmark — blocking the UI on AsyncStorage to be certain a
- * heart is durable would be the wrong kind of careful.
+ * bookmark is durable would be the wrong kind of careful.
  */
 export function useSavedCarry() {
-  const [saved, setSaved] = useState<SavedCarryMap>({});
-  const [loading, setLoading] = useState(true);
-  // The hydration guard: an early toggle must not be overwritten by the load
-  // that was already in flight when it happened.
-  const touched = useRef(false);
+  const [saved, setSaved] = useState<SavedCarryMap>(store);
+  const [loading, setLoading] = useState(!hydrated);
 
   useEffect(() => {
-    AsyncStorage.getItem(CARRY_SAVED_KEY)
-      .then(raw => {
-        if (raw && !touched.current) {
-          try { setSaved(migrateSavedCarry(JSON.parse(raw))); } catch {}
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    const sync = () => setSaved(store);
+    listeners.add(sync);
+    hydrate().then(() => { sync(); setLoading(false); });
+    return () => { listeners.delete(sync); };
   }, []);
 
-  const toggle = useCallback((card: CarryCard, identity: string | null | undefined) => {
-    touched.current = true;
-    setSaved(prev => {
-      const next = toggleSavedCarry(prev, card, identity, new Date());
-      AsyncStorage.setItem(CARRY_SAVED_KEY, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
+  const toggle = useCallback((card: SaveableCard, identity: string | null | undefined) => {
+    persist(toggleSavedCarry(store, card, identity, new Date()));
   }, []);
 
-  return { saved, loading, toggle };
+  const remove = useCallback((id: string) => {
+    persist(removeSavedCarry(store, id));
+  }, []);
+
+  return { saved, loading, toggle, remove };
 }

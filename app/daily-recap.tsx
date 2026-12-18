@@ -1,6 +1,9 @@
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, useRef } from "react";
 import { View, Text, ScrollView, Pressable, StyleSheet, Share } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ShareCardImage, type ShareCardHandle } from "../components/ShareCardImage";
+import { shareCardImage } from "../lib/shareImage";
+import { dayCard } from "../lib/shareCard";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -90,12 +93,32 @@ export default function DailyRecapScreen() {
     [faithOn, dateKey],
   );
 
-  const share = useCallback(() => {
+  // Shared as the card, not as the words — see lib/shareImage. The rows come
+  // from recapSections, which already excludes the reflection answers (see
+  // PRIVATE_FIELDS in lib/dayRecap), so the image cannot carry anything the
+  // text share would not.
+  const dayCardRef = useRef<ShareCardHandle>(null);
+  const sharingDay = useRef(false);
+  const cardSpec = useMemo(
+    () => dayCard(sections.map((s) => ({ label: s.label, value: s.value })), longDateLabel(dateKey)),
+    [sections, dateKey],
+  );
+
+  const share = useCallback(async () => {
     const message = buildShareText(record, dateKey);
-    if (!message) return;
+    if (!message || sharingDay.current) return;
+    sharingDay.current = true;
     haptic("light");
-    Share.share({ message }).catch(() => {});
-  }, [record, dateKey]);
+    try {
+      await shareCardImage({
+        toPng: async () => (await dayCardRef.current?.toPng()) ?? null,
+        spec: cardSpec,
+        fallbackText: message,   // only if the image cannot be produced
+      });
+    } finally {
+      sharingDay.current = false;
+    }
+  }, [record, dateKey, cardSpec]);
 
   // Editing replaces the screen rather than nesting inside it — the reflection
   // brings its own header and keyboard handling, exactly as it does on Today.
@@ -204,6 +227,10 @@ export default function DailyRecapScreen() {
           </Pressable>
         )}
       </ScrollView>
+
+      {/* Drawn off-screen purely so Share has something to export. Never
+          visible, and never part of the layout above. */}
+      <ShareCardImage ref={dayCardRef} spec={cardSpec} />
     </View>
   );
 }
