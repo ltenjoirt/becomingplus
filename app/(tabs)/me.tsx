@@ -50,13 +50,13 @@ export default function MeScreen() {
       route: "/speak-life?view=saved" },
     { icon: "bookmark-outline",            label: "Saved Wisdom",
       sub: `${Object.keys(saved).length} saved · ${new Set(Object.values(notes).map(n => n.chapter)).size} chapters noted`,
-      route: "/(tabs)/wisdom" },
+      route: "/wisdom" },
     // TEMPORARY DOORWAY. Journey left the tab bar when navigation dropped to
     // three tabs, and nothing else linked to it — without this row the whole
     // Journey area (and the Dating Toolkit behind it) would have become
     // unreachable. Delete this once the Grow rebuild rehomes that content.
     { icon: "map-outline",                 label: "Journey",
-      sub: "Lessons and the Dating Toolkit", route: "/(tabs)/journey" },
+      sub: "Lessons and the Dating Toolkit", route: "/journey" },
     { icon: "settings-outline",            label: "Settings",
       sub: "Account, notifications, appearance", route: "/settings" },
   ] as const;

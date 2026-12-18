@@ -63,6 +63,7 @@ import {
   INTRO_COPY, CHOOSE_COPY, REMINDERS_COPY, KEEP_BECOMING_COPY, NAME_COPY,
   EXAMPLE_IDENTITIES, ONBOARDING_STEPS, onboardingStepsFor,
   STAGE_GUIDES, SWIPE_CUE, TUTORIAL_STAGE_ORDER, type TutorialStageId,
+  ACCOUNT_COPY,
 } from "../constants/onboardingFlow";
 import { tutorialFoundation } from "../lib/tutorialState";
 
@@ -112,7 +113,7 @@ function press(tree: renderer.ReactTestRenderer, label: string, nth = 0) {
   expect({ label, nth, found: found.length > nth }).toEqual({ label, nth, found: true });
   act(() => { found[nth](); });
 }
-/** Is a guide overlay open, and for which stage? */
+/** Is a guide overlay open, and for which stage? Identified by its wording. */
 function openGuide(tree: renderer.ReactTestRenderer): TutorialStageId | null {
   const t = texts(tree);
   for (const stage of TUTORIAL_STAGE_ORDER) {
@@ -120,6 +121,9 @@ function openGuide(tree: renderer.ReactTestRenderer): TutorialStageId | null {
   }
   return null;
 }
+
+/** The button that dismisses a stage's guide. */
+const guideDismiss = (stage: TutorialStageId) => STAGE_GUIDES[stage].cta;
 /** Walk the real CTAs from the welcome up to the identity wheel. */
 function toChoose(tree: renderer.ReactTestRenderer) {
   press(tree, "BEGIN");
@@ -127,10 +131,9 @@ function toChoose(tree: renderer.ReactTestRenderer) {
   press(tree, "CONTINUE");           // the idea
   press(tree, INTRO_COPY.cta);       // the introduction → BECOME
 }
-/** …and on into the feed, past the CHOOSE explanation. */
+/** …and on into the feed. Identity selection opens with no popup now. */
 function toFeed(tree: renderer.ReactTestRenderer) {
   toChoose(tree);
-  press(tree, STAGE_GUIDES.choose.cta);
   press(tree, CHOOSE_COPY.cta);
 }
 
@@ -169,7 +172,7 @@ describe("a first run renders the guided preview", () => {
 
   it("shows the three real panels, labelled as the app labels them", () => {
     const t = texts(render());
-    for (const label of ["DEVOTIONAL", "TIP", "ACTION"]) {
+    for (const label of ["SCRIPTURE", "DEVOTIONAL", "CARRY", "ACTION"]) {
       expect({ label, shown: t.includes(label) }).toEqual({ label, shown: true });
     }
     expect(t).toContain("I don't have to react immediately.");
@@ -312,6 +315,13 @@ describe("a replay", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("finishing a first run", () => {
+  /**
+   * The last button, which is now the guest option on "Save your journey".
+   *
+   * The ready screen's CTA leads to that step rather than finishing, so these
+   * tests — which are about what completing onboarding DOES — take the route
+   * that completes it without an account.
+   */
   const press = (tree: renderer.ReactTestRenderer, label: string) => {
     const btn = tree.root.findAll(
       (n: ReactTestInstance) => n.props?.accessibilityLabel === label, { deep: true },
@@ -322,7 +332,7 @@ describe("finishing a first run", () => {
 
   it("saves once, and never sends the tutorial's sample identity", async () => {
     const tree = render();
-    const btn = press(tree, KEEP_BECOMING_COPY.cta);
+    const btn = press(tree, ACCOUNT_COPY.guest);
     await act(async () => { await btn.props.onPress(); });
 
     expect(mockFinish).toHaveBeenCalledTimes(1);
@@ -337,13 +347,13 @@ describe("finishing a first run", () => {
 
   it("hands off straight into the first real identity selector", async () => {
     const tree = render();
-    await act(async () => { await press(tree, KEEP_BECOMING_COPY.cta).props.onPress(); });
+    await act(async () => { await press(tree, ACCOUNT_COPY.guest).props.onPress(); });
     expect(mockReplace).toHaveBeenCalledWith("/today?step=become");
   });
 
   it("cannot be run twice by a fast double tap", async () => {
     const tree = render();
-    const btn = press(tree, KEEP_BECOMING_COPY.cta);
+    const btn = press(tree, ACCOUNT_COPY.guest);
     // Both taps on the SAME tick — the guard has to be a ref, because state
     // would still read false for the second one.
     await act(async () => {
@@ -370,8 +380,8 @@ describe("the guided explanations, in the running screen", () => {
     expect(openGuide(tree)).toBe("receive");
     const t = texts(tree);
     expect(t).toContain(STAGE_GUIDES.receive.title.toUpperCase());
-    expect(t).toContain(STAGE_GUIDES.receive.description);
-    expect(t).toContain(STAGE_GUIDES.receive.cta);
+    expect(t).toContain(STAGE_GUIDES.receive.description!);
+    expect(t).toContain(guideDismiss("receive"));
   });
 
   it("2. nothing behind it can be swiped until the button is pressed", () => {
@@ -386,7 +396,7 @@ describe("the guided explanations, in the running screen", () => {
     expect(scrolls.every(n => n.props.scrollEnabled === false)).toBe(true);
 
     // …and it is unlocked again the moment the explanation is dismissed.
-    press(tree, STAGE_GUIDES.receive.cta);
+    press(tree, guideDismiss("receive"));
     expect(openGuide(tree)).toBeNull();
     expect(tree.root.findAll(
       (n: ReactTestInstance) => n.props?.pagingEnabled === true, { deep: true },
@@ -396,7 +406,7 @@ describe("the guided explanations, in the running screen", () => {
   it("3. the swipe cue is then visible, centred, and on its own row", () => {
     const tree = render();
     toFeed(tree);
-    press(tree, STAGE_GUIDES.receive.cta);
+    press(tree, guideDismiss("receive"));
 
     expect(texts(tree)).toContain(SWIPE_CUE);
 
@@ -428,7 +438,7 @@ describe("the guided explanations, in the running screen", () => {
   it("4. the cue animates upward, and says what to do", () => {
     const tree = render();
     toFeed(tree);
-    press(tree, STAGE_GUIDES.receive.cta);
+    press(tree, guideDismiss("receive"));
     // The chevron points the way the gesture goes.
     const chevrons = tree.root.findAll(
       (n: ReactTestInstance) => n.props?.name === "chevron-up", { deep: true },
@@ -449,48 +459,41 @@ describe("the guided explanations, in the running screen", () => {
     const seen: TutorialStageId[] = [];
 
     toChoose(tree);
-    expect(openGuide(tree)).toBe("choose");
-    seen.push("choose");
-    press(tree, STAGE_GUIDES.choose.cta);
+    // Identity selection opens straight into the wheel — no popup.
     expect(openGuide(tree)).toBeNull();
 
     press(tree, CHOOSE_COPY.cta);
     expect(openGuide(tree)).toBe("receive");
     seen.push("receive");
-    press(tree, STAGE_GUIDES.receive.cta);
+    press(tree, guideDismiss("receive"));
 
     // CARRY and LIVE are slides of the same feed, so their guides are driven by
     // the slide changing rather than by navigation.
     const feed = tree.root.findAll(
       (n: ReactTestInstance) => typeof n.props?.onSlideChange === "function", { deep: true },
     )[0];
+    // CARRY has no guide now — the panel is labelled, so nothing opens.
     act(() => { feed.props.onSlideChange("tip", 1); });
-    expect(openGuide(tree)).toBe("carry");
-    seen.push("carry");
-    press(tree, STAGE_GUIDES.carry.cta);
+    expect(openGuide(tree)).toBeNull();
 
     act(() => { feed.props.onSlideChange("practice", 2); });
     expect(openGuide(tree)).toBe("live");
     seen.push("live");
-    press(tree, STAGE_GUIDES.live.cta);
+    press(tree, guideDismiss("live"));
 
     press(tree, "THAT'S TODAY'S FOUNDATION");
-    expect(openGuide(tree)).toBe("reminders");
-    seen.push("reminders");
-    press(tree, STAGE_GUIDES.reminders.cta);
+    // Reminders explains itself on the page — no popup.
+    expect(openGuide(tree)).toBeNull();
 
     // The SECOND "CONTINUE" — the idea screen owns the first.
     press(tree, REMINDERS_COPY.cta, 1);
-    expect(openGuide(tree)).toBe("reflect");
-    seen.push("reflect");
-    press(tree, STAGE_GUIDES.reflect.cta);
+    expect(openGuide(tree)).toBeNull();     // Reflect explains itself
 
     press(tree, "NEXT");                     // reflect → calendar
     expect(openGuide(tree)).toBeNull();      // the calendar is not a stage
     press(tree, "NEXT", 1);                  // calendar → reflection time
     press(tree, REFLECTION_TIME_CTA(tree));  // → the closing screen
-    expect(openGuide(tree)).toBe("keepBecoming");
-    seen.push("keepBecoming");
+    expect(openGuide(tree)).toBeNull();      // Keep Becoming explains itself
 
     expect(seen).toEqual(TUTORIAL_STAGE_ORDER);
   });
@@ -498,7 +501,7 @@ describe("the guided explanations, in the running screen", () => {
   it("7. going back does not re-open or stack an explanation", () => {
     const tree = render();
     toFeed(tree);
-    press(tree, STAGE_GUIDES.receive.cta);
+    press(tree, guideDismiss("receive"));
 
     // Back to BECOME — already explained, so nothing opens.
     press(tree, "Back");
@@ -507,13 +510,12 @@ describe("the guided explanations, in the running screen", () => {
     // Forward again: still nothing, and never two at once.
     press(tree, CHOOSE_COPY.cta);
     expect(openGuide(tree)).toBeNull();
-    expect(nodes(tree, STAGE_GUIDES.receive.cta)).toHaveLength(0);
+    expect(nodes(tree, guideDismiss("receive"))).toHaveLength(0);
   });
 
   it("an unseen stage reached later still explains itself", () => {
     const tree = render();
     toChoose(tree);
-    press(tree, STAGE_GUIDES.choose.cta);
     press(tree, "Back");                     // away before the feed was reached
     expect(openGuide(tree)).toBeNull();
     press(tree, INTRO_COPY.cta);             // and back to BECOME
@@ -528,7 +530,10 @@ describe("the guided explanations, in the running screen", () => {
     press(tree, "BEGIN");
     press(tree, "CONTINUE");
     press(tree, INTRO_COPY.cta);
-    expect(openGuide(tree)).toBe("choose");
+    // Identity selection has no popup; RECEIVE is the first guide a replay meets.
+    expect(openGuide(tree)).toBeNull();
+    press(tree, CHOOSE_COPY.cta);
+    expect(openGuide(tree)).toBe("receive");
   });
 
   it("10. the card fits a small screen and keeps its button reachable", () => {
@@ -543,7 +548,7 @@ describe("the guided explanations, in the running screen", () => {
     expect(sheets.length).toBeGreaterThan(0);
     const sheet = StyleSheet.flatten(sheets[0].props.style) as any;
     expect(sheet.paddingBottom).toBeGreaterThanOrEqual(34);   // bottom safe area
-    expect(nodes(tree, STAGE_GUIDES.receive.cta).length).toBeGreaterThan(0);
+    expect(nodes(tree, guideDismiss("receive")).length).toBeGreaterThan(0);
   });
 
   it("never overlaps the back button, and frees it again on dismiss", () => {
@@ -561,7 +566,7 @@ describe("the guided explanations, in the running screen", () => {
     expect(sheet.borderTopLeftRadius).toBeGreaterThan(0);   // a bottom sheet
     expect(sheet.top).toBeUndefined();
 
-    press(tree, STAGE_GUIDES.receive.cta);
+    press(tree, guideDismiss("receive"));
     expect(openGuide(tree)).toBeNull();
     expect(nodes(tree, "Back").length).toBeGreaterThan(0);
     press(tree, "Back");
@@ -583,3 +588,189 @@ function REFLECTION_TIME_CTA(tree: renderer.ReactTestRenderer): string {
   const { REFLECTION_TIME_COPY } = require("../constants/onboardingFlow");
   return REFLECTION_TIME_COPY.cta;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// "Save your journey" — the account step, last before the first real identity.
+//
+// The thing worth protecting here is that an account stays OPTIONAL. All three
+// routes complete onboarding identically; the choice decides where the user
+// lands, never whether onboarding counted. And the guest option has to be a
+// real, visible, tappable button — the app works completely without an account,
+// so faint small print would be quietly arguing otherwise.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("the account step", () => {
+  const toAccount = (tree: renderer.ReactTestRenderer) => {
+    press(tree, "BEGIN");
+    press(tree, NAME_COPY.cta);
+    press(tree, "CONTINUE");
+    press(tree, INTRO_COPY.cta);
+    press(tree, CHOOSE_COPY.cta);
+    press(tree, guideDismiss("receive"));
+    press(tree, "THAT'S TODAY'S FOUNDATION");
+    press(tree, REMINDERS_COPY.cta, 1);
+    press(tree, "NEXT");
+    press(tree, "NEXT", 1);
+    press(tree, REFLECTION_TIME_CTA(tree));
+    press(tree, KEEP_BECOMING_COPY.cta);      // ready -> account
+  };
+
+  it("comes last, right before the first real identity", () => {
+    expect(ONBOARDING_STEPS[ONBOARDING_STEPS.length - 1]).toBe("account");
+    const tree = render();
+    toAccount(tree);
+    const t = texts(tree);
+    expect(t).toContain(ACCOUNT_COPY.title);
+    expect(t).toContain(ACCOUNT_COPY.description);
+  });
+
+  it("offers all three routes, with the guest option plainly visible", () => {
+    const tree = render();
+    toAccount(tree);
+    for (const label of [ACCOUNT_COPY.create, ACCOUNT_COPY.signIn, ACCOUNT_COPY.guest]) {
+      expect({ label, offered: nodes(tree, label).length > 0 })
+        .toEqual({ label, offered: true });
+    }
+    // Not small print: full-height tap target, accent colour, real font size.
+    const guest = nodes(tree, ACCOUNT_COPY.guest)[0];
+    const raw = guest.props.style;
+    const box = StyleSheet.flatten(
+      typeof raw === "function" ? raw({ pressed: false }) : raw,
+    ) as any;
+    expect(box.height).toBeGreaterThanOrEqual(44);          // Apple's minimum
+    const label = tree.root.findAll(
+      (n: ReactTestInstance) =>
+        (n.type as unknown as string) === "Text" && flat(n.props.children) === ACCOUNT_COPY.guest,
+      { deep: true },
+    )[0];
+    const ts = StyleSheet.flatten(label.props.style) as any;
+    expect(ts.fontSize).toBeGreaterThanOrEqual(15);
+    expect(ts.color).toBe(COLORS.primaryText);              // not muted grey
+  });
+
+  it("completes onboarding once, whichever route is taken", async () => {
+    for (const [label, nth, expected] of [
+      [ACCOUNT_COPY.guest,  0, "/today?step=become"],
+      [ACCOUNT_COPY.create, 0, "/create-account?next=today"],
+      [ACCOUNT_COPY.signIn, 0, "/sign-in?next=app"],
+    ] as const) {
+      jest.clearAllMocks();
+      const tree = render();
+      toAccount(tree);
+      await act(async () => { await handlers(tree, label)[nth](); });
+
+      // Onboarding is saved BEFORE the account screens are reached — while it
+      // is on screen there is no navigator that could reach them.
+      expect({ label, saved: mockFinish.mock.calls.length }).toEqual({ label, saved: 1 });
+      const payload = mockFinish.mock.calls[0][0] as any;
+      expect(payload.onboardingCompleted).toBe(true);
+      expect({ label, to: mockReplace.mock.calls[0][0] }).toEqual({ label, to: expected });
+    }
+  });
+
+  it("cannot double-submit from a fast double tap", async () => {
+    jest.clearAllMocks();
+    const tree = render();
+    toAccount(tree);
+    const go = handlers(tree, ACCOUNT_COPY.guest)[0];
+    await act(async () => { await Promise.all([go(), go(), go()]); });
+    expect(mockFinish).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
+  it("never sends the tutorial's sample identity to the profile", async () => {
+    jest.clearAllMocks();
+    const tree = render();
+    toAccount(tree);
+    await act(async () => { await handlers(tree, ACCOUNT_COPY.create)[0](); });
+    expect(JSON.stringify(mockFinish.mock.calls[0][0])).not.toContain("Patient");
+  });
+
+  it("is skipped on a replay, which must not ask for an account again", () => {
+    const tree = render({ replay: "1" });
+    expect(texts(tree)).not.toContain(ACCOUNT_COPY.title);
+    expect(nodes(tree, ACCOUNT_COPY.create)).toHaveLength(0);
+  });
+});
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// "Carry it beyond the app" opens with nothing in front of it.
+//
+// It used to arrive behind a REMINDERS bottom sheet — a heading, a sentence and
+// a GOT IT button, over a dimmed screen — restating a page that already carries
+// its own explanation. The page keeps that explanation; the sheet is gone.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("the reminders screen has no popup", () => {
+  const toReminders = (tree: renderer.ReactTestRenderer) => {
+    press(tree, "BEGIN");
+    press(tree, NAME_COPY.cta);
+    press(tree, "CONTINUE");
+    press(tree, INTRO_COPY.cta);
+    press(tree, CHOOSE_COPY.cta);
+    press(tree, guideDismiss("receive"));
+    press(tree, "THAT'S TODAY'S FOUNDATION");
+  };
+
+  it("opens straight onto the page, with nothing to dismiss", () => {
+    const tree = render();
+    toReminders(tree);
+    expect(openGuide(tree)).toBeNull();
+    const t = texts(tree);
+    expect(t).toContain(REMINDERS_COPY.title);          // "Carry it beyond the app."
+    expect(t).toContain(REMINDERS_COPY.preview.body);   // the sample reminder
+  });
+
+  it("keeps the explanation the page itself carries", () => {
+    const tree = render();
+    toReminders(tree);
+    expect(texts(tree)).toContain(
+      "Reminders stay off until you turn them on after your first Foundation.");
+  });
+
+  it("renders no REMINDERS heading or GOT IT button anywhere", () => {
+    const tree = render();
+    toReminders(tree);
+    // The sheet's own furniture. "GOT IT" was its button; the heading was the
+    // stage name in caps, which the page never shows.
+    expect(nodes(tree, "GOT IT")).toHaveLength(0);
+    const t = texts(tree);
+    expect(t).not.toContain("REMINDERS");
+    expect(t).not.toContain("GOT IT");
+  });
+
+  it("dims nothing — no scrim is mounted", () => {
+    const tree = render();
+    toReminders(tree);
+    const scrims = tree.root.findAll((n: ReactTestInstance) => {
+      const st = StyleSheet.flatten(n.props?.style) as any;
+      return !!st && typeof st.backgroundColor === "string"
+             && st.backgroundColor.startsWith("rgba(0,0,0,");
+    }, { deep: true });
+    expect(scrims).toHaveLength(0);
+  });
+
+  it("lets Continue be pressed immediately", () => {
+    const tree = render();
+    toReminders(tree);
+    // Straight on to Reflect, with no acknowledgement in between.
+    press(tree, REMINDERS_COPY.cta, 1);
+    expect(texts(tree)).toContain("Come back tonight.");
+  });
+
+  it("keeps no guide state for a popup that no longer exists", () => {
+    // The reminders STEP remains — it is the page. What is gone is the guide
+    // that opened over it: no entry in STAGE_GUIDES, and nothing in stageAt
+    // that could return one.
+    expect("reminders" in STAGE_GUIDES).toBe(false);
+    expect(TUTORIAL_STAGE_ORDER).not.toContain("reminders" as never);
+
+    const src = require("fs").readFileSync(
+      require("path").join(__dirname, "..", "app/onboarding.tsx"), "utf8");
+    const stageAt = src.slice(src.indexOf("const stageAt ="), src.indexOf("};", src.indexOf("const stageAt =")));
+    expect(stageAt).not.toContain("reminders");
+    // And nothing about the tutorial was ever persisted, so nothing survives.
+    expect(src).not.toMatch(/AsyncStorage|SecureStore/);
+  });
+});

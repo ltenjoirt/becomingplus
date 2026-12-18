@@ -1,4 +1,5 @@
 import type { BecomingAreaId } from "./becomingAreas";
+import type { FoundationSlideKey } from "../lib/todayFlow";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Becoming+ onboarding — all of its words, in one place.
@@ -20,7 +21,7 @@ import type { BecomingAreaId } from "./becomingAreas";
 export type OnboardingStepId =
   | "welcome" | "name" | "idea" | "system"
   | "become" | "foundation" | "reminders" | "reflect"
-  | "calendar" | "reflectionTime" | "ready";
+  | "calendar" | "reflectionTime" | "ready" | "account";
 
 export const ONBOARDING_STEPS: OnboardingStepId[] = [
   // "name" sits second, right after the welcome: it is the only thing the app
@@ -38,6 +39,11 @@ export const ONBOARDING_STEPS: OnboardingStepId[] = [
   // directly and per-day. See FOCUS_OPTIONS below, which survives for the
   // stored answers of users who went through the old flow.
   "calendar", "reflectionTime", "ready",
+  // Last, and deliberately so. An account is offered once the user has seen
+  // what they would be saving, rather than as a toll gate in front of it — and
+  // immediately before the first real identity, which is the first thing worth
+  // protecting.
+  "account",
 ];
 
 export const TOTAL_ONBOARDING_STEPS = ONBOARDING_STEPS.length;
@@ -51,7 +57,30 @@ export const TOTAL_ONBOARDING_STEPS = ONBOARDING_STEPS.length;
  * typed or overwrite a setting the user did not come here to change. Everything
  * that teaches is kept; only the setup is dropped.
  */
-export const REPLAY_SKIPPED: OnboardingStepId[] = ["name", "reflectionTime"];
+export const REPLAY_SKIPPED: OnboardingStepId[] = ["name", "reflectionTime", "account"];
+
+/**
+ * "Save your journey" — the last screen before the first real identity.
+ *
+ * Three ways forward and no wrong one. Creating an account is the primary
+ * action because it is the only one that survives losing the phone, but
+ * continuing without one is a real button with real contrast rather than a
+ * grey line of small print: the app works fully without an account, and the
+ * screen should not imply otherwise.
+ */
+export const ACCOUNT_COPY = {
+  title: "Save your journey",
+  description:
+    "Create an account to protect your progress and continue your journey on " +
+    "another device. You can also continue without one.",
+  create:  "CREATE AN ACCOUNT",
+  signIn:  "SIGN IN",
+  guest:   "Continue without an account",
+  /** Under the guest button — what "without one" actually means. */
+  guestNote:
+    "Your progress stays on this device. You can create an account later from " +
+    "Settings, and it will carry everything with it.",
+} as const;
 
 /** The steps this run actually shows. */
 export function onboardingStepsFor(replay: boolean): OnboardingStepId[] {
@@ -330,9 +359,7 @@ export const CHOOSE_COPY = {
 // through, which is what they are actually being taught.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type TutorialStageId =
-  | "choose" | "receive" | "carry" | "live"
-  | "reminders" | "reflect" | "keepBecoming";
+export type TutorialStageId = "receive" | "live";
 
 export type TutorialGuide = {
   /** The stage, named plainly at the top of the card. */
@@ -350,23 +377,9 @@ export type TutorialGuide = {
 };
 
 export const STAGE_GUIDES: Record<TutorialStageId, TutorialGuide> = {
-  choose: {
-    title: "Choose",
-    description:
-      "Choose one identity to practice today. You can change it until you " +
-      "complete Today's Foundation.",
-    cta: "SHOW ME",
-  },
   receive: {
     title: "Receive",
-    description:
-      "Start with what Scripture says about the identity you're practicing. " +
-      "Read today's devotional, then swipe up to continue.",
-    cta: "SHOW ME",
-  },
-  carry: {
-    title: "Carry",
-    description: "Take one practical truth with you throughout your day.",
+    description: "Start with today's Scripture. Then swipe up to read the devotional.",
     cta: "SHOW ME",
   },
   live: {
@@ -374,32 +387,10 @@ export const STAGE_GUIDES: Record<TutorialStageId, TutorialGuide> = {
     description: "Turn today's identity into one small action you can practice.",
     cta: "SHOW ME",
   },
-  reminders: {
-    title: "Reminders",
-    description:
-      "Becoming+ can send small reminders throughout your day based on the " +
-      "identity you selected.",
-    cta: "GOT IT",
-  },
-  reflect: {
-    title: "Reflect",
-    description:
-      "Come back tonight and honestly reflect on how you lived out today's identity.",
-    cta: "GOT IT",
-  },
-  keepBecoming: {
-    title: "Keep Becoming",
-    description:
-      "Use the four-square button to reopen Today's Foundation and the flame " +
-      "button to view your Identity Streak.",
-    cta: "GOT IT",
-  },
 };
 
 /** The stages, in the order the tutorial reaches them. */
-export const TUTORIAL_STAGE_ORDER: TutorialStageId[] = [
-  "choose", "receive", "carry", "live", "reminders", "reflect", "keepBecoming",
-];
+export const TUTORIAL_STAGE_ORDER: TutorialStageId[] = ["receive", "live"];
 
 /**
  * Which guide a slide of the real feed belongs to.
@@ -408,11 +399,36 @@ export const TUTORIAL_STAGE_ORDER: TutorialStageId[] = [
  * position — if a day's content ever drops one, each stage stays attached to
  * the screen it explains instead of sliding onto the wrong one.
  */
-export const SLIDE_STAGES: Record<"devotional" | "tip" | "practice", TutorialStageId> = {
+export const SLIDE_STAGES:
+  Record<Exclude<FoundationSlideKey, "reflect">, TutorialStageId> = {
+  // RECEIVE covers both halves of receiving: the passage, then what it means.
+  // Its guide opens on the first and, having been seen, stays closed on the
+  // second — which is the behaviour a reader wants mid-swipe.
+  //
+  // CARRY has no guide: the panel is labelled CARRY and carries one sentence,
+  // so a popup explaining it said less than the screen already did. It is
+  // mapped to "receive", which by then has been seen, so nothing opens.
+  scripture:  "receive",
   devotional: "receive",
-  tip:        "carry",
+  // SPEAK LIFE has no guide either, for the same reason CARRY has none: the
+  // slide is labelled and one sentence long. Mapped to a stage already seen by
+  // the time it could be reached, so nothing opens over it.
+  speak_life: "receive",
+  tip:        "receive",
   practice:   "live",
+  // REFLECT is deliberately absent: it is the evening step and the tutorial's
+  // feed never reaches it, so a guide keyed to it could not open.
 };
+
+/**
+ * The slide keys, for callers that track which one is showing.
+ *
+ * Re-exported from here rather than from `lib/todayFlow` so the onboarding
+ * SCREEN never imports the day-record module at all — a test forbids it, and
+ * the reason is a good one: onboarding must have no path to today's Foundation
+ * record, not even a type-only one that a later edit could widen.
+ */
+export type SlideStageKey = keyof typeof SLIDE_STAGES;
 
 /** The centred cue under the feed, shown once a stage's guide is dismissed. */
 export const SWIPE_CUE = "Swipe up to continue";

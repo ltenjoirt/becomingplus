@@ -5,7 +5,7 @@ import {
   ONBOARDING_STEPS, TOTAL_ONBOARDING_STEPS, onboardingStepsFor, REPLAY_SKIPPED,
   EXAMPLE_IDENTITIES, ONBOARDING_DEMO, DEMO_DEFAULT,
   INTRO_COPY, CHOOSE_COPY, REMINDERS_COPY, KEEP_BECOMING_COPY,
-  STAGE_GUIDES, SLIDE_STAGES, TUTORIAL_STAGE_ORDER, SWIPE_CUE,
+  STAGE_GUIDES, SLIDE_STAGES, TUTORIAL_STAGE_ORDER, SWIPE_CUE, ACCOUNT_COPY,
 } from "../constants/onboardingFlow";
 import { tutorialFoundation, TUTORIAL_IDENTITY, isTutorialIdentity, TUTORIAL_STEPS }
   from "../lib/tutorialState";
@@ -63,7 +63,11 @@ describe("onboarding mounts the real Today's Foundation", () => {
     // THOUGHT was removed from the daily flow; the devotional does that work.
     // A guide for a panel the app does not have would teach a screen the user
     // will never meet.
-    expect(Object.keys(SLIDE_STAGES)).toEqual(["devotional", "tip", "practice"]);
+    expect(Object.keys(SLIDE_STAGES))
+      .toEqual(["scripture", "devotional", "speak_life", "tip", "practice"]);
+    // CARRY has no popup of its own: the panel is labelled, so the guide it
+    // maps to has already been seen by the time the slide is reached.
+    expect(SLIDE_STAGES.tip).toBe("receive");
     const feed = code("components/FoundationFeed.tsx");
     for (const key of Object.keys(SLIDE_STAGES)) {
       expect({ key, inFeed: feed.includes(`key: "${key}"`) })
@@ -71,6 +75,8 @@ describe("onboarding mounts the real Today's Foundation", () => {
     }
     // Every stage the tutorial names has a guide, and no guide is orphaned.
     expect(Object.keys(STAGE_GUIDES).sort()).toEqual([...TUTORIAL_STAGE_ORDER].sort());
+    // Only the stages that still explain something have a guide.
+    expect(TUTORIAL_STAGE_ORDER).toEqual(["receive", "live"]);
   });
 
   it("keeps the real swipe-up feed, with its own affordance", () => {
@@ -111,11 +117,14 @@ describe("the guided explanations", () => {
     expect(s).toContain("scrollEnabled={!guide}");
   });
 
-  it("offer exactly one button, which is the only way on", () => {
+  it("gives a guide exactly one button, which is the only way on", () => {
+    // A guide carries an explanation, so it must be acknowledged rather than
+    // tapped past. Its single Pressable is the button.
     const guide = code("components/TutorialGuide.tsx");
     expect(guide.match(/<Pressable/g)).toHaveLength(1);
     expect(guide).toContain("accessibilityLabel={guide.cta}");
   });
+
 
   it("keep the button reachable when the words are long", () => {
     // The description scrolls INSIDE the card; the button is a sibling of that
@@ -127,20 +136,10 @@ describe("the guided explanations", () => {
   });
 
   it("say what the brief asked them to say", () => {
-    expect(STAGE_GUIDES.choose.description)
-      .toBe("Choose one identity to practice today. You can change it until you complete Today's Foundation.");
     expect(STAGE_GUIDES.receive.description)
-      .toBe("Start with what Scripture says about the identity you're practicing. Read today's devotional, then swipe up to continue.");
-    expect(STAGE_GUIDES.carry.description)
-      .toBe("Take one practical truth with you throughout your day.");
+      .toBe("Start with today's Scripture. Then swipe up to read the devotional.");
     expect(STAGE_GUIDES.live.description)
       .toBe("Turn today's identity into one small action you can practice.");
-    expect(STAGE_GUIDES.reminders.description)
-      .toBe("Becoming+ can send small reminders throughout your day based on the identity you selected.");
-    expect(STAGE_GUIDES.reflect.description)
-      .toBe("Come back tonight and honestly reflect on how you lived out today's identity.");
-    expect(STAGE_GUIDES.keepBecoming.description)
-      .toBe("Use the four-square button to reopen Today's Foundation and the flame button to view your Identity Streak.");
     for (const g of Object.values(STAGE_GUIDES)) {
       expect(["SHOW ME", "GOT IT"]).toContain(g.cta);
     }
@@ -168,8 +167,14 @@ describe("the guided explanations", () => {
     const today = code("app/today.tsx");
     expect(today).not.toContain("TutorialGuide");
     expect(today).not.toContain("guidedCue");
+    expect(today).not.toContain("STAGE_GUIDES");
+    // The daily flow DOES listen to the slide now — not to open an
+    // explanation, but to remember how far through the Foundation the user
+    // read, so closing the app mid-way reopens where they left it.
     const feedUse = today.slice(today.indexOf("<FoundationFeed"));
-    expect(feedUse.slice(0, feedUse.indexOf("/>"))).not.toContain("onSlideChange");
+    const props = feedUse.slice(0, feedUse.indexOf("/>"));
+    expect(props).toContain("onSlideChange={onFeedSlide}");
+    expect(today).toMatch(/const onFeedSlide = \(key: string\) => \{[\s\S]{0,200}withFoundationSlide/);
   });
 });
 
@@ -242,18 +247,26 @@ describe("the tutorial cannot start a real day", () => {
   it("reads only the shipped content library", () => {
     const imports = [...tutorial().matchAll(/from "([^"]+)"/g)].map(m => m[1]).sort();
     expect(imports).toEqual([
+      // The SPEAK LIFE affirmations, so the tutorial teaches that step from the
+      // same table the daily Foundation draws it from rather than from words
+      // written twice.
+      "../constants/carryContent",
       "../constants/onboardingFlow",
       "../constants/proverbs",
       // The app's own content resolver, so the tutorial cannot show a panel the
       // daily flow would fill differently — and cannot show a blank one.
       "./dailyContent",
+      // Resolves a typed word to the identity the tables are keyed by.
+      "./identityScripture",
       "./proverbOfTheDay",
     ]);
-    // It reaches no writer THROUGH the resolver either.
-    const resolver = code("lib/dailyContent.ts");
-    for (const forbidden of ["TodayContext", "AsyncStorage", "firebase", "setDoc"]) {
-      expect({ forbidden, imported: resolver.includes(forbidden) })
-        .toEqual({ forbidden, imported: false });
+    // It reaches no writer THROUGH any of them either.
+    for (const rel of ["lib/dailyContent.ts", "constants/carryContent.ts", "lib/identityScripture.ts"]) {
+      const mod = code(rel);
+      for (const forbidden of ["TodayContext", "AsyncStorage", "firebase", "setDoc"]) {
+        expect({ rel, forbidden, imported: mod.includes(forbidden) })
+          .toEqual({ rel, forbidden, imported: false });
+      }
     }
   });
 
@@ -372,8 +385,9 @@ describe("replaying the tutorial from Settings", () => {
 
   it("drops only the setup steps, and keeps everything that teaches", () => {
     const replay = onboardingStepsFor(true);
-    expect(REPLAY_SKIPPED).toEqual(["name", "reflectionTime"]);
-    expect(replay).toHaveLength(TOTAL_ONBOARDING_STEPS - 2);
+    // "account" joins them: a replay must not ask for an account again.
+    expect(REPLAY_SKIPPED).toEqual(["name", "reflectionTime", "account"]);
+    expect(replay).toHaveLength(TOTAL_ONBOARDING_STEPS - 3);
     for (const taught of ["become", "foundation", "reminders", "reflect", "ready"]) {
       expect({ taught, kept: replay.includes(taught as never) })
         .toEqual({ taught, kept: true });
@@ -487,7 +501,7 @@ describe("the guided preview's words", () => {
 describe("finishing", () => {
   it("goes straight to the first real identity selector", () => {
     const s = onboarding();
-    expect(s).toContain('router.replace("/today?step=become"');
+    expect(s).toMatch(/finish = async \(destination = "\/today\?step=become"\)/);
     // Not Home, and not the feed — either would be the flash the brief forbids.
     expect(s).not.toMatch(/router\.replace\("\/\(tabs\)/);
   });
@@ -505,5 +519,187 @@ describe("finishing", () => {
     const finish = s.slice(s.indexOf("const finish = async"), s.indexOf("const last ="));
     expect(finish).toContain("cleanFirstName(firstName)");
     expect(finish).toContain("firstName: first");
+  });
+});
+
+// ── The account offer ───────────────────────────────────────────────────────
+//
+// An account is optional in Becoming+, and this step is the one place that
+// could quietly stop being true. The rule it has to keep: all three routes
+// complete onboarding identically, and the choice decides only where the user
+// lands afterwards.
+
+describe("Save your journey", () => {
+  const screen = () => code("app/onboarding.tsx");
+
+  it("is the last step, immediately before the first real identity", () => {
+    expect(ONBOARDING_STEPS[ONBOARDING_STEPS.length - 1]).toBe("account");
+    expect(ONBOARDING_STEPS[ONBOARDING_STEPS.length - 2]).toBe("ready");
+  });
+
+  it("says what the brief asked it to say", () => {
+    expect(ACCOUNT_COPY.title).toBe("Save your journey");
+    expect(ACCOUNT_COPY.description).toBe(
+      "Create an account to protect your progress and continue your journey on " +
+      "another device. You can also continue without one.");
+    expect(ACCOUNT_COPY.guest).toBe("Continue without an account");
+  });
+
+  it("completes onboarding on every route, and only ever once", () => {
+    // The failure this prevents: an account route that navigates away without
+    // writing completion, so the user returns to the start of onboarding.
+    const s = screen();
+    expect(s).toContain('finish("/create-account?next=today")');
+    expect(s).toContain('finish("/sign-in?next=app")');
+    expect(s).toContain("onPress={() => finish()}");
+    // One writer, one guard.
+    expect(s.match(/finishOnboarding\(/g)).toHaveLength(1);
+    expect(s).toContain("if (inFlight.current) return;");
+  });
+
+  it("finishes BEFORE it navigates, because it must", () => {
+    // While onboarding is on screen AppShell renders it directly with no
+    // <Stack>, so /create-account is unreachable until completion swaps the
+    // navigator in. Writing first is also what stops a cancelled sign-up from
+    // landing back at the start of onboarding.
+    const body = screen().slice(screen().indexOf("const finish = async"));
+    expect(body.indexOf("finishOnboarding(")).toBeLessThan(body.indexOf("router.replace(destination"));
+  });
+
+  it("does not ask a guest for an account a second time", () => {
+    // Not during onboarding, and not on a replay.
+    expect(REPLAY_SKIPPED).toContain("account");
+    expect(onboardingStepsFor(true)).not.toContain("account");
+  });
+
+  it("keeps the guest option visible rather than hidden in small print", () => {
+    const s = screen();
+    // Accent colour and a real size — not mutedForeground at 12pt.
+    expect(s).toMatch(/accountGuestText: \{[^}]*fontSize: 16/);
+    expect(s).toMatch(/accountGuestText: \{[^}]*color: c\.primaryText/);
+    expect(s).toMatch(/accountGuest: \{[^}]*height: 52/);
+  });
+
+  it("leaves a guest a way in later, from Settings", () => {
+    const settings = code("app/settings.tsx");
+    expect(settings).toContain('go("/create-account")');
+    expect(settings).toContain('go("/sign-in")');
+  });
+
+  it("carries a guest's progress into an account they create later", () => {
+    // Progress is keyed by accountId — a locally generated installation id —
+    // and creating a Firebase Auth user does not change it. So the transfer is
+    // structural: there is nothing to migrate because nothing was rekeyed.
+    const ctx = code("context/UserContext.tsx");
+    expect(ctx).toContain("onIdTokenChanged");
+    // The auth listener must never reassign accountId from the Firebase uid.
+    expect(ctx).not.toMatch(/accountId\s*[:=]\s*u\.uid/);
+    expect(ctx).not.toMatch(/accountId\s*[:=]\s*user\.uid/);
+  });
+
+  it("sends the account screens somewhere sensible when they finish", () => {
+    // Without `next` they behave exactly as Settings expects — router.back().
+    for (const rel of ["app/create-account.tsx", "app/sign-in.tsx"]) {
+      const s = code(rel);
+      expect({ rel, honoursNext: s.includes('if (next === "today")') })
+        .toEqual({ rel, honoursNext: true });
+      expect({ rel, keepsDefault: s.includes("if (router.canGoBack()) { router.back(); return; }") })
+        .toEqual({ rel, keepsDefault: true });
+    }
+  });
+});
+
+// ── The pages that explain themselves ───────────────────────────────────────
+//
+// Identity selection, CARRY, Reflect and Keep Becoming lost their popups. Each
+// was describing a page that already said what it was — a labelled panel, a
+// titled screen — so the overlay repeated the page rather than adding to it,
+// and cost a dim and a tap on the way in.
+
+describe("pages with no popup in front of them", () => {
+  const screen = () => code("app/onboarding.tsx");
+
+  it("keeps a guide only where one still explains something", () => {
+    expect(TUTORIAL_STAGE_ORDER).toEqual(["receive", "live"]);
+    for (const gone of ["choose", "carry", "reminders", "reflect", "keepBecoming"]) {
+      expect({ gone, present: gone in STAGE_GUIDES }).toEqual({ gone, present: false });
+    }
+  });
+
+  it("opens identity selection, Reflect and Keep Becoming with nothing to dismiss", () => {
+    // stageAt is what decides whether an overlay appears. These positions must
+    // not be listed in it at all.
+    const fn = screen().slice(screen().indexOf("const stageAt ="), screen().indexOf("useEffect(() => {", screen().indexOf("const stageAt =")));
+    expect(fn).not.toContain('at("become")');
+    expect(fn).not.toContain('at("reflect")');
+    expect(fn).not.toContain('at("ready")');
+    expect(fn).not.toContain('at("reminders")');
+    // The only one that remains: the Foundation feed's own slides.
+    expect(fn).toContain('at("foundation")');
+  });
+
+  it("gives CARRY no popup of its own", () => {
+    // Its slide maps to a stage already seen by the time it is reached, so
+    // swiping onto CARRY dims nothing and asks for nothing.
+    expect(SLIDE_STAGES.tip).toBe("receive");
+    expect(SLIDE_STAGES.tip).not.toBe("carry" as never);
+  });
+
+  it("has no centered-modal variant left to bring back", () => {
+    const guide = code("components/TutorialGuide.tsx");
+    for (const gone of ["variant", "centeredCard", "centeredTitle", "rootCentered"]) {
+      expect({ gone, present: guide.includes(gone) }).toEqual({ gone, present: false });
+    }
+  });
+
+  it("stores no tutorial state that could survive a reinstall", () => {
+    // `seen` is ordinary component state: gone on unmount, never written to
+    // disk or to the profile, so a removed popup cannot reappear after a
+    // reinstall, a sign-in, or clearing local progress.
+    const s = screen();
+    expect(s).toContain("const [seen, setSeen] = useState<TutorialStageId[]>([])");
+    expect(s).not.toMatch(/AsyncStorage|SecureStore|updateUser\(/);
+    const keys = read("lib/becomingLocalKeys.ts");
+    for (const t of ["tutorial", "guide", "seenStage", "popup"]) {
+      expect({ t, stored: keys.toLowerCase().includes(t) }).toEqual({ t, stored: false });
+    }
+  });
+
+  it("labels the flow RECEIVE, CARRY, ACTION consistently", () => {
+    const feed = code("components/FoundationFeed.tsx");
+    expect(feed).toContain('label: "SCRIPTURE"');
+    expect(feed).toContain('label: "DEVOTIONAL"');
+    expect(feed).toContain('label: "CARRY"');
+    expect(feed).toContain('label: "ACTION"');
+    // The old panel name is gone from the Foundation feed. (The Carry FEED is a
+    // different surface and keeps its own TIP card kind.)
+    expect(feed).not.toContain('label: "TIP"');
+  });
+});
+
+// ── Navigation ──────────────────────────────────────────────────────────────
+
+describe("every route target actually exists", () => {
+  it("never navigates to a (tabs) group path", () => {
+    // A group segment is not part of a URL: `/(tabs)/` matched no route, so
+    // every replace to it failed with "The action 'REPLACE' ... was not handled
+    // by any navigator" — visible in development on the identity screen.
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(path.join(__dirname, "..", dir), { withFileTypes: true })) {
+        const rel = `${dir}/${e.name}`;
+        if (e.isDirectory()) { walk(rel); continue; }
+        if (!/\.tsx?$/.test(e.name)) continue;
+        for (const m of read(rel).match(/["'`]\/\(tabs\)[^"'`]*["'`]/g) ?? []) {
+          offenders.push(`${rel}: ${m}`);
+        }
+      }
+    };
+    ["app", "components", "lib"].forEach(walk);
+    expect(offenders).toEqual([]);
+  });
+
+  it("sends the back-stop to the index route", () => {
+    expect(code("app/today.tsx")).toContain('router.replace("/" as never)');
   });
 });

@@ -3,28 +3,56 @@ import {
   View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator,
   KeyboardAvoidingView, Platform, ScrollView, Alert,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { createUserWithEmailAndPassword } from "firebase/auth";
 import { auth } from "../lib/firebase";
+import { useUser } from "../context/UserContext";
+import {
+  ensureAccountProfile, existingAccountFor, logSignupFailure, signupDiagnostics,
+  type SignupStage,
+} from "../lib/accountSignup";
 import { useTheme } from "../context/ThemeContext";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * TEMPORARY — show the real Firebase code/message on screen.
+ *
+ * The generic "Something went wrong. Please try again." is what Apple saw and
+ * what made this impossible to diagnose from a TestFlight build: __DEV__ is
+ * false there, so the branch that surfaced the real error never ran. While this
+ * is true, every failure shows its stage, code and message underneath the
+ * friendly line. Set it back to false before the next App Store submission.
+ */
+const DIAGNOSTIC_SIGNUP_ERRORS = true;
 
 const ERROR_MESSAGES: Record<string, string> = {
   "auth/invalid-email":          "That email address doesn't look right. Double-check it and try again.",
   "auth/email-already-in-use":   "An account already exists for that email. Try signing in instead.",
   "auth/weak-password":          "Please choose a password with at least 6 characters.",
   "auth/network-request-failed": "Couldn't reach the network. Check your connection and try again.",
+  "auth/too-many-requests":      "Too many attempts. Please wait a moment and try again.",
+  // Email/Password is not enabled for the Firebase project — the account cannot
+  // be created from any client until it is switched on in the console. This was
+  // the actual TestFlight failure, and it was reaching the user as the generic
+  // message because it had no mapping here.
+  "auth/operation-not-allowed":  "Email sign-up isn't available right now. Please try again later or use Sign in with Apple.",
+  "auth/admin-restricted-operation": "Email sign-up isn't available right now. Please try again later or use Sign in with Apple.",
+  "auth/password-does-not-meet-requirements": "Please choose a stronger password.",
 };
-function friendlyError(err: any): string {
-  if (err?.code && ERROR_MESSAGES[err.code]) return ERROR_MESSAGES[err.code];
-  // Unmapped error — during development, surface the real Firebase message
-  // instead of a generic one so failures are actually diagnosable.
-  if (__DEV__ && err?.message) return `${err?.code ?? "unknown"}: ${err.message}`;
-  return "Something went wrong. Please try again.";
+
+function friendlyError(err: any, stage: SignupStage): string {
+  const d = signupDiagnostics(stage, err);
+  const friendly = ERROR_MESSAGES[d.code]
+    ?? (__DEV__ && err?.message ? `${d.code}: ${d.message}` : "Something went wrong. Please try again.");
+  // While diagnosing, the real code travels WITH the friendly line rather than
+  // replacing it, so a tester can report the code without reading a stack trace.
+  return DIAGNOSTIC_SIGNUP_ERRORS
+    ? `${friendly}\n\n[${d.stage}] ${d.code}\n${d.message}`
+    : friendly;
 }
 
 // Optional account creation — reachable only from the Us tab's Account
@@ -50,11 +78,34 @@ export default function CreateAccountScreen({ onBack, onNavigate }: {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  // The local identity the account attaches to. Signing up must NOT rekey it —
+  // a guest's existing progress is filed under this id (see lib/installationId).
+  const { user, accountId } = useUser();
   // Defaults to the normal router-based back (Us tab usage); a caller that
   // embeds this screen outside the real Stack (e.g. onboarding's "Save your
   // progress" step) passes its own onBack instead — router.back() would be
   // a no-op there since there's no navigator mounted yet to pop.
-  const handleBack = onBack ?? (() => { if (router.canGoBack()) router.back(); });
+  /**
+   * Where to go when this screen is done.
+   *
+   * Onboarding's "Save your journey" step reaches these screens after it has
+   * already completed, so router.back() would return to a finished onboarding
+   * rather than into the app. `next` names the destination instead:
+   *   next=today  the first identity selector, for a brand-new account
+   *   next=app    the app, letting the normal launch rule decide whether
+   *               today's Foundation still needs opening
+   * Absent — how Settings opens both screens — nothing changes.
+   */
+  const { next } = useLocalSearchParams<{ next?: string }>();
+  const done = () => {
+    if (next === "today") { router.replace("/today?step=become" as never); return; }
+    if (next === "app")   { router.replace("/" as never); return; }
+    if (onBack) { onBack(); return; }
+    if (router.canGoBack()) { router.back(); return; }
+    router.replace("/" as never);
+  };
+  const handleBack = onBack ?? (() => { if (next) { done(); return; } if (router.canGoBack()) router.back(); });
+
   const goToSignIn = () => { if (onNavigate) onNavigate("sign-in"); else router.push("/sign-in" as any); };
 
   const [email,           setEmail]           = useState("");
@@ -83,22 +134,56 @@ export default function CreateAccountScreen({ onBack, onNavigate }: {
 
     setErrorMessage(null);
     setSubmitting(true);
+    // Named so a failure reports WHERE it happened, not just that it happened.
+    // Only the "auth" stage can fail the signup; see the profile step below.
+    let stage: SignupStage = "auth";
     try {
-      await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+      // ── Stage 1: the Firebase Auth account ────────────────────────────────
+      // Creating it is the one step that cannot be repeated: once it succeeds
+      // the email is taken. So if THIS device already created it (a previous
+      // attempt that got past Auth and failed afterwards), resume from the
+      // authenticated user instead of calling create again — which could only
+      // return auth/email-already-in-use and strand a recoverable account.
+      // An existing Auth account for this session resumes at the profile stage.
+      const existing = existingAccountFor(trimmedEmail);
+      if (!existing) {
+        await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+      }
+
+      // ── Stage 2: the Firestore profile ────────────────────────────────────
+      // Signup changed the uid, so users/{accountId} and userCodes/{uid} have
+      // to be (re)written before this session can touch its own data.
+      //
+      // A failure here is NOT a signup failure: the account exists and the user
+      // is signed in, so reporting it as one would send them back to create an
+      // account they already have. It is logged, surfaced as a notice while
+      // diagnosing, and repaired by the next attempt or the next launch —
+      // ensureAccountProfile is idempotent.
+      stage = "profile";
+      try {
+        await ensureAccountProfile({
+          accountId,
+          name: user?.firstName ?? user?.name ?? "",
+        });
+      } catch (profileErr: any) {
+        const d = logSignupFailure("profile", profileErr);
+        if (DIAGNOSTIC_SIGNUP_ERRORS) {
+          Alert.alert(
+            "Account created — profile setup incomplete",
+            `Your account was created and you are signed in. Setting up your profile failed and will retry automatically.\n\n[${d.stage}] ${d.code}\n${d.message}`,
+          );
+        }
+      }
+
+      stage = "navigate";
       setSubmitting(false);
       // Local onboarding completion, solo progress, and pairing state all
       // live outside Firebase Auth (see UserContext) — nothing else to do.
-      if (onBack) onBack();
-      else if (router.canGoBack()) router.back();
-      else router.replace("/(tabs)/" as any);
+      done();
     } catch (err: any) {
       setSubmitting(false);
-      console.error(err);
-      console.error(JSON.stringify(err));
-      if (__DEV__ && err?.code && err?.message) {
-        Alert.alert("Authentication Error", `${err.code}\n\n${err.message}`);
-      }
-      setErrorMessage(friendlyError(err));
+      logSignupFailure(stage, err);
+      setErrorMessage(friendlyError(err, stage));
     }
   };
 

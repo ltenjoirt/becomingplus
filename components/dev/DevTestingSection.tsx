@@ -100,7 +100,7 @@ export function DevTestingSection({ onClose }: { onClose: () => void }) {
   const state = hydrate(days.find(d => d.date === dateKey), dateKey, new Date());
 
   const go = (path: string) => { onClose(); setTimeout(() => router.push(path as any), 80); };
-  const reloadHome = () => { onClose(); setTimeout(() => router.replace("/(tabs)" as any), 80); };
+  const reloadHome = () => { onClose(); setTimeout(() => router.replace("/" as any), 80); };
 
   // ── Formation primitives — the production reducers, nothing bespoke ────────
   const stepTo = async (

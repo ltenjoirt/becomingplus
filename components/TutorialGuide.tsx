@@ -102,17 +102,19 @@ export function TutorialGuide({
           bounces={false}
         >
           <Text style={S.stage}>{guide.title.toUpperCase()}</Text>
-          <Text style={S.description}>{guide.description}</Text>
+          {!!guide.description && <Text style={S.description}>{guide.description}</Text>}
         </ScrollView>
 
-        <Pressable
-          onPress={dismiss}
-          style={({ pressed }) => [S.cta, pressed && { opacity: 0.6 }]}
-          accessibilityRole="button"
-          accessibilityLabel={guide.cta}
-        >
-          <Text style={S.ctaText}>{guide.cta}</Text>
-        </Pressable>
+        {!!guide.cta && (
+          <Pressable
+            onPress={dismiss}
+            style={({ pressed }) => [S.cta, pressed && { opacity: 0.6 }]}
+            accessibilityRole="button"
+            accessibilityLabel={guide.cta}
+          >
+            <Text style={S.ctaText}>{guide.cta}</Text>
+          </Pressable>
+        )}
       </Animated.View>
     </Animated.View>
   );

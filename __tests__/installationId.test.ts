@@ -127,12 +127,21 @@ describe("the account requirement is gone from startup", () => {
     expect(src).toMatch(/let id = user\?\.accountId;/);
   });
 
-  it("asks for no credential of any kind", () => {
+  it("collects no credential itself, and never requires one", () => {
+    // Onboarding now OFFERS an account on its last screen, so it names the
+    // sign-in route. What it must never do is become a gate: it collects no
+    // email or password of its own, delegating to the existing screens, and it
+    // completes without an account at all.
     const src = code("app/onboarding.tsx");
-    for (const rx of [/password/i, /\bemail\b/i, /sign ?in/i, /pairing/i,
-                      /pairCode/i, /partnerId/i, /coupleId/i]) {
+    for (const rx of [/password/i, /\bemail\b/i, /pairing/i,
+                      /pairCode/i, /partnerId/i, /coupleId/i,
+                      /TextInput[^]*secureTextEntry/]) {
       expect({ rx: String(rx), matched: rx.test(src) }).toEqual({ rx: String(rx), matched: false });
     }
+    // The guest route finishes onboarding with no destination override, which
+    // is the default: straight into the first identity.
+    expect(src).toContain("onPress={() => finish()}");
+    expect(src).toContain("ACCOUNT_COPY.guest");
   });
 
   it("cannot hang or crash startup on auth", () => {

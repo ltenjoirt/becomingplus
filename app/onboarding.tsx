@@ -25,8 +25,8 @@ import {
   REFLECT_PREVIEW,
   areasForFocus, faithPreferenceFor,
   REFLECTION_TIME_COPY,
-  INTRO_COPY, CHOOSE_COPY, REMINDERS_COPY, KEEP_BECOMING_COPY,
-  STAGE_GUIDES, SLIDE_STAGES, type TutorialStageId,
+  INTRO_COPY, CHOOSE_COPY, REMINDERS_COPY, KEEP_BECOMING_COPY, ACCOUNT_COPY,
+  STAGE_GUIDES, SLIDE_STAGES, type TutorialStageId, type SlideStageKey,
 } from "../constants/onboardingFlow";
 import { IdentityList } from "../components/IdentityList";
 import { FoundationFeed } from "../components/FoundationFeed";
@@ -126,7 +126,7 @@ export default function OnboardingScreen() {
   const [seen, setSeen] = useState<TutorialStageId[]>([]);
   const [guide, setGuide] = useState<TutorialStageId | null>(null);
   /** Which slide of the real feed is showing, so its stage can be explained. */
-  const [feedSlide, setFeedSlide] = useState<"devotional" | "tip" | "practice">("devotional");
+  const [feedSlide, setFeedSlide] = useState<SlideStageKey>("scripture");
   // The answer to "What should we call you?". Held here, like every other
   // onboarding answer, and written once by finishOnboarding below. Seeded from
   // the profile so re-running onboarding does not blank a name already stored.
@@ -186,15 +186,17 @@ export default function OnboardingScreen() {
    * The stage this position belongs to, or null where there is nothing to
    * explain (the welcome, the name, the calendar).
    *
-   * RECEIVE, CARRY and LIVE are slides rather than steps, so on the Foundation
-   * step the stage comes from the slide on screen.
+   * RECEIVE and LIVE are slides rather than steps, so on the Foundation step
+   * the stage comes from the slide on screen.
+   *
+   * Every step except the Foundation feed returns null. Identity selection,
+   * CARRY, Reminders, Reflect and Keep Becoming all say what they are — a
+   * labelled panel, a titled screen with its own explanation — so a popup in
+   * front of them repeated the page rather than adding to it. They open
+   * straight into the content, with no dim and nothing to dismiss.
    */
   const stageAt = (position: number, slide: typeof feedSlide): TutorialStageId | null => {
-    if (position === at("become"))     return "choose";
     if (position === at("foundation")) return SLIDE_STAGES[slide];
-    if (position === at("reminders"))  return "reminders";
-    if (position === at("reflect"))    return "reflect";
-    if (position === total - 1)        return "keepBecoming";
     return null;
   };
 
@@ -256,7 +258,18 @@ export default function OnboardingScreen() {
     else router.replace("/settings" as never);
   };
 
-  const finish = async () => {
+  /**
+   * Finish onboarding, then go wherever the chosen account option leads.
+   *
+   * The write happens FIRST, always, and that ordering is forced rather than
+   * stylistic: while onboarding is on screen, AppShell renders it directly and
+   * there is no <Stack> mounted, so /create-account and /sign-in are not
+   * reachable yet. Completing onboarding is what swaps in the navigator that
+   * can reach them — and it is also what guarantees that backing out of
+   * account creation lands in the app rather than at the start of onboarding
+   * again.
+   */
+  const finish = async (destination = "/today?step=become") => {
     // ── The guard is a ref, not the `finishing` state ──────────────────────
     //
     // State is not readable until React re-renders, so three fast taps all see
@@ -331,7 +344,7 @@ export default function OnboardingScreen() {
       setDemoIdentity(TUTORIAL_IDENTITY);
       // Straight into the first Foundation, not Home — and into BECOME, which
       // is where the real flow now starts.
-      router.replace("/today?step=become" as never);
+      router.replace(destination as never);
     } finally {
       setFinishing(false);
     }
@@ -511,11 +524,12 @@ export default function OnboardingScreen() {
                 onIdentityTap={() => to("become")}
                 scripture={demo.scripture}
                 bundle={demo.bundle}
+                speakLife={demo.speakLife}
                 tip={demo.bundle?.tip ?? ""}
                 practice={demo.bundle?.action ?? ""}
                 onPractice={() => to("reminders")}
                 ctaLabel="THAT'S TODAY'S FOUNDATION"
-                onSlideChange={key => setFeedSlide(key)}
+                onSlideChange={key => { if (key !== "reflect") setFeedSlide(key); }}
                 guidedCue
                 scrollEnabled={!guide}
                 colors={colors}
@@ -618,8 +632,8 @@ export default function OnboardingScreen() {
             )}
 
             {/* ── 12 · Ready ───────────────────────────────────────────── */}
-            <Page width={W} bottom={insets.bottom} active={idx === last} S={S}>
-              <BrandLogo active={idx === last} width={W * 0.6} dark={darkMode} style={S.finalLogo} />
+            <Page width={W} bottom={insets.bottom} active={idx === at("ready")} S={S}>
+              <BrandLogo active={idx === at("ready")} width={W * 0.6} dark={darkMode} style={S.finalLogo} />
               <Text style={S.title}>{KEEP_BECOMING_COPY.title}</Text>
 
               {/* The two corner buttons, shown rather than described — they are
@@ -659,12 +673,65 @@ export default function OnboardingScreen() {
                 ) : (
                   <CTA
                     label={isReplay ? KEEP_BECOMING_COPY.replayCta : KEEP_BECOMING_COPY.cta}
-                    onPress={isReplay ? close : finish}
+                    onPress={isReplay ? close : () => to("account")}
                     S={S}
                   />
                 )}
               </View>
             </Page>
+
+            {/* ── 13 · Save your journey ────────────────────────────────
+                The last screen before the first real identity, and the only
+                one that asks for anything. All three routes call the same
+                finish() — the account choice decides where it lands, never
+                whether onboarding counted. */}
+            {at("account") >= 0 && (
+            <Page width={W} bottom={insets.bottom} active={idx === at("account")} S={S}>
+              <Text style={S.title}>{ACCOUNT_COPY.title}</Text>
+              <Text style={S.lead}>{ACCOUNT_COPY.description}</Text>
+
+              <View style={S.accountActions}>
+                {finishing ? (
+                  <View style={S.finishing}>
+                    <ActivityIndicator color={colors.primary} />
+                  </View>
+                ) : (
+                  <>
+                    <CTA
+                      label={ACCOUNT_COPY.create}
+                      onPress={() => finish("/create-account?next=today")}
+                      S={S}
+                    />
+
+                    {/* Secondary, not lesser: an existing user needs this as
+                        much as a new one needs the button above it. */}
+                    <Pressable
+                      onPress={() => finish("/sign-in?next=app")}
+                      style={({ pressed }) => [S.accountSecondary, pressed && { opacity: 0.6 }]}
+                      accessibilityRole="button"
+                      accessibilityLabel={ACCOUNT_COPY.signIn}
+                    >
+                      <Text style={S.accountSecondaryText}>{ACCOUNT_COPY.signIn}</Text>
+                    </Pressable>
+
+                    {/* A real button, at full contrast and a real tap target.
+                        The app works completely without an account, and small
+                        grey print here would say otherwise. */}
+                    <Pressable
+                      onPress={() => finish()}
+                      style={({ pressed }) => [S.accountGuest, pressed && { opacity: 0.6 }]}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={ACCOUNT_COPY.guest}
+                    >
+                      <Text style={S.accountGuestText}>{ACCOUNT_COPY.guest}</Text>
+                    </Pressable>
+                    <Text style={S.accountNote}>{ACCOUNT_COPY.guestNote}</Text>
+                  </>
+                )}
+              </View>
+            </Page>
+            )}
           </Animated.View>
         </GestureDetector>
       </KeyboardAvoidingView>
@@ -865,6 +932,31 @@ const makeStyles = (c: FullThemeColors) => StyleSheet.create({
     fontSize: 11.5, fontWeight: "800", color: c.mutedForeground, letterSpacing: 0.6,
   },
   notificationBody: { fontSize: 15.5, lineHeight: 23, color: c.foreground, marginTop: 9 },
+
+  /* ── Save your journey ───────────────────────────────────────────────────
+     Three actions in descending weight, but none of them in small print. The
+     guest option is a full-width tap target at foreground contrast, because
+     the app genuinely works without an account and a faint link would be
+     quietly arguing the opposite. */
+  accountActions: { marginTop: 34, gap: 12 },
+  accountSecondary: {
+    height: 52, borderRadius: 16, alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: c.border, backgroundColor: c.card,
+  },
+  accountSecondaryText: {
+    fontSize: 13, fontWeight: "800", letterSpacing: 1.4, color: c.foreground,
+  },
+  accountGuest: {
+    height: 52, borderRadius: 16, alignItems: "center", justifyContent: "center",
+    marginTop: 2,
+  },
+  accountGuestText: {
+    fontSize: 16, fontWeight: "700", color: c.primaryText, letterSpacing: -0.2,
+  },
+  accountNote: {
+    fontSize: 13.5, lineHeight: 20, color: c.mutedForeground, textAlign: "center",
+    paddingHorizontal: 8,
+  },
 
   /* Step 7's two corner buttons, shown at the size they really are. */
   corners:      { marginTop: 30, gap: 18 },

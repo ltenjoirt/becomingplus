@@ -1,4 +1,6 @@
 import { passageById } from "../constants/proverbs";
+import { identityPiecesFor } from "../constants/carryContent";
+import { builtInIdentityWord } from "./identityScripture";
 import { scriptureForDisplay, type DisplayScripture } from "./proverbOfTheDay";
 import { resolveDailyContent } from "./dailyContent";
 import {
@@ -68,6 +70,15 @@ export type TutorialFoundation = {
   /** CARRY — one line to hold on to. */
   carry: string;
   /**
+   * SPEAK LIFE — the affirmation for this word.
+   *
+   * Taken from the identity's own shipped pieces rather than written again for
+   * the tutorial: the demo must teach the step the app actually runs, and the
+   * app draws this from the same table. Fixed, like everything else here — no
+   * date, no rotation, the same example for everyone.
+   */
+  speakLife: string;
+  /**
    * Where the lesson came from. "bundle" is a real (identity, verse) bundle;
    * "sample" is the onboarding example, used for the few demo words the
    * library has no bundle for yet. Exposed so a test can assert which ran.
@@ -108,6 +119,12 @@ export function tutorialFoundation(
   });
   const devotional = resolved?.devotional ?? null;
 
+  // SPEAK LIFE — the identity's first shipped affirmation. `identityPiecesFor`
+  // is the same table the daily Foundation draws from, and taking the first
+  // rather than a rotated one keeps the demonstration identical for everybody.
+  const speakLife = identityPiecesFor(builtInIdentityWord(identity))
+    .find(piece => piece.kind === "speak_life")?.text ?? "";
+
   // TIP and ACTION are the onboarding examples rather than the bundle's own.
   //
   // The bundle's are written for a real day and run to several sentences each;
@@ -127,6 +144,7 @@ export function tutorialFoundation(
       ? { devotional, tip: demo.carry, action: demo.action }
       : null,
     carry: demo.carry,
+    speakLife,
     source: resolved?.source === "bundle" ? "bundle" : "sample",
   };
 }

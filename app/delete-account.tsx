@@ -85,7 +85,7 @@ export default function ResetBecomingPlusScreen() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={[S.header, { paddingTop: insets.top + 6 }]}>
         <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/" as never))}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace("/" as never))}
           hitSlop={14} style={S.backBtn}
           accessibilityRole="button" accessibilityLabel="Back"
         >

@@ -63,7 +63,7 @@ export default function GratitudeJourneyScreen() {
       <View style={[S.screen, { backgroundColor: colors.background, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }]}>
         <Ionicons name="sunny-outline" size={40} color={colors.mutedForeground} />
         <Text style={{ fontSize: 16, fontWeight: "700", color: colors.foreground, textAlign: "center" }}>No active Gratitude Journey</Text>
-        <Pressable onPress={() => (isFirstJourney ? router.replace("/(tabs)/" as any) : router.back())} style={{ marginTop: 8 }}>
+        <Pressable onPress={() => (isFirstJourney ? router.replace("/" as any) : router.back())} style={{ marginTop: 8 }}>
           <Text style={{ fontSize: 14, fontWeight: "700", color: colors.primary }}>Go Back</Text>
         </Pressable>
       </View>

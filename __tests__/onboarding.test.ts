@@ -36,14 +36,14 @@ const code = (rel: string) =>
 const screen = () => read("app/onboarding.tsx");
 
 describe("it teaches one loop, in order", () => {
-  it("has eleven steps", () => {
+  it("has twelve steps", () => {
     // Thirteen, less "personalize" — "What are you trying to become better at?"
     // was removed once the daily flow began asking that directly, per day —
     // and less two more: RECEIVE, CARRY and LIVE were three drawn pages and are
     // now one, "foundation", which mounts the real feed they were imitating.
-    expect(TOTAL_ONBOARDING_STEPS).toBe(11);
-    expect(ONBOARDING_STEPS).toHaveLength(11);
-    expect(new Set(ONBOARDING_STEPS).size).toBe(11);
+    expect(TOTAL_ONBOARDING_STEPS).toBe(12);
+    expect(ONBOARDING_STEPS).toHaveLength(12);
+    expect(new Set(ONBOARDING_STEPS).size).toBe(12);
     expect(ONBOARDING_STEPS).not.toContain("personalize");
   });
 
@@ -70,17 +70,24 @@ describe("it teaches one loop, in order", () => {
     expect(STEP_ORDER[0]).toBe("become");
     expect(ONBOARDING_STEPS.filter(s => (STEP_ORDER as string[]).includes(s)))
       .toEqual(["become"]);
-    expect(Object.values(SLIDE_STAGES)).toEqual(["receive", "carry", "live"]);
+    // CARRY no longer has a guide of its own — the panel is labelled, so its
+    // slide maps to a stage already seen and nothing opens. SPEAK LIFE, which
+    // joined the flow between the devotional and CARRY, is mapped the same way.
+    expect(SLIDE_STAGES).toEqual({
+      scripture: "receive", devotional: "receive", speak_life: "receive",
+      tip: "receive", practice: "live",
+    });
   });
 
   it("has no step called CHOOSE anywhere in the Foundation", () => {
     expect(ONBOARDING_STEPS).not.toContain("choose" as never);
     expect(SYSTEM_STAGES.map(s => s.name)).not.toContain("CHOOSE");
+    // The word may appear as ordinary copy — the CHOOSE guide's own title is
+    // "Choose your identity". What must not come back is a STEP by that name:
+    // the Foundation's first stage is BECOME.
     const flowCopy = read("constants/onboardingFlow.ts");
-    expect(flowCopy).not.toMatch(/\bCHOOSE\b/);
-    // The screen may say "choose who to become" — that is the ordinary verb,
-    // not a step name. What must be gone is the step label.
-    expect(screen()).not.toMatch(/\d\d — CHOOSE/);
+    expect(flowCopy).not.toMatch(/"CHOOSE"/);
+    expect(flowCopy).not.toMatch(/\bstep: "choose"/);
   });
 
   it("introduces the four stages before demonstrating them", () => {
@@ -88,8 +95,11 @@ describe("it teaches one loop, in order", () => {
     expect(ONBOARDING_STEPS.indexOf("system")).toBeLessThan(ONBOARDING_STEPS.indexOf("become"));
   });
 
-  it("ends on the personal steps, not the explanation", () => {
-    expect(ONBOARDING_STEPS.slice(-3)).toEqual(["calendar", "reflectionTime", "ready"]);
+  it("ends on the personal steps, then the account offer", () => {
+    // "account" is last on purpose: it is offered once the user has seen what
+    // they would be saving, and immediately before the first real identity.
+    expect(ONBOARDING_STEPS.slice(-4))
+      .toEqual(["calendar", "reflectionTime", "ready", "account"]);
   });
 
   it("no longer asks what they want to become better at", () => {
@@ -126,10 +136,10 @@ describe("it teaches one loop, in order", () => {
     // FoundationFeed full-bleed, because that component lays itself out against
     // the whole screen. It still occupies its slot in the row, in order.
     const ids = [...s.matchAll(/<Page [^>]*active=\{idx === at\("([^"]+)"\)\}/g)].map(m => m[1]);
-    const paged = ONBOARDING_STEPS.slice(0, TOTAL_ONBOARDING_STEPS - 1)
-      .filter(id => id !== "foundation");
+    // "foundation" is the full-bleed feed rather than a <Page>; "ready" is no
+    // longer the final step, so it is addressed by id like every other one.
+    const paged = ONBOARDING_STEPS.filter(id => id !== "foundation");
     expect(ids).toEqual(paged);
-    expect(s).toMatch(/active=\{idx === last\}/);
 
     // The feed sits between the step before it and the step after it, so the
     // row's order still matches ONBOARDING_STEPS exactly.
@@ -358,7 +368,10 @@ describe("finishing and returning", () => {
   it("marks onboarding complete and goes straight to RECEIVE", () => {
     const s = code("app/onboarding.tsx");
     expect(s).toMatch(/onboardingCompleted: true/);
-    expect(s).toMatch(/router\.replace\("\/today\?step=become"/);
+    // The destination is a parameter now, defaulting to the first identity —
+    // the account options override it, they never skip the completion write.
+    expect(s).toMatch(/finish = async \(destination = "\/today\?step=become"\)/);
+    expect(s).toMatch(/router\.replace\(destination as never\)/);
     // Not Home first.
     expect(s).not.toMatch(/router\.replace\("\/\(tabs\)/);
   });
