@@ -108,12 +108,13 @@ export const BECOMING_AREAS: BecomingArea[] = [
   {
     id: "family",
     title: "Family",
-    blurb: "Being a better son or daughter, brother or sister — starting now, not later.",
-    question: "What kind of son, daughter, brother, or sister am I being?",
+    blurb: "The people you call family — parents, a spouse, children, siblings — and how you love them now.",
+    question: "What kind of family member am I being — to my parents, spouse, children or siblings?",
     icon: "home-outline",
     tint: "#597791",
-    covers: ["parents", "siblings", "upbringing", "family patterns", "traditions",
-             "extended family", "honouring", "family boundaries", "learned behaviours"],
+    covers: ["parents", "siblings", "spouse", "children", "parenting", "upbringing",
+             "family patterns", "traditions", "extended family", "honouring",
+             "family boundaries", "learned behaviours"],
   },
   {
     id: "friendship",

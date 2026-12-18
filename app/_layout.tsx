@@ -27,6 +27,8 @@ import { InspirationProvider } from "../context/InspirationContext";
 import { SelfChallengeProvider } from "../context/SelfChallengeContext";
 import { Notifications, migrateLegacyNotificationChannels } from "../lib/notificationService";
 import { reminderDestination } from "../lib/reminderNavigation";
+import { myLifeEnabled } from "../constants/myLifeFlag";
+import { MY_LIFE_REMINDER_ROUTES } from "../lib/myLife/reminders";
 import { savePushToken } from "../lib/accountService";
 import { Ionicons } from "@expo/vector-icons";
 import Onboarding from "./onboarding";
@@ -126,6 +128,14 @@ function NotificationResponseHandler() {
         const dest = reminderDestination({ data });
         if (dest.action === "navigate") {
           router.navigate({ pathname: dest.pathname, params: dest.params } as any);
+        }
+        return;
+      }
+      // My Life routine and water reminders. Only its own screens, and only in
+      // a build where My Life is enabled (constants/myLifeFlag).
+      if (data.type === "my_life_reminder") {
+        if (myLifeEnabled() && MY_LIFE_REMINDER_ROUTES.includes(data.route)) {
+          router.navigate(data.route as any);
         }
         return;
       }

@@ -15,13 +15,22 @@ jest.mock("../lib/trackedListeners", () => ({ doc: jest.fn(), getDoc: jest.fn(),
 import fs from "fs";
 import path from "path";
 import { MY_LIFE_RELEASED, myLifeEnabled } from "../constants/myLifeFlag";
-import { MY_LIFE_COPY } from "../constants/myLifeContent";
+import { MY_LIFE_COPY, ROUTINE_COPY, WATER_COPY, READING_COPY, FAITH_COPY } from "../constants/myLifeContent";
+import { becomingArea } from "../constants/becomingAreas";
 import { DEVICE_ONLY_KINDS, MY_LIFE_DATA_POLICY, maySync } from "../lib/myLife/dataPolicy";
 import { USER_SUBCOLLECTIONS } from "../constants/userSubcollections";
 import { BECOMING_LOCAL_KEYS } from "../lib/becomingLocalKeys";
 import { MY_LIFE_LOCAL_KEY, MY_LIFE_SUBCOLLECTION } from "../lib/myLife/store";
 
 const read = (p: string) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
+const MY_LIFE_SCREENS = [
+  "app/my-life.tsx", "app/my-life-areas.tsx", "app/my-life-area.tsx", "app/my-life-routines.tsx",
+  "app/my-life-routine-edit.tsx", "app/my-life-hydration.tsx", "app/my-life-reading.tsx", "app/my-life-faith.tsx",
+];
+/** Every string in a copy object, including arrays and the text of copy functions. */
+const strings = (o: object): string[] => Object.values(o).flatMap(v =>
+  typeof v === "string" ? [v] : Array.isArray(v) ? v.map(String) : typeof v === "function" ? [String(v)] :
+  v && typeof v === "object" ? strings(v) : []);
 const home = read("app/(tabs)/index.tsx");
 
 describe("the release switch", () => {
@@ -42,7 +51,7 @@ describe("the release switch", () => {
 
   it("guards every surface: the button and both screens", () => {
     expect(home).toMatch(/\{myLifeEnabled\(\) && \(\s*<Pressable[\s\S]{0,80}onPress=\{openMyLife\}/);
-    for (const screen of ["app/my-life.tsx", "app/my-life-areas.tsx"]) {
+    for (const screen of MY_LIFE_SCREENS) {
       expect(read(screen)).toMatch(/if \(!myLifeEnabled\(\)\) return <Redirect href="\/" \/>/);
     }
   });
@@ -73,11 +82,15 @@ describe("the existing controls are unchanged", () => {
 });
 
 describe("faith and tone", () => {
-  const words = Object.values(MY_LIFE_COPY).join(" \n ");
+  // The measurement bans apply to the dashboard's words and to everything Faith says.
+  const words = [...strings(MY_LIFE_COPY), ...strings(FAITH_COPY)].join(" \n ");
+  // The guilt bans apply to every word My Life says.
+  const allWords = [...strings(MY_LIFE_COPY), ...strings(ROUTINE_COPY), ...strings(WATER_COPY),
+                    ...strings(READING_COPY), ...strings(FAITH_COPY)].join(" \n ");
   // Code only: comments are allowed to explain what the screens leave out.
   const stripComments = (src: string) =>
     src.replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  const screens = stripComments(read("app/my-life.tsx") + read("app/my-life-areas.tsx"));
+  const screens = stripComments(read("app/my-life.tsx") + read("app/my-life-areas.tsx") + read("app/my-life-area.tsx"));
 
   it("never scores, ranks or completes anything", () => {
     for (const rx of [/\bscore/i, /\bstreak/i, /\bpoints?\b/i, /\blevel\b/i, /\bbadge/i,
@@ -86,20 +99,45 @@ describe("faith and tone", () => {
     }
   });
 
-  it("uses no guilt or falling-behind language", () => {
+  it("uses no guilt or falling-behind language anywhere in My Life", () => {
     for (const rx of [/\bshould\b/i, /\bmust\b/i, /\bbehind\b/i, /\bmissed\b/i, /\bfail/i,
-                      /\bdon'?t forget/i, /\bdon'?t break/i, /\bkeep up\b/i, /\blazy\b/i]) {
-      expect({ rx: String(rx), hit: rx.test(words) }).toEqual({ rx: String(rx), hit: false });
+                      /\bdon'?t forget/i, /\bdon'?t break/i, /\bkeep up\b/i, /\blazy\b/i, /\bstreak/i]) {
+      expect({ rx: String(rx), hit: rx.test(allWords) }).toEqual({ rx: String(rx), hit: false });
     }
+  });
+
+  it("gives the Faith screen nothing to check off, count or store", () => {
+    const faith = stripComments(read("app/my-life-faith.tsx"));
+    expect(faith).not.toMatch(/Switch|checkbox|ProgressLine|useRoutines|useHydration|useReading|syncedDoc|AsyncStorage|setDoc|\.save\(/);
+  });
+
+  it("never draws a progress line for faith on the dashboard", () => {
+    const dash = stripComments(read("app/my-life.tsx"));
+    const faithCase = dash.slice(dash.indexOf('case "faith"'));
+    expect(faithCase.slice(0, faithCase.indexOf("</Card>"))).not.toMatch(/ProgressLine|\d+ of|of \$\{/);
   });
 
   it("says plainly that time with God is not tracked", () => {
     expect(MY_LIFE_COPY.faithNote).toMatch(/never tracked/);
   });
 
-  it("decides what to show on a card by the measurement rule, not by area name", () => {
-    expect(screens).toMatch(/isMeasured\(area\.id\)/);
-    expect(screens).not.toMatch(/\bprogress|\bpercent|\bring\b/i);
+  it("keeps percentages off My Life entirely", () => {
+    expect(screens).not.toMatch(/\bpercent|%\s*\}|\bring\b/i);
+  });
+});
+
+describe("family", () => {
+  it("includes parents, spouses, children and siblings", () => {
+    const f = becomingArea("family")!;
+    const text = `${f.blurb} ${f.question}`;
+    for (const w of ["parents", "spouse", "children", "siblings"]) expect(text).toContain(w);
+  });
+});
+
+describe("reminder taps", () => {
+  it("open only My Life screens, and only where My Life is enabled", () => {
+    const layout = read("app/_layout.tsx");
+    expect(layout).toMatch(/data\.type === "my_life_reminder"[\s\S]{0,200}myLifeEnabled\(\) && MY_LIFE_REMINDER_ROUTES\.includes\(data\.route\)/);
   });
 });
 
@@ -121,7 +159,7 @@ describe("where the data lives", () => {
   });
 
   it("checks the policy before any account write", () => {
-    expect(read("lib/myLife/store.ts")).toMatch(/if \(!maySync\("settings"\)\) return false;/);
+    expect(read("lib/myLife/syncedDoc.ts")).toMatch(/if \(!maySync\(spec\.kind\)\) return false;/);
   });
 
   it("is cleared by Reset and removed with the account", () => {

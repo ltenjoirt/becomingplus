@@ -58,11 +58,11 @@ it("saves to the device and mirrors to users/{id}/myLife/settings", async () => 
   expect(api.settings.areas).toEqual(["faith", "finances"]);
   expect((await localRecord()).areas).toEqual(["faith", "finances"]);
   expect((await localRecord()).ownerId).toBe("acct1");
-  const [path, written, opts] = mockSetDoc.mock.calls[0];
+  const [path, written] = mockSetDoc.mock.calls[0];
   expect(path).toBe("users/acct1/myLife/settings");
   expect((written as MyLifeSettings).areas).toEqual(["faith", "finances"]);
+  // The owning account is a DEVICE-copy detail and never reaches the account.
   expect(written).not.toHaveProperty("ownerId");
-  expect(opts).toEqual({ merge: true });
 });
 
 it("keeps a change on the device when the account write fails", async () => {

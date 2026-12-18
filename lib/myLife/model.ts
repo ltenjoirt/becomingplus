@@ -161,3 +161,38 @@ export function dashboardSections(s: MyLifeSettings): DashboardSection[] {
     }))
     .filter(sec => sec.areas.length > 0);
 }
+
+// ── Tools ────────────────────────────────────────────────────────────────────
+
+/** The tools My Life offers (Phase 2). Faith's is a space, not a tracker. */
+export type MyLifeTool = "routines" | "water" | "reading" | "faith";
+
+/** Which tools an area's screen offers. Areas without one show their question and a link to routines. */
+export const TOOLS_BY_AREA: Partial<Record<BecomingAreaId, MyLifeTool[]>> = {
+  faith:      ["faith"],
+  health:     ["water", "routines"],
+  discipline: ["routines"],
+  learning:   ["reading"],
+};
+
+export function toolsForArea(area: BecomingAreaId): MyLifeTool[] {
+  return TOOLS_BY_AREA[area] ?? ["routines"];
+}
+
+/**
+ * What the Today section shows, in order. Routines are for everyone (they span
+ * every area); the others appear only when their area was chosen.
+ */
+export function todayTools(s: MyLifeSettings): MyLifeTool[] {
+  const chosen = new Set(s.areas);
+  const out: MyLifeTool[] = ["routines"];
+  if (chosen.has("health")) out.push("water");
+  if (chosen.has("learning")) out.push("reading");
+  if (chosen.has("faith")) out.push("faith");
+  return out;
+}
+
+/** Every area, in the picker's group order, filtered to the chosen ones — for the grid. */
+export function chosenAreasInOrder(s: MyLifeSettings): BecomingArea[] {
+  return dashboardSections(s).flatMap(sec => sec.areas);
+}

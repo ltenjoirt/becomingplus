@@ -51,6 +51,9 @@ export const BECOMING_LOCAL_KEYS: string[] = [
 
   // My Life
   "becomingplus_my_life_v1",
+  "becomingplus_my_life_routines_v1",
+  "becomingplus_my_life_hydration_v1",
+  "becomingplus_my_life_reading_v1",
 
   // Progress
   "usplus_streak_v1",          // this app's streak, despite the legacy prefix
